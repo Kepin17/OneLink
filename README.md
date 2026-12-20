@@ -92,6 +92,10 @@ Hemat sumber daya: halaman desktop dimuat saat dibuka saja, dan saat jendela one
 
 Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer yang sudah diizinkan USB debugging tetap bisa mengakses HP. Mode **Pindah ke WiFi** membuka port adb di jaringan sampai HP dinyalakan ulang, jadi pakai di jaringan yang Anda percaya.
 
+## Suara HP tidak keluar?
+
+Mode senyap HP hanya membisukan dering dan notifikasi, jadi suara video, musik dan game tetap diteruskan ke komputer. Jika suara tetap tidak keluar, oneLink menampilkan sebabnya (misalnya speaker komputer tidak bisa dibuka, atau suara sedang dipakai rekaman layar). Tekan **Salin log** di kartu Suara HP untuk menyalin log mirroring terakhir; log juga tersimpan di folder data aplikasi, `logs/scrcpy-mirror.log`.
+
 ## Kemasan
 
 ```bash

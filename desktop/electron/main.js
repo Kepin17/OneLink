@@ -101,6 +101,7 @@ const api = {
   usbToWifi: dev.usbToWifi,
   mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality),
   record: dev.record,
+  copyLog: dev.copyLog,
   screenshot: dev.screenshot,
   listFiles: dev.listFiles,
   pushFiles: dev.pushFiles,

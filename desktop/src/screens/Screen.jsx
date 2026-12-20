@@ -1,7 +1,7 @@
 // Mirror, screenshot, rekam, suara, dan clipboard.
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, T, Title, color } from '../ui.jsx';
+import { Button, Card, Chips, T, TextButton, Title, color } from '../ui.jsx';
 
 const link = window.oneLink;
 const row = { flexDirection: 'row', gap: 12, flexWrap: 'wrap' };
@@ -22,7 +22,7 @@ function audioHint(sdk, mode) {
   if (sdk && sdk < 30) return 'HP ini Android 10 atau lebih lama, jadi suara tidak bisa diteruskan. Mirroring tetap jalan tanpa suara.';
   if (mode === 'both' && sdk && sdk < 33) return 'Komputer dan HP butuh Android 13. Di HP ini suara keluar di komputer saja.';
   if (mode === 'both') return 'Suara tetap keluar di HP. Beberapa app (mis. sebagian app streaming) menolak suaranya direkam.';
-  if (mode === 'desktop') return 'Suara HP keluar di speaker komputer dan dibisukan di HP selama mirroring.';
+  if (mode === 'desktop') return 'Suara HP keluar di speaker komputer dan dibisukan di HP selama mirroring. Mode senyap HP hanya membisukan dering dan notifikasi, jadi suara video, musik dan game tetap terdengar.';
   return 'Mirroring tanpa suara.';
 }
 
@@ -66,6 +66,10 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
             <T style={{ fontWeight: '700' }}>Suara HP</T>
             <Chips options={AUDIO} value={audio} onChange={setAudio} />
             <T style={{ color: color.mist }}>{audioHint(device.sdk, audio)}{mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}</T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <T style={{ color: color.mist, fontSize: 12 }}>Suara tidak keluar?</T>
+              <TextButton title="Salin log" onPress={() => act(() => link.copyLog('mirror'), 'Log mirroring disalin. Tempel ke chat untuk dicek.')} />
+            </View>
           </Card>
           <Card>
             <T style={{ fontWeight: '700' }}>Kualitas mirroring</T>

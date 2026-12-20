@@ -130,6 +130,31 @@ export function audioArgs(mode, sdk) {
   return [];
 }
 
+/**
+ * Cari tanda suara gagal di log scrcpy (klien dan server HP). scrcpy tetap
+ * melanjutkan mirroring tanpa suara, jadi tanpa ini kegagalannya diam.
+ * Mengembalikan pesan untuk pengguna, atau null.
+ */
+const AUDIO_PROBLEMS = [
+  [/must be started in the foreground|device is unlocked/i,
+    'Suara HP tidak jalan: di Android 11 layar HP harus terbuka kuncinya saat mirroring dimulai. Buka kunci HP, lalu mulai mirroring lagi.'],
+  [/not supported before Android 11/i,
+    'HP ini Android 10 atau lebih lama, jadi suaranya tidak bisa diteruskan.'],
+  [/playback capture source not supported before Android 13/i,
+    'Mode Komputer dan HP butuh Android 13. Pilih Komputer saja, lalu mulai mirroring lagi.'],
+  [/Could not (initialize SDL audio|open audio device|resume audio device|set audio output buffer)|Audio target .* not available/i,
+    'Suara dari HP sudah sampai, tapi komputer tidak bisa memutarnya. Cek speaker atau headset komputer, lalu mulai mirroring lagi.'],
+  [/Could not create (default )?audio encoder|Audio encoding error/i,
+    'Encoder suara di HP gagal. Mulai mirroring lagi; jika tetap, tekan Salin log dan kirim lognya.'],
+  [/Failed to start audio capture(?!, retrying)|Audio capture error|Cannot create AudioRecord|Could not capture audio playback|Could not read audio|Audio stream error|Audio disabled/i,
+    'Suara HP gagal direkam di HP. Tutup rekaman layar atau jendela app oneLink lain yang memakai suara, lalu mulai mirroring lagi. Jika tetap, tekan Salin log.'],
+];
+
+export function audioProblem(log) {
+  for (const [re, msg] of AUDIO_PROBLEMS) if (re.test(log)) return msg;
+  return null;
+}
+
 // ---------- Panggilan, media, SMS ----------
 
 /** Status telepon dari `dumpsys telephony.registry`: 0 diam, 1 berdering, 2 sedang menelepon (ambil tertinggi antar-SIM). */

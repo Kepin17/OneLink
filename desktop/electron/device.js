@@ -402,24 +402,79 @@ let onSession = () => {};
 export const watchSessions = (fn) => (onSession = fn);
 export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()], apps: [...running.apps.keys()] });
 
-function start(kind, key, args, serial = key) {
+const logDir = () => path.join(app.getPath('userData'), 'logs');
+const logFile = (kind) => path.join(logDir(), `scrcpy-${kind}.log`);
+const LOG_MAX = 200_000;
+
+/**
+ * Jalankan scrcpy. stdout dan stderr dicatat: pesan server dari HP (mis. suara gagal)
+ * keluar di stdout, jadi keduanya perlu dibaca. Log sesi terakhir tiap jenis disimpan di
+ * <userData>/logs/scrcpy-<jenis>.log agar bisa disalin pengguna lewat tombol Salin log.
+ */
+function start(kind, key, args, serial = key, meta = {}) {
   if (running[kind].has(key)) return;
-  const child = spawn(tool('scrcpy'), ['--serial', serial, ...args], {
+  const full = ['--serial', serial, ...args];
+  const child = spawn(tool('scrcpy'), full, {
     env: { ...process.env, ADB: tool('adb') },
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
-  let log = '';
-  child.stderr.on('data', (b) => (log = (log + b).slice(-600)));
+  let tail = '';
+  let all = `oneLink ${app.getVersion?.() ?? ''} · ${process.platform} ${os.release()} · ${new Date().toISOString()}\n`
+    + `HP: ${meta.model ?? '?'} · Android SDK ${meta.sdk ?? '?'}\n`
+    + `scrcpy ${full.join(' ')}\n\n`;
+  let warned = false;
+  const save = () => {
+    try {
+      mkdirSync(logDir(), { recursive: true });
+      writeFileSync(logFile(kind), all);
+    } catch { /* log hanya bantuan */ }
+  };
+  const take = (b) => {
+    const t = String(b);
+    tail = (tail + t).slice(-600);
+    if (all.length < LOG_MAX) all += t;
+    if (!warned && meta.audio && meta.audio !== 'off') {
+      const problem = A.audioProblem(all);
+      if (problem) {
+        warned = true;
+        save();
+        onSession(sessions(), problem);
+      }
+    }
+  };
+  child.stdout.on('data', take);
+  child.stderr.on('data', take);
   const done = (error) => {
+    save();
     if (running[kind].get(key) !== child) return;
     running[kind].delete(key);
     onSession(sessions(), error);
   };
   child.on('error', () => done('scrcpy tidak ditemukan (lihat README)'));
-  child.on('exit', (code) => done(code ? log.trim() : null));
+  child.on('exit', (code) => done(code ? (tail.split('\n').filter((l) => /ERROR/.test(l)).pop() ?? tail).trim() : null));
   running[kind].set(key, child);
+  save();
   onSession(sessions(), null);
 }
+
+/** Isi log scrcpy terakhir (mirror, record atau apps), atau '' jika belum ada. */
+export function lastLog(kind = 'mirror') {
+  if (!['mirror', 'record', 'apps'].includes(kind)) throw new Error('Jenis log tidak dikenal');
+  try { return readFileSync(logFile(kind), 'utf8'); } catch { return ''; }
+}
+
+/** Salin log mirroring terakhir ke clipboard komputer, untuk dikirim ke pengembang. */
+export function copyLog(kind = 'mirror') {
+  const text = lastLog(kind);
+  if (!text) throw new Error('Belum ada log. Mulai mirroring dulu.');
+  clipboard.writeText(text);
+  return true;
+}
+
+/** Apakah suara HP sedang dipakai sesi lain (rekam atau jendela app)? Suara output HP hanya bisa direkam satu sesi. */
+const audioBusy = (serial, except) => (except !== 'record' && running.record.has(serial))
+  || (except !== 'mirror' && running.mirror.has(serial))
+  || (except !== 'apps' && [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`)));
 
 const stop = (kind, key) => running[kind].get(key)?.kill('SIGINT');
 export const stopAll = (serial) => {
@@ -433,11 +488,18 @@ export const stopAll = (serial) => {
  * Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai.
  * `screenOff`: layar HP dimatikan selama mirroring (hemat baterai); tekan tombol power HP untuk menyalakannya.
  */
-export const mirror = (serial, audio = 'desktop', screenOff = false, quality = 'seimbang') => {
+export async function mirror(serial, audio = 'desktop', screenOff = false, quality = 'seimbang') {
   const d = trusted(serial);
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
-  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true)]);
-};
+  if (running.mirror.has(serial)) return;
+  // Android 11 hanya mengizinkan rekam suara jika dimulai saat layar menyala dan terbuka.
+  if (audio !== 'off' && d.sdk === 30) await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
+  // Suara HP hanya bisa direkam satu sesi; jika rekaman atau jendela app sedang memakainya, beri tahu.
+  const busy = audio !== 'off' && audioBusy(serial, 'mirror');
+  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true)],
+    serial, { model: d.model, sdk: d.sdk, audio });
+  if (busy) onSession(sessions(), 'Suara HP sedang dipakai rekaman layar atau jendela app, jadi mirroring ini bisa tanpa suara. Tutup yang lain, lalu mulai mirroring lagi.');
+}
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
 const outDir = (base) => {
@@ -453,7 +515,7 @@ export function record(serial, on_, audio = 'desktop') {
   // mkv tetap bisa diputar walau proses dimatikan paksa (penting di Windows)
   const file = path.join(outDir('videos'), `rekam_${stamp()}.mkv`);
   // Mode 'desktop' mematikan suara di HP selama merekam; 'both' tetap membunyikannya (Android 13+)
-  start('record', serial, ['--no-window', '--no-playback', '--no-control', ...A.audioArgs(audio, d.sdk), '--record', file]);
+  start('record', serial, ['--no-window', '--no-playback', '--no-control', ...A.audioArgs(audio, d.sdk), '--record', file], serial, { model: d.model, sdk: d.sdk, audio });
   return file;
 }
 
@@ -826,7 +888,8 @@ export function openApp(serial, pkg, label = pkg, audio = 'desktop') {
   const busy = running.mirror.has(serial) || [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`));
   const title = `${String(label).slice(0, 60)} · oneLink`;
   // Jendela app memakai kualitas Hemat: cukup tajam untuk satu app dan jauh lebih ringan
-  start('apps', `${serial}|${pkg}`, [...A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), ...A.qualityArgs('hemat')], serial);
+  start('apps', `${serial}|${pkg}`, [...A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), ...A.qualityArgs('hemat')], serial,
+    { model: d.model, sdk: d.sdk, audio: busy ? 'off' : audio });
 }
 
 export const closeApp = (serial, pkg) => stop('apps', `${serial}|${pkg}`);
