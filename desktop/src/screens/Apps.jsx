@@ -36,7 +36,7 @@ function Icon({ serial, app, size = 44 }) {
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting || entry) return;
       io.disconnect();
-      entry = { job: () => link.appIcon(serial, app.pkg), done: (u) => alive && setSrc(u), cancelled: false };
+      entry = { job: () => link.appIcon(serial, app.pkg, app.version), done: (u) => alive && setSrc(u), cancelled: false };
       queue.push(entry);
       pump();
     }, { rootMargin: '300px' });

@@ -342,6 +342,8 @@ export async function forget(serial) {
   writeTrust(t);
   stopAll(serial);
   clearThumbs(); // cache pratinjau dihapus saat perangkat dilupakan
+  icons.clear();
+  rmSync(iconDir(), { recursive: true, force: true });
   smsCache.delete(serial);
   await broadcast(serial, 'FORGET').catch(() => {});
   await on(serial, ['reverse', '--remove', `tcp:${PORT}`]).catch(() => {});
@@ -770,16 +772,30 @@ export async function listApps(serial) {
     .sort((x, y) => x.label.localeCompare(y.label, 'id'));
 }
 
-const icons = new Map(); // `${serial}|${paket}` -> data URL, hanya di memori
+const icons = new Map(); // `${serial}|${paket}` -> data URL
+const iconDir = () => path.join(app.getPath('userData'), 'icons');
 
-/** Ikon app (PNG kecil) dari app oneLink di HP. null jika tidak tersedia. */
-export async function appIcon(serial, pkg) {
+/**
+ * Ikon asli app (PNG 72 px) dari app oneLink di HP. Disimpan di memori dan di disk
+ * (per perangkat, paket, dan versi), jadi setelah dimuat sekali langsung tampil. null jika tidak tersedia.
+ */
+export async function appIcon(serial, pkg, version = '') {
   const d = trusted(serial);
   if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
   const key = `${serial}|${pkg}`;
   if (icons.has(key)) return icons.get(key);
-  const r = await sendText(d, 'APP_ICON', 'icon', { pkg }).catch(() => '');
-  const url = r.startsWith('ok:') && r.length > 3 ? `data:image/png;base64,${r.slice(3)}` : null;
+  const file = path.join(iconDir(), `${createHash('sha1').update(`${d.id}|${pkg}|${version}`).digest('hex')}.png`);
+  let url = null;
+  if (existsSync(file)) {
+    url = `data:image/png;base64,${readFileSync(file).toString('base64')}`;
+  } else {
+    const r = await sendText(d, 'APP_ICON', 'icon', { pkg }).catch(() => '');
+    if (r.startsWith('ok:') && r.length > 3) {
+      url = `data:image/png;base64,${r.slice(3)}`;
+      mkdirSync(iconDir(), { recursive: true });
+      writeFileSync(file, Buffer.from(r.slice(3), 'base64'), { mode: 0o600 });
+    }
+  }
   if (icons.size > 500) icons.delete(icons.keys().next().value);
   icons.set(key, url);
   return url;
