@@ -128,3 +128,5 @@ APK saat ini ditandatangani dengan kunci debug. Buat kunci rilis sendiri sebelum
 ```bash
 cd desktop && npm test
 ```
+
+`npm test` juga memeriksa sintaks semua file desktop (termasuk nama yang dideklarasikan dua kali) dan membuka aplikasi Electron sungguhan sekali untuk memastikan tidak crash saat mulai. Di Linux tanpa layar, uji buka aplikasi memakai `xvfb-run` jika ada, dan dilewati jika tidak.
