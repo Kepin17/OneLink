@@ -77,8 +77,17 @@ export const MAX_SHARED_TEXT = 4000;
 /** Alamat WiFi perangkat tepercaya yang perlu disambung ulang (belum tersambung). */
 export function reconnectTargets(trust, connectedSerials) {
   const connected = new Set(connectedSerials);
-  return [...new Set(Object.values(trust).map((e) => e?.address).filter((a) => isAddress(a) && !connected.has(a)))];
+  return [...new Set(Object.values(trust).filter((e) => e?.mode !== 'kabel').map((e) => e?.address)
+    .filter((a) => isAddress(a) && !connected.has(a)))];
 }
+
+/**
+ * Mode koneksi per HP:
+ * - turbo : kabel dan WiFi sekaligus. Perintah, mirroring dan file lewat kabel; WiFi cadangan saat kabel dicabut.
+ * - kabel : hanya kabel; WiFi diputus dan tidak disambung ulang otomatis.
+ * - wifi  : lewat WiFi walau kabel tercolok (kabel cukup untuk mengecas).
+ */
+export const CONN_MODES = ['turbo', 'kabel', 'wifi'];
 
 // Galeri: hanya folder ini yang boleh dibuka
 export const ALBUMS = {
@@ -237,6 +246,12 @@ export function parseMdns(out) {
 }
 
 // ---------- Aplikasi ----------
+
+/** Komponen peluncur dari `cmd package resolve-activity --brief` (baris terakhir, mis. "com.whatsapp/.Main"), atau null. */
+export function parseLaunchComponent(out, pkg) {
+  const last = String(out).trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+  return /^[a-zA-Z][\w.]*\/[\w.$]+$/.test(last) && last.startsWith(`${pkg}/`) ? last : null;
+}
 
 export const isPackageName = (s) => typeof s === 'string' && s.length <= 200 && /^[a-zA-Z][\w]*(\.[a-zA-Z_][\w]*)+$/.test(s);
 

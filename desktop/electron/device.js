@@ -129,6 +129,7 @@ async function identify(d) {
   if (!A.isDeviceId(d.id)) d.id = d.serial;
   const sdk = Number((await on(d.serial, ['shell', 'getprop', 'ro.build.version.sdk']).catch(() => '')).trim());
   d.sdk = Number.isInteger(sdk) && sdk > 0 ? sdk : null;
+  d.mode = readTrust()[d.id]?.mode ?? null;
   const token = getToken(d.id);
   if (token && (await proves(d.serial, token)).ok) await ready(d);
   else d.status = 'new';
@@ -412,14 +413,74 @@ export const wifiConnect = async (address) => {
   await connect(address);
 };
 
-export async function usbToWifi(serial) {
-  trusted(serial);
-  const ip = A.parseIp(await on(serial, ['shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']));
-  if (!ip) throw new Error('HP belum tersambung ke WiFi');
-  await on(serial, ['tcpip', '5555']);
-  await new Promise((r) => setTimeout(r, 2500));
-  await connect(`${ip}:5555`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isWifiSerial = (serial) => serial.includes(':') || serial.includes('_adb');
+
+/** IP WiFi HP: dari wlan0, atau dari status WiFi jika antarmukanya bernama lain. */
+async function phoneIp(serial) {
+  const fromIp = A.parseIp(await on(serial, ['shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']).catch(() => ''));
+  if (fromIp) return fromIp;
+  return H.parseWifi(await on(serial, ['shell', 'cmd', 'wifi', 'status'], { timeout: 6000 }).catch(() => ''))?.ip ?? null;
 }
+
+/** Sambung ke ip:port, ulangi sampai adbd di HP siap (setelah `adb tcpip` ia butuh beberapa detik). */
+async function connectRetry(address, tries = 12) {
+  for (let i = 0; i < tries; i++) {
+    const out = await adb(['connect', address], { timeout: 5000 }).catch((e) => e.message);
+    if (/connected to|already connected/.test(out) && !/cannot|failed|refused/i.test(out)) return;
+    await sleep(1000);
+  }
+  throw new Error('HP tidak menjawab lewat WiFi. Pastikan HP dan komputer di WiFi yang sama.');
+}
+
+/**
+ * Ganti mode koneksi HP (lihat A.CONN_MODES) tanpa memutusnya.
+ * Kabel ke WiFi butuh `adb tcpip 5555` sekali; itu memulai ulang adb di HP sehingga jalur kabel hilang
+ * sekitar 2 detik lalu kembali sendiri. Jika port 5555 sudah aktif, langkah itu dilewati.
+ * Dulu tombol "Pindah ke WiFi" menyambung hanya 2,5 detik setelah tcpip, sering sebelum HP siap, jadi gagal.
+ */
+export async function setConnectionMode(serial, mode) {
+  const d = trusted(serial);
+  if (!A.CONN_MODES.includes(mode)) throw new Error('Mode koneksi tidak dikenal');
+  const same = [...devices.values()].filter((x) => x.id === d.id && x.status === 'ready');
+  const usb = same.find((x) => !isWifiSerial(x.serial));
+  const wifi = same.find((x) => isWifiSerial(x.serial));
+  let restarted = false;
+
+  if (mode === 'kabel') {
+    if (!usb) throw new Error('Colok kabel USB dulu, lalu pilih Kabel.');
+  } else if (mode === 'turbo' && !(usb && wifi)) {
+    throw new Error('Turbo butuh kabel dan WiFi tersambung bersamaan.');
+  } else if (!wifi) {
+    if (!usb) throw new Error('Colok kabel sekali untuk menyalakan WiFi di HP.');
+    const ip = await phoneIp(usb.serial);
+    if (!ip) throw new Error('HP belum tersambung ke WiFi');
+    const port = (await on(usb.serial, ['shell', 'getprop', 'service.adb.tcp.port']).catch(() => '')).trim();
+    if (port !== '5555') {
+      await on(usb.serial, ['tcpip', '5555']);
+      restarted = true;
+      await sleep(1500);
+    }
+    await connectRetry(`${ip}:5555`);
+    rememberAddress(d.id, `${ip}:5555`);
+  }
+
+  const t = readTrust();
+  if (t[d.id]) {
+    t[d.id].mode = mode;
+    writeTrust(t);
+  }
+  for (const x of devices.values()) if (x.id === d.id) x.mode = mode;
+  // Mode Kabel: putus jalur WiFi setelah mode tersimpan, supaya tidak disambung ulang otomatis
+  if (mode === 'kabel') {
+    for (const x of same) if (A.isAddress(x.serial)) await adb(['disconnect', x.serial]).catch(() => {});
+  }
+  emit();
+  return { mode, restarted };
+}
+
+/** Lama: tetap ada untuk pemanggil lama, sekarang sama dengan memilih mode Turbo. */
+export const usbToWifi = (serial) => setConnectionMode(serial, 'wifi');
 
 // ---------- Mirror dan rekam ----------
 
@@ -952,6 +1013,23 @@ export async function appIcon(serial, pkg, version = '') {
  * Buka app di jendela sendiri. Android 10+ memakai layar virtual baru (app lain di HP tidak
  * terganggu); versi lama membuka app di layar utama lalu mirroring layar itu.
  */
+/**
+ * Buka app langsung di layar utama HP (tampil di jendela mirror biasa), tanpa layar virtual
+ * dan tanpa memulai ulang app. Komponen peluncur dicari dulu; jika gagal, pakai monkey.
+ */
+export async function launchOnPhone(serial, pkg) {
+  trusted(serial);
+  if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
+  // Layar HP dinyalakan dulu supaya app tampil (jika terkunci, Android meminta buka kunci)
+  await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
+  const comp = A.parseLaunchComponent(await on(serial, ['shell', 'cmd', 'package', 'resolve-activity', '--brief',
+    '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', pkg]).catch(() => ''), pkg);
+  const out = comp
+    ? await on(serial, ['shell', 'am', 'start', '-n', comp])
+    : await on(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1']);
+  if (/Error|No activities found|aborted/i.test(out)) throw new Error('App ini tidak bisa dibuka dari luar');
+}
+
 export async function openApp(serial, pkg, label = pkg, audio = 'desktop', seamless = false) {
   const d = trusted(serial);
   if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');

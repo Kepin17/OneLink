@@ -33,8 +33,10 @@
     "files": [
       "electron/**",
       "!electron/*.test.js",
-      "dist/**"
+      "dist/**",
+      "build/icon.png"
     ],
+    "icon": "build/icon.png",
     "linux": {
       "target": "AppImage",
       "category": "Utility",

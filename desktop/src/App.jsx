@@ -2,7 +2,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Button, Enso, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space } from './ui.jsx';
+import { Button, Enso, Logo, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space } from './ui.jsx';
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
@@ -194,7 +194,10 @@ export default function App() {
     <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
       <View dataSet={{ pattern: 1 }} style={{ width: 210, borderRightWidth: 1, borderColor: color.line, padding: space.m }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: space.s, marginBottom: space.l }}>
-          <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34 }}>oneLink</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Logo size={24} />
+            <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34 }}>oneLink</T>
+          </View>
           <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
         </View>
         <View>

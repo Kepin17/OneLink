@@ -1,7 +1,7 @@
 // Aplikasi HP: buka app di jendela sendiri (seperti Phone Link) dan kelola app (ukuran, info, hapus).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Card, Chips, ConfirmDialog, SearchBar, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
+import { Card, Chips, ConfirmDialog, SearchBar, Segmented, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { formatSize, smartSearch } from '../search.js';
 
@@ -130,17 +130,23 @@ export default function Apps({ device, sessions, act }) {
   }, [apps, kind, sort, q]);
 
   const isOpen = (pkg) => sessions.apps?.includes(`${serial}|${pkg}`);
-  const open = (a) => act(() => link.openApp(serial, a.pkg, a.label, localStorage.getItem('onelink.audio') ?? 'desktop'),
-    (r) => (r?.restarted
-      ? `${a.label} sedang terbuka di HP, jadi dimulai ulang supaya tampil di jendela sendiri`
-      : `${a.label} dibuka di jendela sendiri`));
+  const [where, setWhereState] = useState(() => localStorage.getItem('onelink.appWhere') ?? 'mirror');
+  const setWhere = (v) => {
+    localStorage.setItem('onelink.appWhere', v);
+    setWhereState(v);
+  };
+  const open = (a, at = where) => act(() => link.openApp(serial, a.pkg, a.label, localStorage.getItem('onelink.audio') ?? 'desktop',
+    at, localStorage.getItem('onelink.screenOff') === '1'),
+  (r) => (r?.where === 'window'
+    ? (r.restarted ? `${a.label} sedang terbuka di HP, jadi dimulai ulang supaya tampil di jendela sendiri` : `${a.label} dibuka di jendela sendiri`)
+    : `${a.label} dibuka di HP${r?.started ? ', mirroring dimulai' : ''}`));
   const ask = (title, message, confirmLabel, run) => setConfirm({ title, message, confirm: confirmLabel, run });
 
   if (!device) return (<View><Title kanji="器" hint="App di HP.">Aplikasi</Title><Locked /></View>);
 
   return (
     <View>
-      <Title kanji="器" hint="Buka app HP di jendela sendiri, atau kelola app yang terpasang.">Aplikasi</Title>
+      <Title kanji="器" hint="Buka app HP dari komputer, atau kelola app yang terpasang.">Aplikasi</Title>
       <Card>
         <Chips options={MODES} value={mode} onChange={setMode} />
         <SearchBar value={query} onChange={setQuery} placeholder="Cari app, mis. whatsap atau com.whatsapp" />
@@ -160,7 +166,13 @@ export default function Apps({ device, sessions, act }) {
         <Card><T style={{ color: color.mist }}>{apps.length ? 'Tidak ada app yang cocok.' : 'Tidak ada app.'}</T></Card>
       ) : mode === 'open' ? (
         <>
-          <T style={{ color: color.mist, marginBottom: space.s }}>{results.length} app · klik untuk membuka di jendela sendiri</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.m, marginBottom: space.s }}>
+            <T style={{ color: color.mist }}>{results.length} app · klik untuk membuka</T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+              <T style={{ color: color.mist, fontSize: 12 }}>Buka di</T>
+              <Segmented label="Buka app di" options={[['mirror', 'Layar HP'], ['window', 'Jendela terpisah']]} value={where} onChange={setWhere} />
+            </View>
+          </View>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: space.s }}>
             {results.map((a) => (
               <Pressable key={a.pkg} role="button" aria-label={`Buka ${a.label}`} onPress={() => open(a)}
@@ -173,7 +185,10 @@ export default function Apps({ device, sessions, act }) {
             ))}
           </div>
           <T style={{ color: color.mist, fontSize: 12, marginTop: space.m }}>
-            Android 10 ke atas membuka app di layar virtual terpisah, jadi layar HP tidak ikut berubah. Beberapa app (mis. app bank) menampilkan layar hitam karena melarang tangkapan layar.
+            {where === 'mirror'
+              ? 'App dibuka di layar HP dan tampil di jendela mirror; mirroring dimulai jika belum berjalan.'
+              : 'Jendela terpisah memakai layar virtual (Android 10+), jadi layar HP tidak ikut berubah. App yang sedang terbuka di HP dimulai ulang supaya pindah ke jendela itu.'}
+            {' '}Beberapa app (mis. app bank) menampilkan layar hitam karena melarang tangkapan layar.
           </T>
         </>
       ) : (

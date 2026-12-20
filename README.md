@@ -11,7 +11,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 5. Kirim dan ambil file di folder Download.
 6. Notifikasi HP tampil di desktop, dan bisa dibalas langsung dari desktop jika app pengirim punya tombol Balas.
 7. Clipboard bersama: kirim clipboard komputer ke HP, atau dari app oneLink di HP ke komputer.
-8. Sambung ulang otomatis lewat WiFi untuk HP tepercaya (mode **Pindah ke WiFi**).
+8. Mode koneksi per HP: **Turbo** (kabel dan WiFi bersamaan; kabel untuk mirroring dan file, WiFi cadangan), **Kabel**, atau **WiFi**. HP yang pernah lewat WiFi disambung ulang otomatis, kecuali yang memilih Kabel.
 9. Baterai HP tampil di bilah samping.
 10. Galeri: lihat foto dan video (Kamera, Screenshot, Download) dengan pratinjau cepat (thumbnail bawaan foto, di-cache), penampil foto besar dengan tombol panah, lalu simpan ke komputer.
 11. Pencarian cerdas dan filter di Galeri dan File: tahan salah ketik, paham tanggal ("des 2026") dan jenis file ("video", "pdf").
@@ -20,7 +20,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 14. Panggilan masuk tampil sebagai pop-up di desktop, dengan tombol Tolak dan Bisukan.
 15. Kontrol media di bilah samping: lagu yang diputar, putar/jeda, berikutnya, sebelumnya, dan volume.
 16. Cari HP: bunyikan nada alarm dengan volume penuh selama 30 detik, tetap terdengar di mode senyap.
-17. Aplikasi: buka app HP di jendela sendiri seperti Phone Link (Android 10+ memakai layar virtual terpisah), dengan pencarian cerdas.
+17. Aplikasi: buka app HP dari komputer, langsung di layar HP lewat jendela mirror (bawaan), atau di jendela terpisah seperti Phone Link (Android 10+, layar virtual), dengan pencarian cerdas.
 18. Kelola app: ukuran (app, data, cache), info app di HP, paksa berhenti, hapus app (dengan konfirmasi), dan bersihkan cache semua app.
 19. Pilihan matikan layar HP selama mirroring (hemat baterai).
 20. Notifikasi: bisukan per app, dan riwayat notifikasi yang bisa dicari (hanya di memori, paling banyak 500).
@@ -73,7 +73,7 @@ node desktop/node_modules/electron/install.js
 3. Di desktop tekan **Cocokkan kode**. Pastikan 6 digit di desktop dan HP sama, lalu tekan **Cocok** di keduanya.
 4. Untuk notifikasi, buka app oneLink di HP, tekan **Atur akses notifikasi**, lalu aktifkan oneLink.
 
-Untuk WiFi tanpa kabel (Android 11 ke atas), pakai form **Tanpa kabel**. Jika sudah tersambung kabel, tekan **Pindah ke WiFi** (berlaku sampai HP dinyalakan ulang).
+Untuk WiFi tanpa kabel (Android 11 ke atas), pakai form **Tanpa kabel**. Jika sudah tersambung kabel, pilih mode **WiFi** atau **Turbo** di kartu HP (berlaku sampai HP dinyalakan ulang).
 
 Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, Video, dan Unduhan.
 
@@ -93,7 +93,7 @@ Batasan Android: app hanya boleh membaca clipboard saat tampil di depan. Mode **
 
 Hemat sumber daya: halaman desktop dimuat saat dibuka saja, dan saat jendela oneLink diperkecil atau disembunyikan, oneLink berhenti membaca baterai dan media HP dan memeriksa perangkat lebih jarang.
 
-Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer yang sudah diizinkan USB debugging tetap bisa mengakses HP. Mode **Pindah ke WiFi** membuka port adb di jaringan sampai HP dinyalakan ulang, jadi pakai di jaringan yang Anda percaya.
+Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer yang sudah diizinkan USB debugging tetap bisa mengakses HP. Mode **WiFi** dan **Turbo** membuka port adb di jaringan sampai HP dinyalakan ulang, jadi pakai di jaringan yang Anda percaya.
 
 ## Suara HP tidak keluar?
 
