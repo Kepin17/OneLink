@@ -1,13 +1,14 @@
 // Semua yang menyentuh HP: adb, scrcpy, pencocokan kode, file, rekam.
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { app, clipboard, nativeImage, safeStorage } from 'electron';
 import * as A from './adb.js';
+import { readExif, shellQuote } from './exif.js';
 
 const run = promisify(execFile);
 export const PORT = 47800;
@@ -233,29 +234,35 @@ function reconnect(connected) {
   }
 }
 
+/** Baca `adb devices` dan perbarui daftar. Mengembalikan daftar mentah. */
+async function refreshDevices() {
+  const list = A.parseDevices(await adb(['devices', '-l']));
+  setAdbError(null);
+  let changed = false;
+  for (const serial of devices.keys()) {
+    if (!list.some((l) => l.serial === serial)) {
+      devices.delete(serial);
+      stopAll(serial);
+      changed = true;
+    }
+  }
+  for (const l of list) {
+    let d = devices.get(l.serial);
+    if (d?.state === l.state) continue;
+    d = { ...l, id: null, status: l.state === 'device' ? 'verifying' : l.state };
+    devices.set(l.serial, d);
+    changed = true;
+    if (l.state === 'device') {
+      identify(d).catch(() => (d.status = 'new')).finally(emit);
+    }
+  }
+  if (changed) emit();
+  return list;
+}
+
 async function poll() {
   try {
-    const list = A.parseDevices(await adb(['devices', '-l']));
-    setAdbError(null);
-    let changed = false;
-    for (const serial of devices.keys()) {
-      if (!list.some((l) => l.serial === serial)) {
-        devices.delete(serial);
-        stopAll(serial);
-        changed = true;
-      }
-    }
-    for (const l of list) {
-      let d = devices.get(l.serial);
-      if (d?.state === l.state) continue;
-      d = { ...l, id: null, status: l.state === 'device' ? 'verifying' : l.state };
-      devices.set(l.serial, d);
-      changed = true;
-      if (l.state === 'device') {
-        identify(d).catch(() => (d.status = 'new')).finally(emit);
-      }
-    }
-    if (changed) emit();
+    const list = await refreshDevices();
     tick++;
     if (tick % 15 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap 30 detik
     if (tick % 3 === 0) Promise.all([...devices.values()].map(refreshMedia)).then((c) => c.some(Boolean) && emit()); // tiap 6 detik
@@ -334,7 +341,7 @@ export async function forget(serial) {
   delete t[d.id];
   writeTrust(t);
   stopAll(serial);
-  for (const k of thumbs.keys()) if (k.startsWith(`${serial}|`)) thumbs.delete(k);
+  clearThumbs(); // cache pratinjau dihapus saat perangkat dilupakan
   smsCache.delete(serial);
   await broadcast(serial, 'FORGET').catch(() => {});
   await on(serial, ['reverse', '--remove', `tcp:${PORT}`]).catch(() => {});
@@ -529,24 +536,108 @@ export async function listGallery(serial, album) {
     .map((f) => ({ ...f, preview: A.canPreview(f.name) }));
 }
 
-const thumbs = new Map(); // `${serial}|${album}|${name}` -> data URL (hanya di memori)
+// Pratinjau: memori (LRU) -> cache disk -> thumbnail EXIF (128 KB pertama) -> tarik file utuh.
+const thumbs = new Map(); // kunci -> {url, rotate}
+const THUMB_MEMORY = 600;
+const THUMB_DISK = 3000;
+const thumbDir = () => path.join(app.getPath('userData'), 'thumbs');
+const thumbKey = (d, album, name, size, mtime) =>
+  createHash('sha1').update(`${d.id}|${album}|${name}|${size}|${mtime}`).digest('hex');
 
-/** Pratinjau kecil. `adb pull` dipakai, bukan `exec-out cat`, agar nama file tidak melewati shell HP. */
-export async function galleryThumb(serial, album, name) {
-  trusted(serial);
+function remember(key, value) {
+  thumbs.delete(key);
+  thumbs.set(key, value);
+  if (thumbs.size > THUMB_MEMORY) thumbs.delete(thumbs.keys().next().value);
+  return value;
+}
+
+function fromDisk(key) {
+  for (const rotate of [0, 90, 180, 270]) {
+    const file = path.join(thumbDir(), `${key}.r${rotate}.jpg`);
+    if (existsSync(file)) return { url: `data:image/jpeg;base64,${readFileSync(file).toString('base64')}`, rotate };
+  }
+  return null;
+}
+
+let pruned = false;
+function toDisk(key, jpeg, rotate) {
+  const dir = thumbDir();
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, `${key}.r${rotate}.jpg`), jpeg, { mode: 0o600 });
+  if (pruned) return;
+  pruned = true;
+  // Sekali per sesi: buang yang paling lama jika cache melebihi batas
+  const files = readdirSync(dir).map((f) => ({ f, t: statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.t - b.t);
+  for (const { f } of files.slice(0, Math.max(0, files.length - THUMB_DISK))) rmSync(path.join(dir, f), { force: true });
+}
+
+export const clearThumbs = () => {
+  thumbs.clear();
+  rmSync(thumbDir(), { recursive: true, force: true });
+};
+
+const encodeThumb = (img, width) => {
+  const small = img.getSize().width > width ? img.resize({ width, quality: 'good' }) : img;
+  return small.toJPEG(78);
+};
+
+/**
+ * Pratinjau kecil sebagai {url, rotate}. `rotate` (derajat) dipakai antarmuka untuk memutar
+ * gambar sesuai orientasi EXIF. Nama file hanya masuk ke shell HP dalam kutip tunggal yang aman.
+ */
+export async function galleryThumb(serial, album, name, size = 0, mtime = 0) {
+  const d = trusted(serial);
   if (!A.isFileName(name) || !A.canPreview(name)) throw new Error('Nama file tidak valid');
-  const cacheKey = `${serial}|${album}|${name}`;
-  if (thumbs.has(cacheKey)) return thumbs.get(cacheKey);
+  const key = thumbKey(d, album, name, Number(size) || 0, Number(mtime) || 0);
+  if (thumbs.has(key)) return remember(key, thumbs.get(key));
+  const cached = fromDisk(key);
+  if (cached) return remember(key, cached);
+
+  const remote = `${albumPath(album)}/${name}`;
+  let rotate = 0;
+  // 1) Thumbnail bawaan JPEG: cukup 128 KB pertama, jauh lebih cepat dari menarik foto utuh
+  if (/\.jpe?g$/i.test(name)) {
+    const head = await on(serial, ['exec-out', `head -c 131072 ${shellQuote(remote)}`], { encoding: 'buffer', timeout: 15_000 }).catch(() => null);
+    const exif = head && readExif(head);
+    if (exif) rotate = exif.rotate;
+    if (exif?.thumbnail) {
+      const img = nativeImage.createFromBuffer(exif.thumbnail);
+      if (!img.isEmpty() && img.getSize().width >= 120) {
+        const jpeg = encodeThumb(img, 320);
+        toDisk(key, jpeg, rotate);
+        return remember(key, { url: `data:image/jpeg;base64,${jpeg.toString('base64')}`, rotate });
+      }
+    }
+  }
+  // 2) Tarik file utuh lewat `adb pull` (tanpa shell), lalu perkecil
   const dir = mkdtempSync(path.join(os.tmpdir(), 'onelink-'));
   try {
     const local = path.join(dir, 'img');
-    await on(serial, ['pull', `${albumPath(album)}/${name}`, local], { timeout: 60_000 });
+    await on(serial, ['pull', remote, local], { timeout: 60_000 });
+    if (!rotate && /\.jpe?g$/i.test(name)) rotate = readExif(readFileSync(local).subarray(0, 131072))?.rotate ?? 0;
     const img = nativeImage.createFromPath(local);
     if (img.isEmpty()) throw new Error('Gambar tidak bisa dibaca');
-    const url = img.resize({ width: 320, quality: 'good' }).toDataURL();
-    if (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value);
-    thumbs.set(cacheKey, url);
-    return url;
+    const jpeg = encodeThumb(img, 320);
+    toDisk(key, jpeg, rotate);
+    return remember(key, { url: `data:image/jpeg;base64,${jpeg.toString('base64')}`, rotate });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Gambar besar untuk penampil (lebar maks 1600), tidak disimpan ke disk. */
+export async function galleryPreview(serial, album, name) {
+  trusted(serial);
+  if (!A.isFileName(name) || !A.canPreview(name)) throw new Error('Nama file tidak valid');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'onelink-'));
+  try {
+    const local = path.join(dir, 'img');
+    await on(serial, ['pull', `${albumPath(album)}/${name}`, local], { timeout: 120_000 });
+    const rotate = /\.jpe?g$/i.test(name) ? readExif(readFileSync(local).subarray(0, 131072))?.rotate ?? 0 : 0;
+    const img = nativeImage.createFromPath(local);
+    if (img.isEmpty()) throw new Error('Gambar tidak bisa dibaca');
+    const jpeg = encodeThumb(img, 1600);
+    return { url: `data:image/jpeg;base64,${jpeg.toString('base64')}`, rotate };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -619,4 +710,28 @@ export async function ring(serial, start) {
   const d = trusted(serial);
   const r = await sendText(d, start ? 'RING' : 'RING_STOP', start ? 'ring' : 'ring-stop', { nonce: randomBytes(8).toString('hex') });
   if (r !== 'ok') throw new Error(r === 'denied' ? SMS_ERRORS.denied : 'App oneLink di HP tidak menjawab');
+}
+
+// ---------- Cari perangkat ----------
+
+/**
+ * Cari HP sekarang juga: perbarui daftar kabel/WiFi yang sudah tersambung, lalu cari HP di jaringan
+ * yang sedang membuka Proses debug nirkabel (Android 11+, diumumkan lewat mDNS oleh adb).
+ */
+export async function scan() {
+  try {
+    await refreshDevices();
+  } catch (e) {
+    setAdbError(e);
+    throw new Error(adbError ?? e.message);
+  }
+  const found = new Map();
+  // mDNS butuh sedikit waktu: tanya dua kali
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1500));
+    const out = await adb(['mdns', 'services'], { timeout: 5000 }).catch(() => '');
+    for (const s of A.parseMdns(out)) found.set(`${s.type}|${s.address}`, s);
+  }
+  const connected = [...devices.keys()];
+  return [...found.values()].filter((s) => !connected.some((serial) => serial === s.address || serial.startsWith(s.name)));
 }

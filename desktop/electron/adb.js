@@ -188,3 +188,20 @@ export function groupSms(messages) {
 
 // Tombol keras yang dikirim lewat `input keyevent`
 export const KEY = { playPause: 85, next: 87, previous: 88, volumeUp: 24, volumeDown: 25, endCall: 6 };
+
+/**
+ * HP yang mengumumkan debug nirkabel, dari `adb mdns services`:
+ * [{name, serial, type: 'connect' | 'pairing', address}]. 'pairing' muncul saat layar
+ * "Pasangkan dengan kode" terbuka di HP.
+ */
+export function parseMdns(out) {
+  const seen = new Set();
+  const list = [];
+  for (const line of out.split('\n')) {
+    const m = line.trim().match(/^(\S+)\s+_adb-tls-(connect|pairing)\._tcp\.?\s+((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})$/);
+    if (!m || seen.has(`${m[2]}|${m[3]}`)) continue;
+    seen.add(`${m[2]}|${m[3]}`);
+    list.push({ name: m[1], serial: m[1].match(/^adb-([^-]+)-/)?.[1] ?? m[1], type: m[2], address: m[3] });
+  }
+  return list;
+}

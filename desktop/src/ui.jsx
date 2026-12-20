@@ -45,6 +45,25 @@ export function Button({ title, onPress, kind = 'primary', disabled }) {
   );
 }
 
+/** Tombol teks ringkas ala aksi notifikasi Android: BALAS, HAPUS. */
+export function TextButton({ title, onPress, disabled, light, big }) {
+  return (
+    <Pressable role="button" disabled={disabled} onPress={onPress}
+      style={({ hovered, pressed }) => [
+        { paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8 },
+        hovered && { backgroundColor: light ? 'rgba(255,255,255,0.12)' : 'rgba(178,58,46,0.08)' },
+        pressed && { transform: [{ scale: 0.96 }] },
+        disabled && { opacity: 0.3 },
+      ]}>
+      <T style={big
+        ? { color: light ? color.paper : color.torii, fontSize: 40, lineHeight: 44 }
+        : { color: light ? color.paper : color.torii, fontWeight: '700', fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase' }}>
+        {title}
+      </T>
+    </Pressable>
+  );
+}
+
 export const Input = (p) => <TextInput placeholderTextColor={color.mist} style={s.input} {...p} />;
 
 /** Enso: lingkaran kuas sebagai penanda status. */

@@ -161,3 +161,18 @@ test('groupSms mengelompokkan per percakapan, terbaru dulu', () => {
   assert.deepEqual(t.map((x) => [x.thread, x.name, x.unread, x.last]), [['9', '', 1, 300], ['5', 'Rina', 1, 200]]);
   assert.deepEqual(t[1].messages.map((m) => [m.body, m.incoming]), [['Halo', true], ['Besok?', true], ['Hai juga', false]]);
 });
+
+test('parseMdns membaca HP yang mengumumkan debug nirkabel', () => {
+  const out = `List of discovered mdns services
+adb-R58M123-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.5:37123
+adb-R58M123-AbCdEf\t_adb-tls-pairing._tcp.\t192.168.1.5:41234
+adb-R58M123-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.5:37123
+studio-xyz\t_adb._tcp\t192.168.1.9:5555
+rusak\t_adb-tls-connect._tcp\t1.2.3.4:5; reboot
+`;
+  assert.deepEqual(a.parseMdns(out), [
+    { name: 'adb-R58M123-AbCdEf', serial: 'R58M123', type: 'connect', address: '192.168.1.5:37123' },
+    { name: 'adb-R58M123-AbCdEf', serial: 'R58M123', type: 'pairing', address: '192.168.1.5:41234' },
+  ]);
+  assert.deepEqual(a.parseMdns(''), []);
+});

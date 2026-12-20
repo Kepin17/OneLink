@@ -1,69 +1,146 @@
-// Galeri foto dan video HP: album, filter, pencarian cerdas, pratinjau bertahap.
+// Galeri foto dan video HP: album, filter, pencarian cerdas, pratinjau cepat, dan penampil.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
-import { Button, Card, Chips, SearchBar, Sentinel, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
+import { Pressable, View } from 'react-native';
+import { Button, Card, Chips, SearchBar, Sentinel, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { DATE_FILTERS, applyFilters, formatSize, smartSearch } from '../search.js';
 import { formatDate } from '../format.js';
 
 const link = window.oneLink;
-const PAGE = 24;
+const PAGE = 36;
 const KIND_FILTERS = [['all', 'Semua'], ['foto', 'Foto'], ['video', 'Video']];
 
-// Antrean pratinjau: paling banyak 3 tarikan adb sekaligus supaya HP tidak kewalahan
+// Antrean pratinjau: paling banyak 4 tarikan adb sekaligus. Yang sudah tidak terlihat dibatalkan
+// sebelum sempat jalan, jadi gulir cepat tidak menumpuk pekerjaan.
 const queue = [];
-let active = 0;
+let running = 0;
 function enqueue(job) {
-  return new Promise((resolve, reject) => {
-    queue.push({ job, resolve, reject });
-    pump();
-  });
+  const entry = { job, cancelled: false };
+  entry.promise = new Promise((resolve, reject) => Object.assign(entry, { resolve, reject }));
+  queue.push(entry);
+  pump();
+  return entry;
 }
 function pump() {
-  while (active < 3 && queue.length) {
-    const { job, resolve, reject } = queue.shift();
-    active++;
-    job().then(resolve, reject).finally(() => {
-      active--;
+  while (running < 4 && queue.length) {
+    const e = queue.shift();
+    if (e.cancelled) {
+      e.resolve(null);
+      continue;
+    }
+    running++;
+    e.job().then(e.resolve, e.reject).finally(() => {
+      running--;
       pump();
     });
   }
 }
 
-/** Pratinjau yang baru dimuat saat terlihat di layar. */
-function Thumb({ serial, album, item }) {
+const rotation = (deg) => (deg ? { transform: `rotate(${deg}deg)` } : null);
+
+/** Pratinjau yang dimuat saat mendekati layar. */
+function Thumb({ serial, album, item, onOpen }) {
   const box = useRef(null);
-  const [src, setSrc] = useState(null);
+  const [thumb, setThumb] = useState(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!item.preview || !box.current) return;
-    let cancelled = false;
+    let entry = null;
+    let alive = true;
     const io = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
+      if (!e.isIntersecting || entry) return;
       io.disconnect();
-      enqueue(() => (cancelled ? Promise.resolve(null) : link.galleryThumb(serial, album, item.name)))
-        .then((url) => !cancelled && url && setSrc(url))
-        .catch(() => !cancelled && setFailed(true));
-    }, { rootMargin: '200px' });
+      entry = enqueue(() => link.galleryThumb(serial, album, item.name, item.size, item.mtime));
+      entry.promise.then((t) => alive && t && setThumb(t)).catch(() => alive && setFailed(true));
+    }, { rootMargin: '400px' });
     io.observe(box.current);
     return () => {
-      cancelled = true;
+      alive = false;
       io.disconnect();
+      if (entry) entry.cancelled = true;
     };
   }, [serial, album, item.name, item.preview]);
 
-  const label = item.preview ? (failed ? 'Gagal memuat' : '') : item.name.split('.').pop().toUpperCase();
+  const ext = item.name.split('.').pop().toUpperCase();
   return (
-    <div ref={box} style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: radius.m, overflow: 'hidden', background: color.washi }}>
-      {src ? (
-        <img src={src} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-      ) : (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-          <T style={{ color: color.mist, fontSize: 12 }}>{label}</T>
-        </View>
+    <Pressable role="button" aria-label={`Buka ${item.name}`} onPress={onOpen}>
+      {({ hovered }) => (
+        <div ref={box} className={thumb ? 'thumb' : item.preview && !failed ? 'thumb skeleton' : 'thumb'}
+          style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: radius.m, overflow: 'hidden', background: color.washi, position: 'relative' }}>
+          {thumb ? (
+            <img src={thumb.url} alt={item.name} decoding="async" className="fade-in"
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'transform 300ms', ...rotation(thumb.rotate),
+                scale: hovered ? '1.04' : '1' }} />
+          ) : (
+            <View style={{ height: '100%', alignItems: 'center', justifyContent: 'center' }}>
+              <T style={{ color: color.mist, fontSize: 12 }}>{item.preview ? (failed ? 'Gagal memuat' : '') : ext}</T>
+            </View>
+          )}
+        </div>
       )}
-    </div>
+    </Pressable>
+  );
+}
+
+/** Penampil layar penuh: gambar besar, geser dengan panah, simpan atau buka. */
+function Viewer({ serial, album, list, index, setIndex, save }) {
+  const item = list[index];
+  const [big, setBig] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setBig(null);
+    if (!item?.preview) return;
+    let alive = true;
+    setLoading(true);
+    link.galleryPreview(serial, album, item.name)
+      .then((b) => alive && setBig(b))
+      .catch(() => {})
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [serial, album, item?.name]);
+
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key === 'Escape') setIndex(null);
+      if (e.key === 'ArrowRight') setIndex((i) => Math.min(list.length - 1, i + 1));
+      if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [list.length]);
+
+  if (!item) return null;
+  return (
+    <View dataSet={{ backdrop: 1 }} role="dialog" aria-label={item.name}
+      style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(31,29,27,0.86)', zIndex: 50, padding: space.l, gap: space.m }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+        <View style={{ flex: 1 }}>
+          <T numberOfLines={1} style={{ color: color.paper, fontWeight: '700' }}>{item.name}</T>
+          <T style={{ color: '#CFC7B8', fontSize: 12 }}>{formatDate(item.mtime)} · {formatSize(item.size)} · {index + 1} dari {list.length}</T>
+        </View>
+        <TextButton light title="Simpan" onPress={() => save(item, false)} />
+        <TextButton light title="Buka" onPress={() => save(item, true)} />
+        <TextButton light title="Tutup" onPress={() => setIndex(null)} />
+      </View>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+        <TextButton light title="‹" big disabled={index === 0} onPress={() => setIndex(index - 1)} />
+        <View style={{ flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' }}>
+          {big ? (
+            <img src={big.url} alt={item.name} className="fade-in"
+              style={{ maxWidth: big.rotate % 180 ? '70vh' : '100%', maxHeight: big.rotate % 180 ? '70vw' : '100%', objectFit: 'contain', ...rotation(big.rotate) }} />
+          ) : (
+            <T style={{ color: '#CFC7B8', fontFamily: serif, fontSize: 18 }}>
+              {item.preview ? (loading ? 'Memuat gambar…' : 'Gambar tidak bisa dimuat') : 'Pratinjau belum tersedia untuk file ini. Tekan Buka untuk melihatnya di komputer.'}
+            </T>
+          )}
+        </View>
+        <TextButton light title="›" big disabled={index === list.length - 1} onPress={() => setIndex(index + 1)} />
+      </View>
+    </View>
   );
 }
 
@@ -76,6 +153,7 @@ export default function Gallery({ device, act }) {
   const [kind, setKind] = useState('all');
   const [date, setDate] = useState('all');
   const [shown, setShown] = useState(PAGE);
+  const [open, setOpen] = useState(null); // indeks di hasil
   const q = useDebounced(query, 250);
 
   useEffect(() => {
@@ -84,6 +162,7 @@ export default function Gallery({ device, act }) {
 
   const load = async () => {
     if (!serial) return;
+    queue.forEach((e) => (e.cancelled = true));
     setItems(null);
     setItems((await act(() => link.listGallery(serial, album))) ?? []);
   };
@@ -94,25 +173,31 @@ export default function Gallery({ device, act }) {
 
   const results = useMemo(() => smartSearch(applyFilters(items ?? [], { kind, date }), q), [items, kind, date, q]);
 
-  const save = async (item, open) => {
-    const file = await act(() => link.saveMedia(serial, album, item.name), open ? null : (f) => `Disimpan: ${f}`);
-    if (file && open) act(() => link.openSaved(file));
+  const save = async (item, openIt) => {
+    const file = await act(() => link.saveMedia(serial, album, item.name), openIt ? null : (f) => `Disimpan: ${f}`);
+    if (file && openIt) act(() => link.openSaved(file));
   };
 
   if (!device) return (<View><Title kanji="写真" hint="Foto dan video di HP.">Galeri</Title><Locked /></View>);
 
   return (
     <View>
-      <Title kanji="写真" hint="Foto dan video di HP. Pratinjau dimuat saat digulir.">Galeri</Title>
+      <Title kanji="写真" hint="Foto dan video di HP. Klik foto untuk melihat lebih besar.">Galeri</Title>
       <Card>
         <Chips options={albums.map((a) => [a.id, a.label])} value={album} onChange={setAlbum} />
         <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, tanggal (mis. des 2026), atau jenis" />
-        <Chips options={KIND_FILTERS} value={kind} onChange={setKind} />
-        <Chips options={DATE_FILTERS} value={date} onChange={setDate} />
+        <View style={{ flexDirection: 'row', gap: space.m, flexWrap: 'wrap' }}>
+          <Chips options={KIND_FILTERS} value={kind} onChange={setKind} />
+          <Chips options={DATE_FILTERS} value={date} onChange={setDate} />
+        </View>
       </Card>
 
       {items === null ? (
-        <Card><T style={{ color: color.mist }}>Memuat…</T></Card>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: space.s }}>
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i} className="thumb skeleton" style={{ aspectRatio: '1 / 1', borderRadius: radius.m, background: color.washi }} />
+          ))}
+        </div>
       ) : results.length === 0 ? (
         <Card>
           <T style={{ color: color.mist }}>{items.length ? 'Tidak ada yang cocok dengan pencarian atau filter.' : 'Album ini kosong atau tidak ada di HP.'}</T>
@@ -120,23 +205,26 @@ export default function Gallery({ device, act }) {
         </Card>
       ) : (
         <>
-          <T style={{ color: color.mist, marginBottom: space.s }}>{results.length} dari {items.length} file</T>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: space.m }}>
-            {results.slice(0, shown).map((item) => (
-              <View key={item.name} dataSet={{ item: 1 }} style={{ gap: 6 }}>
-                <Thumb serial={serial} album={album} item={item} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: space.s }}>
+            <T style={{ color: color.mist, flex: 1 }}>{results.length} dari {items.length} file</T>
+            <TextButton title="Muat ulang" onPress={load} />
+          </View>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: space.s }}>
+            {results.slice(0, shown).map((item, i) => (
+              <View key={item.name} style={{ gap: 4 }}>
+                <Thumb serial={serial} album={album} item={item} onOpen={() => setOpen(i)} />
                 <T numberOfLines={1} style={{ fontSize: 12 }}>{item.name}</T>
                 <T style={{ fontSize: 11, color: color.mist }}>{formatDate(item.mtime)} · {formatSize(item.size)}</T>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Button kind="ghost" title="Simpan" onPress={() => save(item, false)} />
-                  <Button kind="ghost" title="Buka" onPress={() => save(item, true)} />
-                </View>
               </View>
             ))}
           </div>
           {/* Muat halaman berikutnya otomatis saat ujung daftar terlihat */}
           {shown < results.length && <Sentinel key={shown} onVisible={() => setShown((n) => n + PAGE)} />}
         </>
+      )}
+
+      {open !== null && (
+        <Viewer serial={serial} album={album} list={results} index={open} setIndex={setOpen} save={save} />
       )}
     </View>
   );

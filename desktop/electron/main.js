@@ -24,6 +24,7 @@ const api = {
   listFiles: dev.listFiles,
   pushFiles: dev.pushFiles,
   pullFile: dev.pullFile,
+  scan: dev.scan,
   replyNotification: dev.replyNotification,
   smsList: dev.smsList,
   smsSend: dev.smsSend,
@@ -34,6 +35,7 @@ const api = {
   albums: dev.albums,
   listGallery: dev.listGallery,
   galleryThumb: dev.galleryThumb,
+  galleryPreview: dev.galleryPreview,
   saveMedia: dev.saveMedia,
   // Hanya file hasil oneLink sendiri yang boleh dibuka
   openSaved: (file) => {

@@ -26,6 +26,8 @@ class NotifyService : NotificationListenerService() {
     // Notifikasi berjalan dilewati, kecuali panggilan masuk (desktop memastikan HP berdering lewat adb)
     val isCall = sbn.notification.category == Notification.CATEGORY_CALL
     if (sbn.packageName == packageName || (sbn.isOngoing && !isCall)) return
+    // Ringkasan grup (mis. "2 pesan baru" dari WhatsApp) menggandakan pesan yang sudah dikirim terpisah
+    if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
     if (removed) replies.remove(sbn.key)
     val action = if (removed || isCall) null else replyAction(sbn.notification)
     if (action != null) replies[sbn.key] = action else replies.remove(sbn.key)
