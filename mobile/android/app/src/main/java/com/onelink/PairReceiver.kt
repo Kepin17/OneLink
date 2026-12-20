@@ -77,6 +77,15 @@ class PairReceiver : BroadcastReceiver() {
         Ringer.stop(context)
         resultData = "ok"
       }
+      // Gambar dari clipboard komputer: ambil lewat 127.0.0.1 di thread latar, jawab setelah selesai
+      "com.onelink.IMAGE" -> {
+        val (id, sha) = verified(store, intent, "image", "id", "sha") ?: run { resultData = "denied"; return }
+        val pending = goAsync()
+        Thread {
+          pending.resultData = if (ClipImage.fetch(context, id, sha)) "ok" else "failed"
+          pending.finish()
+        }.start()
+      }
       "com.onelink.CLIP" -> {
         val (text) = verified(store, intent, "clip", "text") ?: run { resultData = "denied"; return }
         val clipboard = context.getSystemService(ClipboardManager::class.java)

@@ -254,3 +254,8 @@ test('appWindowArgs membuka app di layar virtual tanpa launcher Samsung', () => 
   assert.equal(a.screenTurnedOff('[server] INFO: Device display turned off'), true);
   assert.equal(a.screenTurnedOff('INFO: Texture: 1080x2400'), false);
 });
+
+test('clipboardArgs mematikan sinkron scrcpy saat oneLink yang menyamakan', () => {
+  assert.deepEqual(a.clipboardArgs(true), ['--no-clipboard-autosync']);
+  assert.deepEqual(a.clipboardArgs(false), []);
+});

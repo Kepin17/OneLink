@@ -103,8 +103,8 @@ export default function App() {
     const off = [
       link.on('devices', setDevices),
       link.on('adb', setAdbError),
-      link.on('clipboard', () => setToast('Clipboard dari HP sudah disalin ke komputer')),
-      link.on('clip-sync', (e) => e.error && setToast(`Clipboard otomatis: ${e.error}`)),
+      link.on('clipboard', (e) => setToast(e?.image ? 'Gambar dari HP ada di clipboard komputer, siap ditempel' : 'Clipboard dari HP sudah disalin ke komputer')),
+      link.on('clip-sync', (e) => (e.error ? setToast(`Clipboard otomatis: ${e.error}`) : e.image && setToast('Gambar dari komputer sudah ada di clipboard HP'))),
       link.on('call', setCall),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {

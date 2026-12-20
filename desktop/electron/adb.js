@@ -279,6 +279,13 @@ export function cleanApps(list) {
   }));
 }
 
+/**
+ * Clipboard di jendela mirror. Saat Clipboard otomatis oneLink menyala, oneLink sendiri yang menyamakan
+ * clipboard (teks dan gambar), jadi sinkron bawaan scrcpy dimatikan: tanpa itu, Ctrl+V di jendela mirror
+ * menimpa clipboard HP dengan teks kosong saat komputer hanya berisi gambar, dan gambarnya hilang.
+ */
+export const clipboardArgs = (seamless) => (seamless ? ['--no-clipboard-autosync'] : []);
+
 export const screenArgs = (off) => (off ? ['--turn-screen-off', '--stay-awake'] : []);
 
 /** Argumen scrcpy untuk membuka satu app di jendelanya sendiri. */

@@ -100,15 +100,21 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
             <Chips options={[['off', 'Manual'], ['on', 'Otomatis dua arah']]} value={settings.seamlessClipboard ? 'on' : 'off'}
               onChange={(v) => setSetting('seamlessClipboard', v === 'on', v === 'on' ? 'Clipboard otomatis menyala' : 'Clipboard otomatis dimatikan')} />
             {settings.seamlessClipboard ? (
-              <T style={{ color: color.mist }}>
-                Teks yang disalin di komputer langsung ada di HP, dan sebaliknya, tanpa menekan apa pun. Berlaku untuk semua HP yang tersambung, selama oneLink terbuka. Hanya teks, maksimal 4000 karakter.
-              </T>
+              <>
+                <T style={{ color: color.mist }}>
+                  Teks dan gambar yang disalin di komputer langsung ada di HP, jadi Ctrl+V di jendela mirror langsung menempel, gambar juga. Teks yang disalin di HP langsung ada di komputer. Berlaku selama oneLink terbuka.
+                </T>
+                <T style={{ color: color.mist }}>
+                  Gambar dari HP ke komputer: di HP tekan Bagikan pada gambar, lalu pilih oneLink. Android tidak mengizinkan app lain membaca gambar di clipboard HP.
+                </T>
+              </>
             ) : (
               <>
                 <View style={row}>
                   <Button kind="dark" title="Kirim clipboard ke HP" onPress={() => act(() => link.sendClipboard(serial), 'Clipboard komputer sudah ada di HP')} />
+                  <Button kind="ghost" title="Kirim gambar ke HP" onPress={() => act(() => link.sendImageToPhone(serial), 'Gambar dari komputer sudah ada di clipboard HP. Tempel di HP lewat tahan lalu Tempel.')} />
                 </View>
-                <T style={{ color: color.mist }}>Dari HP ke komputer: buka app oneLink di HP lalu tekan Kirim clipboard, atau nyalakan mode Otomatis.</T>
+                <T style={{ color: color.mist }}>Dari HP ke komputer: buka app oneLink di HP lalu tekan Kirim clipboard, atau Bagikan gambar ke oneLink. Nyalakan Otomatis supaya Ctrl+V di jendela mirror juga bisa menempel gambar.</T>
               </>
             )}
           </Card>

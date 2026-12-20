@@ -18,7 +18,7 @@ object DesktopLink {
 
   enum class Result { SENT, NOT_PAIRED, UNREACHABLE, REJECTED }
 
-  fun post(context: Context, path: String, body: ByteArray, macPrefix: String = ""): Result {
+  fun post(context: Context, path: String, body: ByteArray, macPrefix: String = "", timeoutMs: Int = 1500): Result {
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
     val id = store.deviceId ?: return Result.NOT_PAIRED
@@ -30,7 +30,7 @@ object DesktopLink {
       val expected = Store.hmac(token, "desktop:$nonce".toByteArray())
       if (!MessageDigest.isEqual(proof.toByteArray(), expected.toByteArray())) return Result.REJECTED
 
-      val post = open("$BASE$path")
+      val post = open("$BASE$path", timeoutMs)
       post.requestMethod = "POST"
       post.doOutput = true
       post.setRequestProperty("x-id", id)
@@ -40,8 +40,8 @@ object DesktopLink {
     }.getOrDefault(Result.UNREACHABLE)
   }
 
-  private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+  private fun open(url: String, readMs: Int = 1500) = (URL(url).openConnection() as HttpURLConnection).apply {
     connectTimeout = 1500
-    readTimeout = 1500
+    readTimeout = readMs
   }
 }

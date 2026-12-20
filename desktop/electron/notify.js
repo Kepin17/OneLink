@@ -2,11 +2,21 @@
 // GET  /hello?id&nonce  : desktop membuktikan token sebelum HP mengirim apa pun
 // POST /notify          : header x-id dan x-mac = HMAC(token, isi)
 // POST /clip            : sama, isi {text}: clipboard HP yang dikirim dari app oneLink
+// POST /clip-image      : isi = byte gambar (PNG/JPEG), MAC = HMAC(token, "clipimg:" + isi): gambar dari menu Bagikan HP
+// GET  /clip-image?id   : HP mengambil gambar clipboard komputer; id acak sekali pakai yang dikirim lewat broadcast ber-HMAC
 // Tidak mengimpor electron supaya bisa diuji langsung (lihat notify.test.js).
 import http from 'node:http';
 import { hmac, sameMac } from './adb.js';
 
 const MAX_BODY = 16_384;
+export const MAX_IMAGE = 25 * 1024 * 1024;
+
+/** Jenis gambar dari byte awal, atau null. Hanya PNG dan JPEG yang bisa ditaruh di clipboard komputer. */
+export function imageKind(buf) {
+  if (buf.length > 8 && buf.readUInt32BE(0) === 0x89504e47) return 'png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpeg';
+  return null;
+}
 const text = (v, max = 500) => String(v ?? '').slice(0, max);
 const MAX_CLIP = 4000;
 
@@ -14,7 +24,7 @@ const MAX_CLIP = 4000;
  * Buat server tanpa langsung mendengar.
  * tokenFor(id) mengembalikan token jika perangkat itu terpercaya dan sedang tersambung, selain itu null.
  */
-export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {} }) {
+export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null }) {
   const tokenOf = (id) => (typeof id === 'string' && id ? tokenFor(id) : null);
 
   return http.createServer((req, res) => {
@@ -29,12 +39,20 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       return token ? end(200, hmac(token, `desktop:${nonce.slice(0, 64)}`)) : end(403);
     }
 
-    if (req.method !== 'POST' || !['/notify', '/clip'].includes(url.pathname)) return end(404);
+    if (req.method === 'GET' && url.pathname === '/clip-image') {
+      const data = takeImage(url.searchParams.get('id') ?? '');
+      if (!data) return end(404);
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': data.length }).end(data);
+      return;
+    }
+
+    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image'].includes(url.pathname)) return end(404);
+    const limit = url.pathname === '/clip-image' ? MAX_IMAGE : MAX_BODY;
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         end(413);
         req.destroy();
       } else chunks.push(c);
@@ -44,8 +62,15 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const token = tokenOf(id);
       const body = Buffer.concat(chunks);
       // Path ikut di-MAC supaya notifikasi tidak bisa diputar ulang sebagai clipboard
-      const signed = url.pathname === '/clip' ? Buffer.concat([Buffer.from('clip:'), body]) : body;
+      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:' }[url.pathname];
+      const signed = prefix ? Buffer.concat([Buffer.from(prefix), body]) : body;
       if (!token || !sameMac(req.headers['x-mac'], hmac(token, signed))) return end(403);
+      if (url.pathname === '/clip-image') {
+        const kind = imageKind(body);
+        if (!kind) return end(415);
+        onImage({ deviceId: id, data: body, kind });
+        return end(204);
+      }
       try {
         const n = JSON.parse(body);
         if (url.pathname === '/clip') {

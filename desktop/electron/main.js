@@ -1,5 +1,6 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, ipcMain, Notification, shell, nativeTheme } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, Notification, shell, nativeTheme } from 'electron';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,16 +71,44 @@ function syncClipboard() {
   }
   if (!clipTimer) {
     lastClip = clipboard.readText(); // isi yang sudah ada tidak dikirim ulang
-    clipTimer = setInterval(() => {
-      const text = clipboard.readText();
-      if (!text || text === lastClip || text.length > 4000) return;
-      lastClip = text;
-      for (const d of dev.devices.values()) {
-        if (d.status === 'ready') dev.sendClipboard(d.serial, text).catch(() => {});
-      }
-    }, 800);
+    lastImage = imageSignature();
+    clipTimer = setInterval(pushPcClipboard, 800);
   }
 }
+
+/** Satu jalur per HP: HP yang tersambung kabel dan WiFi sekaligus cukup dikirimi sekali. */
+const onePerPhone = () => {
+  const seen = new Set();
+  return [...dev.devices.values()].filter((d) => d.status === 'ready' && !seen.has(d.id ?? d.serial) && seen.add(d.id ?? d.serial));
+};
+
+// Gambar: format clipboard dibaca tiap putaran (murah); gambarnya baru dibaca saat ada gambar,
+// dan sidiknya dari versi kecil 16 px supaya tidak memproses gambar penuh tiap 800 ms.
+let lastImage = null;
+function imageSignature() {
+  if (!clipboard.availableFormats().some((f) => f.startsWith('image/'))) return null;
+  const img = clipboard.readImage();
+  if (img.isEmpty()) return null;
+  const { width, height } = img.getSize();
+  return `${width}x${height}:${createHash('sha1').update(img.resize({ width: 16 }).toBitmap()).digest('hex')}`;
+}
+
+function pushPcClipboard() {
+  const text = clipboard.readText();
+  if (text && text !== lastClip && text.length <= 4000) {
+    lastClip = text;
+    for (const d of onePerPhone()) dev.sendClipboard(d.serial, text).catch(() => {});
+    return;
+  }
+  const sig = imageSignature();
+  if (!sig || sig === lastImage) return;
+  lastImage = sig;
+  const png = clipboard.readImage().toPNG();
+  for (const d of onePerPhone()) {
+    dev.sendImageToPhone(d.serial, png).then(() => send('clip-sync', { image: true }), (e) => send('clip-sync', { error: e.message }));
+  }
+}
+
 function setMuted(id, muted) {
   if (typeof id !== 'string' || !id || id.length > 200) throw new Error('App tidak valid');
   const s = loadSettings();
@@ -99,7 +128,9 @@ const api = {
   wifiPair: dev.wifiPair,
   wifiConnect: dev.wifiConnect,
   usbToWifi: dev.usbToWifi,
-  mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality),
+  mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality, loadSettings().seamlessClipboard),
+  openApp: (serial, pkg, label, audio) => dev.openApp(serial, pkg, label, audio, loadSettings().seamlessClipboard),
+  sendImageToPhone: (serial) => dev.sendImageToPhone(serial),
   record: dev.record,
   copyLog: dev.copyLog,
   health: dev.health,
@@ -121,7 +152,6 @@ const api = {
   screenshotToClipboard: dev.screenshotToClipboard,
   listApps: dev.listApps,
   appIcon: dev.appIcon,
-  openApp: dev.openApp,
   closeApp: dev.closeApp,
   appAction: dev.appAction,
   trimCaches: dev.trimCaches,
@@ -227,9 +257,19 @@ else {
         if (!n.removed && !muted) new Notification({ title: n.title || n.app, body: n.text }).show();
       },
       onClipboard: ({ text }) => {
+        lastClip = text;
         clipboard.writeText(text);
         send('clipboard', { length: text.length });
       },
+      // Gambar dari menu Bagikan > oneLink di HP langsung ke clipboard komputer
+      onImage: ({ data }) => {
+        const img = nativeImage.createFromBuffer(data);
+        if (img.isEmpty()) return;
+        clipboard.writeImage(img);
+        lastImage = imageSignature();
+        send('clipboard', { image: true });
+      },
+      takeImage: dev.takeImage,
     });
   });
   app.on('window-all-closed', () => {
