@@ -4,7 +4,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 
 ## Fitur
 
-1. Mirror layar HP dan kendalikan dengan mouse serta keyboard (mesin [scrcpy](https://github.com/Genymobile/scrcpy)).
+1. Mirror layar HP dan kendalikan dengan mouse serta keyboard (mesin [scrcpy](https://github.com/Genymobile/scrcpy)). Suara HP ikut keluar di komputer: pilih Komputer saja (Android 11+), Komputer dan HP (Android 13+), atau Mati.
 2. Sambung lewat kabel atau WiFi.
 3. Pencocokan kode 6 digit saat pertama kali tersambung.
 4. Screenshot dan rekam layar.

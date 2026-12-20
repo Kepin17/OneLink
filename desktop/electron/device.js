@@ -123,6 +123,8 @@ async function ready(d) {
 async function identify(d) {
   d.id = (await on(d.serial, ['shell', 'getprop', 'ro.serialno'])).trim();
   if (!A.isDeviceId(d.id)) d.id = d.serial;
+  const sdk = Number((await on(d.serial, ['shell', 'getprop', 'ro.build.version.sdk']).catch(() => '')).trim());
+  d.sdk = Number.isInteger(sdk) && sdk > 0 ? sdk : null;
   const token = getToken(d.id);
   if (token && (await proves(d.serial, token)).ok) await ready(d);
   else d.status = 'new';
@@ -324,9 +326,11 @@ export const stopAll = (serial) => {
   stop('record', serial);
 };
 
-export const mirror = (serial) => {
-  trusted(serial);
-  start('mirror', serial, ['--window-title', 'oneLink']);
+/** Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai. */
+export const mirror = (serial, audio = 'desktop') => {
+  const d = trusted(serial);
+  if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
+  start('mirror', serial, ['--window-title', 'oneLink', ...A.audioArgs(audio, d.sdk)]);
 };
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
@@ -336,12 +340,14 @@ const outDir = (base) => {
   return dir;
 };
 
-export function record(serial, on_) {
-  trusted(serial);
+export function record(serial, on_, audio = 'desktop') {
+  const d = trusted(serial);
+  if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
   if (!on_) return stop('record', serial);
   // mkv tetap bisa diputar walau proses dimatikan paksa (penting di Windows)
   const file = path.join(outDir('videos'), `rekam_${stamp()}.mkv`);
-  start('record', serial, ['--no-window', '--no-playback', '--no-control', '--record', file]);
+  // Mode 'desktop' mematikan suara di HP selama merekam; 'both' tetap membunyikannya (Android 13+)
+  start('record', serial, ['--no-window', '--no-playback', '--no-control', ...A.audioArgs(audio, d.sdk), '--record', file]);
   return file;
 }
 

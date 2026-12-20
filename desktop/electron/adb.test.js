@@ -89,3 +89,14 @@ test('parseStat membaca waktu, ukuran, dan nama (termasuk spasi)', () => {
   ]);
   assert.deepEqual(a.parseStat(''), []);
 });
+
+test('audioArgs memilih argumen scrcpy sesuai mode dan versi Android', () => {
+  assert.deepEqual(a.audioArgs('desktop', 34), []);
+  assert.deepEqual(a.audioArgs('both', 34), ['--audio-source=playback', '--audio-dup']);
+  assert.deepEqual(a.audioArgs('both', 31), []); // Android 12: --audio-dup belum ada, pakai bawaan
+  assert.deepEqual(a.audioArgs('off', 34), ['--no-audio']);
+  assert.deepEqual(a.audioArgs('desktop', 29), ['--no-audio']); // Android 10: tidak bisa
+  assert.deepEqual(a.audioArgs('aneh', 34), []);
+  assert.deepEqual(a.audioArgs('both', null), ['--audio-source=playback', '--audio-dup']);
+  assert.deepEqual(a.audioSupport(30), { forward: true, dup: false });
+});

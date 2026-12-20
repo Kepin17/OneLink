@@ -105,3 +105,27 @@ export function parseStat(out) {
 }
 export const isMedia = (name) => MEDIA.test(name);
 
+
+// ---------- Suara saat mirroring (scrcpy) ----------
+
+/**
+ * Mode suara:
+ * - desktop : suara HP keluar di komputer saja (bawaan scrcpy, Android 11+)
+ * - both    : di komputer dan tetap di HP (--audio-dup, Android 13+; sebagian app menolak direkam)
+ * - off     : tanpa suara
+ */
+export const AUDIO_MODES = ['desktop', 'both', 'off'];
+
+/** Kemampuan suara menurut versi SDK Android (null jika tidak diketahui). */
+export const audioSupport = (sdk) => ({
+  forward: sdk == null || sdk >= 30,
+  dup: sdk == null || sdk >= 33,
+});
+
+/** Argumen scrcpy untuk mode suara. Mode tak dikenal dianggap bawaan. */
+export function audioArgs(mode, sdk) {
+  const can = audioSupport(sdk);
+  if (mode === 'off' || !can.forward) return ['--no-audio'];
+  if (mode === 'both' && can.dup) return ['--audio-source=playback', '--audio-dup'];
+  return [];
+}
