@@ -19,8 +19,11 @@ object Sms {
   fun granted(context: Context, permission: String) =
     context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-  /** SMS terbaru sebagai JSON: [{id, thread, address, name, body, date, type, read}]. */
-  fun list(context: Context): String? {
+  /**
+   * Satu halaman SMS (terbaru dulu) sebagai JSON: [{id, thread, address, name, body, date, type, read}].
+   * before = 0 untuk halaman terbaru, selain itu hanya pesan bertanggal sampai before.
+   */
+  fun list(context: Context, before: Long): String? {
     if (!granted(context, Manifest.permission.READ_SMS)) return null
     val names = HashMap<String, String?>()
     val canContacts = granted(context, Manifest.permission.READ_CONTACTS)
@@ -29,7 +32,10 @@ object Sms {
       Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
       Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ,
     )
-    context.contentResolver.query(Telephony.Sms.CONTENT_URI, projection, null, null, "${Telephony.Sms.DATE} DESC")?.use { c ->
+    context.contentResolver.query(Telephony.Sms.CONTENT_URI, projection,
+      if (before > 0) "${Telephony.Sms.DATE} <= ?" else null,
+      if (before > 0) arrayOf(before.toString()) else null,
+      "${Telephony.Sms.DATE} DESC")?.use { c ->
       while (c.moveToNext() && out.length() < LIMIT) {
         val address = c.getString(2) ?: continue
         val name = if (canContacts) names.getOrPut(address) { contactName(context, address) } else null

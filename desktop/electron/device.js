@@ -335,6 +335,7 @@ export async function forget(serial) {
   writeTrust(t);
   stopAll(serial);
   for (const k of thumbs.keys()) if (k.startsWith(`${serial}|`)) thumbs.delete(k);
+  smsCache.delete(serial);
   await broadcast(serial, 'FORGET').catch(() => {});
   await on(serial, ['reverse', '--remove', `tcp:${PORT}`]).catch(() => {});
   d.status = 'new';
@@ -570,10 +571,19 @@ const SMS_ERRORS = {
   '': 'App oneLink di HP tidak menjawab',
 };
 
-/** Ambil SMS terbaru dari HP dan kelompokkan per percakapan. */
-export async function smsList(serial) {
+const SMS_PAGE = 200; // sama dengan LIMIT di Sms.kt
+const smsCache = new Map(); // serial -> {byId, more}, hanya di memori
+
+/**
+ * Ambil SMS dari HP dan kelompokkan per percakapan.
+ * mode: 'reset' mulai dari awal, 'refresh' tambah yang terbaru, 'older' halaman berikutnya.
+ */
+export async function smsList(serial, mode = 'reset') {
   const d = trusted(serial);
-  const r = await sendText(d, 'SMS_LIST', 'sms-list', { nonce: randomBytes(8).toString('hex') });
+  let cache = mode === 'reset' ? null : smsCache.get(serial);
+  const older = mode === 'older' && cache;
+  const before = older ? Math.min(...[...cache.byId.values()].map((m) => m.date)) : 0;
+  const r = await sendText(d, 'SMS_LIST', 'sms-list', { nonce: randomBytes(8).toString('hex'), before: String(before) });
   if (!r.startsWith('ok:')) throw new Error(SMS_ERRORS[r] ?? `Gagal membaca SMS: ${r}`);
   let list;
   try {
@@ -581,7 +591,15 @@ export async function smsList(serial) {
   } catch {
     throw new Error('Data SMS dari HP rusak');
   }
-  return A.groupSms(Array.isArray(list) ? list : []);
+  if (!Array.isArray(list)) list = [];
+  const first = !cache;
+  if (first) cache = { byId: new Map(), more: false };
+  const size = cache.byId.size;
+  for (const m of list) if (m) cache.byId.set(m.id, m);
+  // Halaman penuh berarti mungkin masih ada yang lebih lama
+  if (first || older) cache.more = list.length >= SMS_PAGE && cache.byId.size > size;
+  smsCache.set(serial, cache);
+  return { threads: A.groupSms([...cache.byId.values()]), more: cache.more };
 }
 
 /** Kirim SMS dari nomor HP. Bisa dikenai tarif operator. */

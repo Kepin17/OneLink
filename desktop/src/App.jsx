@@ -149,12 +149,22 @@ export default function App() {
         </View>
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
-        <View dataSet={{ page: 1 }}>
-          <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-            pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
+      {/* Halaman "penuh" (SMS) mengisi jendela dan menggulir di dalam panelnya sendiri */}
+      {Page.fill ? (
+        <View style={{ flex: 1, padding: space.xl, overflow: 'hidden' }}>
+          <View dataSet={{ page: 1 }} style={{ flex: 1 }}>
+            <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
+              pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
+          </View>
         </View>
-      </ScrollView>
+      ) : (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
+          <View dataSet={{ page: 1 }}>
+            <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
+              pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
+          </View>
+        </ScrollView>
+      )}
 
       {code && (
         <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>

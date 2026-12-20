@@ -51,8 +51,8 @@ class PairReceiver : BroadcastReceiver() {
         resultData = if (runCatching { action.actionIntent.send(context, 0, fill) }.isSuccess) "ok" else "gone"
       }
       "com.onelink.SMS_LIST" -> {
-        verified(store, intent, "sms-list", "nonce") ?: run { resultData = "denied"; return }
-        val json = Sms.list(context) ?: run { resultData = "noperm"; return }
+        val (_, before) = verified(store, intent, "sms-list", "nonce", "before") ?: run { resultData = "denied"; return }
+        val json = Sms.list(context, before.toLongOrNull() ?: 0) ?: run { resultData = "noperm"; return }
         resultData = "ok:" + Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP)
       }
       "com.onelink.SMS_SEND" -> {

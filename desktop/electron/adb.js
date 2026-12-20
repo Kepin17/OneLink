@@ -143,9 +143,12 @@ export function parseMediaSessions(out) {
   const blocks = out.split(/\n(?=\s*package=)/).slice(1);
   const sessions = blocks.map((b) => {
     const app = b.match(/package=([\w.]+)/)?.[1] ?? '';
-    const state = Number(b.match(/state=PlaybackState \{state=(\d+)/)?.[1] ?? 0);
+    // Android lama menulis `state=3`, yang baru `state=PLAYING(3)`
+    const state = Number(b.match(/state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)/)?.[1] ?? 0);
     const desc = b.match(/description=(.*)/)?.[1]?.trim() ?? '';
-    const [title = '', artist = ''] = desc === 'null' ? [] : desc.split(', ');
+    // Formatnya "judul, subjudul, keterangan"; judul sendiri boleh berisi koma
+    const parts = desc === 'null' ? [] : desc.split(', ');
+    const [title = '', artist = ''] = parts.length > 3 ? [parts.slice(0, -2).join(', '), parts.at(-2)] : parts;
     return { app, title: title === 'null' ? '' : title, artist: artist === 'null' ? '' : artist, playing: state === 3, state };
   }).filter((s) => s.app && (s.title || s.playing));
   const pick = sessions.find((s) => s.playing) ?? sessions.find((s) => s.state === 2) ?? null; // 2 = dijeda

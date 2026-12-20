@@ -126,6 +126,16 @@ test('parseMediaSessions mengutamakan yang sedang diputar', () => {
   assert.equal(a.parseMediaSessions('Sessions Stack - have 0 sessions:\n'), null);
 });
 
+test('parseMediaSessions membaca format Android baru dan judul berkoma', () => {
+  const out = `Sessions Stack - have 1 sessions:
+      package=com.google.android.youtube
+      state=PlaybackState {state=PLAYING(3), position=19483, speed=1.0}
+      metadata: size=7, description=Kereta, sore hari, Kanal, Kanal
+`;
+  assert.deepEqual(a.parseMediaSessions(out), { app: 'com.google.android.youtube', title: 'Kereta, sore hari', artist: 'Kanal', playing: true });
+  assert.equal(a.parseMediaSessions(out.replace('PLAYING(3)', 'PAUSED(2)')).playing, false);
+});
+
 test('parseVolume', () => {
   assert.deepEqual(a.parseVolume('volume is 7 in range [0..15]\n'), { level: 7, max: 15 });
   assert.equal(a.parseVolume('Error'), null);

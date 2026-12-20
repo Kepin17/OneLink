@@ -1,7 +1,7 @@
 // Galeri foto dan video HP: album, filter, pencarian cerdas, pratinjau bertahap.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, SearchBar, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
+import { Button, Card, Chips, SearchBar, Sentinel, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { DATE_FILTERS, applyFilters, formatSize, smartSearch } from '../search.js';
 import { formatDate } from '../format.js';
@@ -134,11 +134,8 @@ export default function Gallery({ device, act }) {
               </View>
             ))}
           </div>
-          {shown < results.length && (
-            <View style={{ alignItems: 'center', marginTop: space.l }}>
-              <Button kind="ghost" title={`Muat lebih banyak (${results.length - shown} lagi)`} onPress={() => setShown((n) => n + PAGE)} />
-            </View>
-          )}
+          {/* Muat halaman berikutnya otomatis saat ujung daftar terlihat */}
+          {shown < results.length && <Sentinel key={shown} onVisible={() => setShown((n) => n + PAGE)} />}
         </>
       )}
     </View>

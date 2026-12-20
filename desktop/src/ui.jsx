@@ -1,5 +1,5 @@
 // Komponen dasar bertema washi.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import theme from '../../shared/theme.js';
 
@@ -124,3 +124,18 @@ const s = StyleSheet.create({
     flexGrow: 1,
   },
 });
+
+/** Penanda di ujung daftar: memanggil onVisible saat tergulir ke layar. Beri key agar terpasang ulang. */
+export function Sentinel({ onVisible }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      onVisible();
+    });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, []);
+  return <div ref={ref} style={{ height: 1 }} />;
+}

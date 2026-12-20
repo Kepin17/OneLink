@@ -1,6 +1,6 @@
 // SMS dari HP: daftar percakapan, pencarian, baca, dan kirim.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Button, Card, Input, SearchBar, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { smartSearch } from '../search.js';
@@ -8,6 +8,10 @@ import { formatDate } from '../format.js';
 
 const link = window.oneLink;
 const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
+// Sudah di dekat ujung gulir? Di column-reverse, scrollTop bernilai negatif ke arah atas.
+const atBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+const atTop = (el) => el.scrollHeight - el.clientHeight + el.scrollTop < 80;
+const PAGE = 30; // banyaknya percakapan atau pesan yang ditambah tiap kali digulir
 const when = (ms) => (Date.now() - ms < 864e5 ? time.format(ms) : formatDate(ms));
 
 export default function Sms({ device, act }) {
@@ -19,14 +23,24 @@ export default function Sms({ device, act }) {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
   const q = useDebounced(query, 250);
-  const bottom = useRef(null);
+  const [more, setMore] = useState(false); // masih ada SMS lebih lama di HP
+  const [shownThreads, setShownThreads] = useState(PAGE);
+  const [shownMessages, setShownMessages] = useState(PAGE);
+  const fetching = useRef(false);
 
-  const load = async () => {
-    if (!serial) return;
-    const list = await act(() => link.smsList(serial));
-    setThreads(list ?? []);
+  const load = async (mode = 'reset') => {
+    if (!serial || (mode === 'older' && fetching.current)) return;
+    fetching.current = true;
+    const r = await act(() => link.smsList(serial, mode));
+    fetching.current = false;
+    if (r) {
+      setThreads(r.threads);
+      setMore(r.more);
+    } else if (mode === 'reset') setThreads([]);
   };
   useEffect(() => void load(), [serial]);
+  useEffect(() => setShownMessages(PAGE), [open]);
+  useEffect(() => setShownThreads(PAGE), [q]);
 
   const results = useMemo(() => {
     const items = (threads ?? []).map((t) => ({ ...t, name: `${t.name} ${t.address} ${t.messages.at(-1)?.body ?? ''}` }));
@@ -35,10 +49,15 @@ export default function Sms({ device, act }) {
   }, [threads, q]);
 
   const current = threads?.find((t) => t.thread === open);
-  // Kurung kurawal penting: scrollIntoView di Chromium baru mengembalikan Promise, bukan undefined
-  useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: 'end' });
-  }, [current?.messages.length, open]);
+  /** Tampilkan yang sudah ada dulu, lalu ambil yang lebih lama dari HP. */
+  const moreThreads = () => {
+    if (shownThreads < results.length) setShownThreads((n) => n + PAGE);
+    else if (more && !q) load('older');
+  };
+  const moreMessages = () => {
+    if (shownMessages < current.messages.length) setShownMessages((n) => n + PAGE);
+    else if (more) load('older');
+  };
 
   const send = async () => {
     const dest = open === 'baru' ? to.trim() : current?.address;
@@ -51,26 +70,29 @@ export default function Sms({ device, act }) {
     setBusy(false);
     if (ok) {
       setText('');
-      setTimeout(load, 1500); // beri waktu HP menyimpan pesan terkirim
+      setTimeout(() => load('refresh'), 1500); // beri waktu HP menyimpan pesan terkirim
     }
   };
 
   if (!device) return (<View><Title kanji="文" hint="SMS di HP.">SMS</Title><Locked /></View>);
 
   return (
-    <View>
+    <View style={{ flex: 1 }}>
       <Title kanji="文" hint="Baca dan kirim SMS lewat HP. Pesan dikirim dari nomor HP dan bisa dikenai tarif operator.">SMS</Title>
-      <View style={{ flexDirection: 'row', gap: space.m, alignItems: 'flex-start' }}>
-        <Card style={{ width: 270, gap: space.s }}>
+      <View style={{ flex: 1, flexDirection: 'row', gap: space.m }}>
+        <Card style={{ width: 300, gap: space.s, marginBottom: 0, overflow: 'hidden' }}>
           <SearchBar value={query} onChange={setQuery} placeholder="Cari nama, nomor, isi" />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button title="Pesan baru" onPress={() => { setOpen('baru'); setText(''); }} />
-            <Button kind="ghost" title="Muat ulang" onPress={load} />
+            <Button kind="ghost" title="Muat ulang" onPress={() => load()} />
           </View>
           {threads === null && <T style={{ color: color.mist }}>Memuat…</T>}
           {threads?.length === 0 && <T style={{ color: color.mist }}>Belum ada SMS.</T>}
-          <ScrollView style={{ maxHeight: 440 }}>
-            {results.map((t) => (
+          <div
+            onScroll={(e) => atBottom(e.currentTarget) && moreThreads()}
+            onWheel={(e) => e.deltaY > 0 && atBottom(e.currentTarget) && moreThreads()}
+            style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+            {results.slice(0, shownThreads).map((t) => (
               <Pressable key={t.thread} role="button" onPress={() => setOpen(t.thread)}
                 style={({ hovered }) => ({ padding: 10, borderRadius: radius.m, backgroundColor: open === t.thread ? color.washi : hovered ? color.washi : 'transparent' })}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -80,10 +102,10 @@ export default function Sms({ device, act }) {
                 <T numberOfLines={1} style={{ fontSize: 12, color: color.mist }}>{t.messages.at(-1)?.body}</T>
               </Pressable>
             ))}
-          </ScrollView>
+          </div>
         </Card>
 
-        <Card style={{ flex: 1, minHeight: 420 }}>
+        <Card style={{ flex: 1, marginBottom: 0, overflow: 'hidden' }}>
           {open === 'baru' ? (
             <>
               <T style={{ fontWeight: '700' }}>Pesan baru</T>
@@ -93,8 +115,13 @@ export default function Sms({ device, act }) {
             <>
               <T style={{ fontWeight: '700' }}>{current.name || current.address}</T>
               {current.name ? <T style={{ color: color.mist, marginTop: -12 }}>{current.address}</T> : null}
-              <ScrollView style={{ maxHeight: 330 }} contentContainerStyle={{ gap: 8 }}>
-                {current.messages.map((m) => (
+              {/* column-reverse: mulai dari pesan terbaru dan posisi gulir tetap saat pesan lama masuk */}
+              <div
+                key={current.thread}
+                onScroll={(e) => atTop(e.currentTarget) && moreMessages()}
+                onWheel={(e) => e.deltaY < 0 && atTop(e.currentTarget) && moreMessages()}
+                style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column-reverse', gap: 8 }}>
+                {current.messages.slice(-shownMessages).reverse().map((m) => (
                   <View key={m.id ?? m.date} style={{ alignSelf: m.incoming ? 'flex-start' : 'flex-end', maxWidth: '78%' }}>
                     <View style={{ backgroundColor: m.incoming ? color.washi : color.ai, borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 }}>
                       <T style={{ color: m.incoming ? color.sumi : color.paper }}>{m.body}</T>
@@ -102,8 +129,7 @@ export default function Sms({ device, act }) {
                     <T style={{ fontSize: 11, color: color.mist, alignSelf: m.incoming ? 'flex-start' : 'flex-end' }}>{when(m.date)}</T>
                   </View>
                 ))}
-                <div ref={bottom} />
-              </ScrollView>
+              </div>
             </>
           ) : (
             <T style={{ color: color.mist }}>Pilih percakapan atau tekan Pesan baru.</T>
@@ -119,3 +145,4 @@ export default function Sms({ device, act }) {
     </View>
   );
 }
+Sms.fill = true;
