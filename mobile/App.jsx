@@ -1,7 +1,7 @@
-// App oneLink di HP: status sambungan, kode pencocokan, izin, kirim clipboard, dan Cari HP.
+// App oneLink di HP: status sambungan, kode pencocokan, izin, kirim clipboard, mode presentasi, dan Cari HP.
+// Gaya editorial yang sama dengan desktop: kertas washi, judul serif, tanda bagian berkanji, garis tipis,
+// satu aksen merah. Warna lain hanya untuk status (tersambung, aktif, baterai lemah), bukan hiasan.
 // Mode presentasi (ganti slide, timer, catatan, laser) ada di layar Presenter di bawah.
-// Bahasa visualnya sama dengan desktop: kertas washi, aksen merah, judul serif, logo Enso terbuka,
-// mode terang dan gelap mengikuti pengaturan HP. Tiap fitur punya warna aksennya sendiri.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo, Animated, NativeModules, PermissionsAndroid, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
@@ -11,16 +11,17 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import theme from '../shared/theme';
 
 const { OneLink } = NativeModules;
-const { space, radius, motion } = theme;
+const { space, motion } = theme;
 
-// Palet gelap sama dengan variabel --c-* di desktop (styles.css); ditambah aksen per fitur
-const LIGHT = { ...theme.color, ochre: '#B7862E', plum: '#7A4E7E', teal: '#2F7A76', ink: '#1F1D1B', onInk: '#F5F0E6' };
+// Palet gelap sama dengan variabel --c-* di desktop (styles.css)
+const LIGHT = { ...theme.color };
 const DARK = {
   washi: '#151413', paper: '#1F1D1B', sumi: '#ECE5D8', mist: '#A39C90', line: '#34302B',
-  torii: '#D65A4C', ai: '#6A8BBE', matcha: '#8BAE6C', ochre: '#D4A24C', plum: '#B07FB4', teal: '#5FB0AA', ink: '#2A2724', onInk: '#ECE5D8',
+  torii: '#D65A4C', ai: '#6A8BBE', matcha: '#8BAE6C',
 };
 const SERIF = 'serif';
 const PAPER = '#FFFCF5';
+const HAIR = StyleSheet.hairlineWidth * 2;
 
 /** Nilai 0 ke 1 dengan pegas. Langsung 1 jika "kurangi gerakan" aktif. */
 function useEntrance(delay = 0) {
@@ -34,7 +35,7 @@ function useEntrance(delay = 0) {
   return value;
 }
 
-function Rise({ delay, distance = 18, style, children }) {
+function Rise({ delay, distance = 14, style, children }) {
   const v = useEntrance(delay);
   return (
     <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) }] }]}>
@@ -43,7 +44,26 @@ function Rise({ delay, distance = 18, style, children }) {
   );
 }
 
-/** Tombol yang mengecil halus saat disentuh. kind: primary | ghost | inverse (di atas warna penuh). */
+/** Denyut pelan untuk titik sambungan. Diam jika "kurangi gerakan" aktif. */
+function usePulse(on) {
+  const v = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!on) { v.setValue(1); return undefined; }
+    let loop;
+    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (reduce) return;
+      loop = Animated.loop(Animated.sequence([
+        Animated.timing(v, { toValue: 0.35, duration: 1100, useNativeDriver: true }),
+        Animated.timing(v, { toValue: 1, duration: 1100, useNativeDriver: true }),
+      ]));
+      loop.start();
+    });
+    return () => loop?.stop();
+  }, [on, v]);
+  return v;
+}
+
+/** Tombol yang mengecil halus saat disentuh. kind: primary | ghost | inverse (di atas merah). */
 function Button({ title, onPress, kind = 'primary', s }) {
   const scale = useRef(new Animated.Value(1)).current;
   const to = (v) => Animated.spring(scale, { toValue: v, ...motion.spring, useNativeDriver: true }).start();
@@ -56,10 +76,10 @@ function Button({ title, onPress, kind = 'primary', s }) {
   );
 }
 
-/** Tautan teks kecil berhuruf kapital, untuk aksi di dalam baris. */
-const Link = ({ title, onPress, s, color }) => (
-  <Pressable accessibilityRole="button" onPress={onPress} hitSlop={10} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
-    <Text style={[s.link, color && { color }]}>{title}</Text>
+/** Aksi teks kecil berhuruf kapital, dengan panah tipis. */
+const Act = ({ title, onPress, s, color, arrow = true }) => (
+  <Pressable accessibilityRole="button" onPress={onPress} hitSlop={12} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+    <Text style={[s.act, color && { color }]}>{title}{arrow ? '  →' : ''}</Text>
   </Pressable>
 );
 
@@ -75,41 +95,89 @@ function Enso({ size = 28, ink, dot }) {
   );
 }
 
-/** Lencana kanji dalam lingkaran berwarna: ikon fitur yang serasi dengan label kanji di desktop. */
-const Glyph = ({ kanji, tint, size = 38 }) => (
-  <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: `${tint}22`, alignItems: 'center', justifyContent: 'center' }}>
-    <Text style={{ fontFamily: SERIF, fontSize: size * 0.42, color: tint }}>{kanji}</Text>
-  </View>
-);
-
-/** Baris izin: lencana, judul dan keterangan, lalu status Aktif atau aksinya. */
-function Row({ kanji, tint, title, hint, on, action, onAction, last, s, c }) {
+/** Ombak seigaiha dari garis: setengah lingkaran bertumpuk, motif yang sama dengan bilah samping desktop. */
+function Waves({ c }) {
+  const centers = [[0, 0], [56, 0], [112, 0], [28, 22], [84, 22]];
   return (
-    <View style={[s.row, !last && s.rowRule]}>
-      <Glyph kanji={kanji} tint={tint} size={34} />
-      <View style={s.flex}>
-        <Text style={s.rowTitle}>{title}</Text>
-        {hint ? <Text style={s.hintSmall}>{hint}</Text> : null}
-      </View>
-      {on ? (
-        <View style={[s.pill, { backgroundColor: `${c.matcha}22` }]}>
-          <Text style={[s.pillText, { color: c.matcha }]}>Aktif</Text>
-        </View>
-      ) : action ? <Link title={action} onPress={onAction} s={s} /> : null}
+    <View style={{ position: 'absolute', right: -24, top: -4, width: 168, height: 80 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no">
+      {centers.map(([x, y]) => [52, 36, 20].map((d) => (
+        <View key={`${x}-${y}-${d}`} style={{ position: 'absolute', left: x + (56 - d) / 2, top: y + (56 - d) / 2, width: d, height: d, borderRadius: d / 2,
+          borderWidth: 1, borderColor: c.line, borderBottomColor: 'transparent', backgroundColor: d === 52 ? c.washi : 'transparent' }} />
+      )))}
     </View>
   );
 }
 
-/** Kepala bagian: kanji merah kecil lalu judul serif, keterangan opsional di kanan. */
-const Section = ({ kanji, title, aside, s }) => (
-  <View style={s.sectionHead}>
-    <View style={s.flex}>
-      <Text style={s.kanji}>{kanji}</Text>
-      <Text style={s.sectionTitle}>{title}</Text>
+/**
+ * Gambar garis HP dan laptop. Tersambung: garis utuh dengan titik merah yang berdenyut.
+ * Belum: garis putus-putus yang terputus di tengah.
+ */
+function LinkArt({ paired, c, s }) {
+  const pulse = usePulse(paired);
+  const ink = c.sumi;
+  return (
+    <View style={s.art} accessibilityElementsHidden importantForAccessibility="no">
+      <View style={s.artCol}>
+        <View style={[s.phone, { borderColor: ink }]}>
+          <View style={[s.phoneSpeaker, { backgroundColor: ink }]} />
+          <View style={[s.phoneLine, { backgroundColor: paired ? c.torii : c.line, width: 14 }]} />
+          <View style={[s.phoneLine, { backgroundColor: c.line, width: 18 }]} />
+          <View style={[s.phoneLine, { backgroundColor: c.line, width: 10 }]} />
+        </View>
+        <Text style={s.artLabel}>HP ini</Text>
+      </View>
+
+      <View style={s.wire}>
+        {paired ? (
+          <>
+            <View style={[s.wireLine, { backgroundColor: ink }]} />
+            <Animated.View style={[s.wireDot, { backgroundColor: c.torii, opacity: pulse }]} />
+          </>
+        ) : (
+          <View style={s.dashRow}>
+            {Array.from({ length: 9 }, (_, i) => (
+              <View key={i} style={[s.dash, { backgroundColor: i === 4 ? 'transparent' : c.mist }]} />
+            ))}
+          </View>
+        )}
+      </View>
+
+      <View style={s.artCol}>
+        <View style={[s.laptop, { borderColor: ink }]}>
+          <View style={[s.lapBar, { backgroundColor: paired ? c.torii : c.line }]} />
+          <View style={[s.lapText, { backgroundColor: c.line, width: 44 }]} />
+          <View style={[s.lapText, { backgroundColor: c.line, width: 30 }]} />
+        </View>
+        <View style={[s.lapBase, { backgroundColor: ink }]} />
+        <Text style={s.artLabel}>Laptop</Text>
+      </View>
     </View>
-    {aside ? <Text style={s.aside}>{aside}</Text> : null}
+  );
+}
+
+/** Tanda bagian: kanji merah, label kapital kecil, garis tipis sampai tepi, keterangan opsional. */
+const Mark = ({ kanji, label, aside, s }) => (
+  <View style={s.mark}>
+    <Text style={s.markKanji}>{kanji}</Text>
+    <Text style={s.markLabel}>{label}</Text>
+    <View style={s.markRule} />
+    {aside ? <Text style={s.markAside}>{aside}</Text> : null}
   </View>
 );
+
+/** Baris izin: lingkaran status (penuh = aktif), judul dan keterangan, lalu Aktif atau aksinya. */
+function Permission({ title, hint, on, action, onAction, last, s, c }) {
+  return (
+    <View style={[s.perm, !last && s.rule]}>
+      <View style={[s.permDot, on ? { backgroundColor: c.matcha, borderColor: c.matcha } : { borderColor: c.mist }]} />
+      <View style={s.flex}>
+        <Text style={s.rowTitle}>{title}</Text>
+        {!on && hint ? <Text style={s.hintSmall}>{hint}</Text> : null}
+      </View>
+      {on ? <Text style={[s.state, { color: c.matcha }]}>Aktif</Text> : <Act title={action} onPress={onAction} s={s} />}
+    </View>
+  );
+}
 
 const CLIP_RESULT = {
   sent: 'Terkirim. Tempel di komputer.',
@@ -119,14 +187,14 @@ const CLIP_RESULT = {
   rejected: 'Komputer menolak. Coba cocokkan ulang.',
 };
 
-/** Apa saja yang bisa dilakukan dari komputer; tiap fitur dengan warnanya sendiri. */
+/** Yang bisa dilakukan dari laptop: indeks bergaya daftar isi, bukan ubin. */
 const FEATURES = [
-  ['知', 'Notifikasi', 'Baca dan balas dari komputer', 'torii'],
-  ['画', 'Layar HP', 'Mirroring, rekam, screenshot', 'ai'],
-  ['写', 'Galeri dan file', 'Ambil foto, kirim file', 'matcha'],
-  ['文', 'SMS dan panggilan', 'Kirim SMS, angkat dan tolak panggilan', 'ochre'],
-  ['器', 'Aplikasi', 'Buka app HP di komputer', 'plum'],
-  ['鳴', 'Cari HP', 'Bunyikan walau mode senyap', 'teal'],
+  ['知', 'Notifikasi', 'baca dan balas'],
+  ['画', 'Layar HP', 'mirroring dan rekam'],
+  ['写', 'Galeri dan file', 'ambil dan kirim'],
+  ['文', 'SMS dan panggilan', 'kirim, angkat, tolak'],
+  ['器', 'Aplikasi', 'buka di komputer'],
+  ['鳴', 'Cari HP', 'bunyi walau senyap'],
 ];
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -138,7 +206,7 @@ const REMOTE_RESULT = {
 };
 
 /**
- * Mode presentasi: tombol besar Sebelumnya dan Berikutnya, timer, catatan, dan bidang laser.
+ * Mode presentasi: timer besar, bidang laser berbingkai seperti slide, tombol Sebelumnya dan Berikutnya, catatan.
  * Geser jari di bidang laser, titik merah ikut bergerak di layar laptop. Layar HP tetap menyala selama terbuka.
  */
 function Presenter({ onClose, s, c }) {
@@ -178,27 +246,33 @@ function Presenter({ onClose, s, c }) {
     setDot(null);
     send('laser-end');
   };
+  const corners = [
+    { top: 10, left: 10, borderTopWidth: 1.5, borderLeftWidth: 1.5 },
+    { top: 10, right: 10, borderTopWidth: 1.5, borderRightWidth: 1.5 },
+    { bottom: 10, left: 10, borderBottomWidth: 1.5, borderLeftWidth: 1.5 },
+    { bottom: 10, right: 10, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
+  ];
 
   return (
     <View style={s.presenter}>
-      <View style={s.header}>
-        <Pressable onPress={onClose} accessibilityRole="button" hitSlop={10}>
-          <Text style={s.link}>‹ Selesai</Text>
-        </Pressable>
-        <Text style={s.kanji}>発表</Text>
+      <View style={s.topBar}>
+        <Act title="‹ Selesai" onPress={onClose} s={s} arrow={false} />
+        <Text style={s.markLabel}>発表 · Presentasi</Text>
       </View>
 
-      <View style={s.timerRow}>
-        <View>
-          <Text style={s.statLabelPlain}>Waktu presentasi</Text>
-          <Text style={[s.timer, running && { color: c.torii }]}>{clock(sec)}</Text>
-        </View>
-        <View style={s.timerActions}>
-          <Button kind={running ? 'onInk' : 'primary'} title={running ? 'Jeda' : sec ? 'Lanjut' : 'Mulai'} onPress={() => setRunning(!running)} s={s} />
-          <Button kind="onInk" title="Ulang" onPress={() => { setRunning(false); setSec(0); }} s={s} />
+      {/* Timer: angka serif besar, kontrolnya teks kecil di bawah */}
+      <View style={[s.timerBlock, s.rule]}>
+        <Text style={[s.timer, running && { color: c.torii }]}>{clock(sec)}</Text>
+        <View style={s.timerActs}>
+          <Act title={running ? 'Jeda' : sec ? 'Lanjut' : 'Mulai'} onPress={() => setRunning(!running)} s={s} arrow={false} />
+          <Text style={s.sep}>·</Text>
+          <Act title="Ulang" color={c.mist} onPress={() => { setRunning(false); setSec(0); }} s={s} arrow={false} />
+          <View style={s.flex} />
+          <Text style={s.hintSmall}>{running ? 'Berjalan' : sec ? 'Dijeda' : 'Siap'}</Text>
         </View>
       </View>
 
+      {/* Bidang laser: bingkai slide dengan tanda sudut dan kisi samar */}
       <View
         style={s.laserPad}
         onLayout={(e) => { pad.current.w = e.nativeEvent.layout.width; pad.current.h = e.nativeEvent.layout.height; }}
@@ -211,37 +285,41 @@ function Presenter({ onClose, s, c }) {
         onResponderTerminate={laserEnd}
         accessibilityLabel="Bidang laser. Geser jari untuk menggerakkan titik merah di layar laptop."
       >
+        {[1, 2].map((i) => <View key={`v${i}`} pointerEvents="none" style={[s.gridV, { left: `${(i * 100) / 3}%` }]} />)}
+        <View pointerEvents="none" style={[s.gridH, { top: '50%' }]} />
+        {corners.map((st, i) => <View key={i} pointerEvents="none" style={[s.corner, st]} />)}
         {dot ? (
           <View pointerEvents="none" style={[s.laserDot, { left: `${dot.x * 100}%`, top: `${dot.y * 100}%` }]} />
         ) : (
           <View pointerEvents="none" style={s.laserHint}>
-            <Text style={[s.kanji, { letterSpacing: 2 }]}>光</Text>
-            <Text style={s.laserText}>Geser jari di sini untuk laser</Text>
-            <Text style={s.hintSmall}>Titik merah muncul di layar laptop, hilang saat jari diangkat.</Text>
+            <Text style={s.laserTitle}>Geser jari di sini</Text>
+            <Text style={[s.hintSmall, s.center]}>Titik laser merah muncul di layar laptop,{'\n'}hilang saat jari diangkat.</Text>
           </View>
         )}
       </View>
 
       <View style={s.slideRow}>
-        <Pressable style={({ pressed }) => [s.slideBtn, s.slidePrev, pressed && { opacity: 0.7 }]} onPress={() => send('prev')} accessibilityRole="button">
+        <Pressable style={({ pressed }) => [s.slideBtn, s.slidePrev, pressed && { opacity: 0.6 }]} onPress={() => send('prev')} accessibilityRole="button" accessibilityLabel="Slide sebelumnya">
           <Text style={[s.slideArrow, { color: c.sumi }]}>‹</Text>
-          <Text style={[s.slideLabel, { color: c.sumi }]}>Sebelumnya</Text>
         </Pressable>
         <Pressable style={({ pressed }) => [s.slideBtn, s.slideNext, pressed && { opacity: 0.8 }]} onPress={() => send('next')} accessibilityRole="button">
-          <Text style={[s.slideArrow, { color: PAPER }]}>›</Text>
           <Text style={[s.slideLabel, { color: PAPER }]}>Berikutnya</Text>
+          <Text style={[s.slideArrow, { color: PAPER }]}>›</Text>
         </Pressable>
       </View>
       {msg && <Text style={[s.note, s.center, { color: c.torii }]}>{msg}</Text>}
 
-      <TextInput
-        style={s.notes}
-        value={notes}
-        onChangeText={setNotes}
-        placeholder="Catatan pembicara (hanya di HP ini)"
-        placeholderTextColor={c.mist}
-        multiline
-      />
+      <View style={s.notesWrap}>
+        <Text style={s.markLabel}>Catatan</Text>
+        <TextInput
+          style={s.notes}
+          value={notes}
+          onChangeText={setNotes}
+          placeholder="Hanya tersimpan di layar ini"
+          placeholderTextColor={c.mist}
+          multiline
+        />
+      </View>
     </View>
   );
 }
@@ -258,7 +336,6 @@ export default function App() {
   const [presenting, setPresenting] = useState(false);
 
   const allowCalls = () => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ANSWER_PHONE_CALLS);
-
   const allowSms = async () => {
     const P = PermissionsAndroid.PERMISSIONS;
     await PermissionsAndroid.requestMultiple([P.READ_SMS, P.SEND_SMS, P.READ_CONTACTS]);
@@ -289,7 +366,8 @@ export default function App() {
   const paired = state.paired;
   const ready = [state.usbDebug, state.notifications, paired && state.sms, paired && state.answerCalls].filter(Boolean).length;
   const total = paired ? 4 : 2;
-  const model = device.Model ?? '';
+  const model = device.Model ?? 'HP ini';
+  const lowBattery = state.battery >= 0 && state.battery <= 15;
 
   return (
     <SafeAreaProvider>
@@ -297,165 +375,154 @@ export default function App() {
       <SafeAreaView style={s.screen}>
         {presenting && paired ? <Presenter onClose={() => setPresenting(false)} s={s} c={c} /> : (
         <ScrollView contentContainerStyle={s.content}>
-          {/* Kepala: logo dan nama, status ringkas di kanan */}
+          {/* Kepala: logo, nama, status sebagai teks */}
           <Rise style={s.header}>
             <View style={s.brand}>
-              <Enso size={26} ink={c.sumi} dot={c.torii} />
+              <Enso size={22} ink={c.sumi} dot={c.torii} />
               <Text style={s.wordmark}>oneLink</Text>
             </View>
-            <View style={[s.status, { backgroundColor: paired ? `${c.matcha}22` : `${c.mist}1F` }]}>
+            <View style={s.status}>
               <View style={[s.statusDot, { backgroundColor: paired ? c.matcha : c.mist }]} />
-              <Text style={[s.statusText, { color: paired ? c.matcha : c.mist }]}>{paired ? 'Terhubung' : 'Belum dipasangkan'}</Text>
+              <Text style={[s.statusText, { color: paired ? c.matcha : c.mist }]}>{paired ? 'Tersambung' : 'Belum tersambung'}</Text>
             </View>
           </Rise>
 
-          {/* Cari HP: blok merah penuh, karena perlu ditanggapi sekarang */}
+          {/* Cari HP: pita merah, karena perlu ditanggapi sekarang */}
           {state.ringing && (
             <Rise style={s.alert}>
-              <View style={s.alertHead}>
-                <Glyph kanji="鳴" tint={PAPER} size={36} />
-                <View style={s.flex}>
-                  <Text style={s.alertTitle}>HP ini sedang dicari</Text>
-                  <Text style={s.alertHint}>Alarm berbunyi 30 detik dari oneLink di komputer.</Text>
-                </View>
+              <Text style={s.alertKanji}>鳴</Text>
+              <View style={s.flex}>
+                <Text style={s.alertTitle}>HP ini sedang dicari</Text>
+                <Text style={s.alertHint}>Alarm berbunyi 30 detik dari laptop.</Text>
               </View>
-              <Button kind="inverse" title="Hentikan bunyi" onPress={() => OneLink.stopRing()} s={s} />
+              <Button kind="inverse" title="Hentikan" onPress={() => OneLink.stopRing()} s={s} />
             </Rise>
           )}
 
-          {/* Kartu utama: tinta gelap saat terhubung, merah lembut saat belum */}
-          {paired ? (
-            <Rise delay={40} style={s.inkCard}>
-              <View style={s.inkTop}>
-                <View style={s.flex}>
-                  <Text style={[s.kanji, { color: c.torii }]}>接続中</Text>
-                  <Text style={s.inkTitle}>Terhubung ke komputer</Text>
-                  <Text style={s.inkHint}>Lewat kabel atau WiFi, selama oneLink di komputer terbuka.</Text>
-                </View>
-                <Enso size={54} ink={c.onInk} dot={c.torii} />
-              </View>
-              <View style={s.inkStats}>
-                <View style={s.stat}>
-                  <Text style={s.statLabel}>HP</Text>
-                  <Text style={s.statValue} numberOfLines={1}>{model || 'Android'}</Text>
-                </View>
-                <View style={s.stat}>
-                  <Text style={s.statLabel}>Android</Text>
-                  <Text style={s.statValue}>{device.Release ?? '–'}</Text>
-                </View>
-                <View style={s.stat}>
-                  <Text style={s.statLabel}>Baterai</Text>
-                  <Text style={s.statValue}>{state.battery >= 0 ? `${state.battery}%${state.charging ? ' ⚡' : ''}` : '–'}</Text>
+          {/* Bagian utama: judul serif besar, gambar garis sambungan, lalu angka-angka HP */}
+          <Rise delay={40} style={s.hero}>
+            <Waves c={c} />
+            <Text style={s.eyebrow}>{paired ? '縁 · Terhubung' : '縁 · Langkah pertama'}</Text>
+            <Text style={s.headline}>
+              {paired ? model : 'Hubungkan'}{'\n'}
+              <Text style={s.headlineSoft}>{paired ? 'tersambung ke laptop.' : 'HP ini ke laptop.'}</Text>
+            </Text>
+            <LinkArt paired={paired} c={c} s={s} />
+
+            {paired ? (
+              <View style={s.facts}>
+                <View style={s.fact}>
+                  <Text style={s.factLabel}>Baterai</Text>
+                  <Text style={[s.factValue, lowBattery && { color: c.torii }]}>{state.battery >= 0 ? `${state.battery}%` : '–'}</Text>
                   {state.battery >= 0 && (
-                    <View style={s.bar}><View style={[s.barFill, { width: `${state.battery}%`, backgroundColor: state.battery <= 15 ? c.torii : c.matcha }]} /></View>
+                    <View style={s.meter}><View style={[s.meterFill, { width: `${state.battery}%`, backgroundColor: lowBattery ? c.torii : c.matcha }]} /></View>
                   )}
                 </View>
-              </View>
-            </Rise>
-          ) : (
-            <Rise delay={40} style={[s.sheet, { backgroundColor: `${c.torii}14`, borderColor: `${c.torii}40` }]}>
-              <View style={s.inkTop}>
-                <View style={s.flex}>
-                  <Text style={s.kanji}>未接続</Text>
-                  <Text style={s.sectionTitle}>Pasangkan dengan komputer</Text>
+                <View style={[s.fact, s.factRule]}>
+                  <Text style={s.factLabel}>Daya</Text>
+                  <Text style={s.factValue}>{state.charging ? 'Mengisi' : 'Baterai'}</Text>
                 </View>
-                <Enso size={44} ink={c.line} dot={c.torii} />
-              </View>
-              {[
-                'Buka oneLink di komputer.',
-                'Sambungkan HP lewat kabel USB, atau Proses debug nirkabel.',
-                'Tekan Cocokkan kode di komputer. Kodenya muncul di sini.',
-              ].map((t, i) => (
-                <View key={t} style={s.step}>
-                  <View style={[s.stepNo, { backgroundColor: c.torii }]}><Text style={s.stepNoText}>{i + 1}</Text></View>
-                  <Text style={[s.hint, s.flex]}>{t}</Text>
+                <View style={[s.fact, s.factRule]}>
+                  <Text style={s.factLabel}>Android</Text>
+                  <Text style={s.factValue}>{device.Release ?? '–'}</Text>
                 </View>
-              ))}
-            </Rise>
-          )}
-
-          {/* Aksi cepat: kirim clipboard */}
-          {paired && (
-            <Rise delay={90} style={[s.sheet, s.quick]}>
-              <Glyph kanji="転" tint={c.ai} size={44} />
-              <View style={s.flex}>
-                <Text style={s.rowTitle}>Kirim clipboard ke komputer</Text>
-                <Text style={s.hintSmall}>{clipMsg ?? 'Salin teks, lalu tekan Kirim. Gambar: Bagikan > Kirim ke PC.'}</Text>
               </View>
-              <Button title="Kirim" onPress={sendClipboard} s={s} />
-            </Rise>
-          )}
-
-          {/* Mode presentasi dan Lanjut di laptop */}
-          {paired && (
-            <Rise delay={110} style={s.duo}>
-              <Pressable style={({ pressed }) => [s.duoCard, { backgroundColor: c.ochre }, pressed && { opacity: 0.85 }]} onPress={() => setPresenting(true)} accessibilityRole="button">
-                <Text style={[s.duoKanji, { color: PAPER }]}>発表</Text>
-                <Text style={[s.duoTitle, { color: PAPER }]}>Mode presentasi</Text>
-                <Text style={[s.hintSmall, { color: PAPER, opacity: 0.85 }]}>Ganti slide dan laser dari HP</Text>
-              </Pressable>
-              <View style={[s.duoCard, { backgroundColor: `${c.teal}18`, borderWidth: 1, borderColor: `${c.teal}40` }]}>
-                <Text style={[s.duoKanji, { color: c.teal }]}>続き</Text>
-                <Text style={s.duoTitle}>Lanjut di laptop</Text>
-                <Text style={s.hintSmall}>Di YouTube atau browser: Bagikan, lalu Buka di laptop</Text>
+            ) : (
+              <View style={s.steps}>
+                {[
+                  ['一', 'Buka oneLink di laptop.'],
+                  ['二', 'Sambungkan HP lewat kabel USB, atau nyalakan Proses debug nirkabel.'],
+                  ['三', 'Tekan Cocokkan kode di laptop. Kodenya muncul di sini.'],
+                ].map(([n, t], i) => (
+                  <View key={n} style={[s.stepRow, i < 2 && s.rule]}>
+                    <Text style={s.stepNo}>{n}</Text>
+                    <Text style={[s.note, s.flex]}>{t}</Text>
+                  </View>
+                ))}
               </View>
-            </Rise>
-          )}
-
-          {/* Fitur: kisi dua kolom, tiap ubin dengan warna aksennya */}
-          <Rise delay={140}>
-            <Section kanji="機能" title="Dari komputer kamu bisa" s={s} />
-            <View style={s.grid}>
-              {FEATURES.map(([kanji, title, hint, tone]) => (
-                <View key={title} style={[s.tile, { backgroundColor: `${c[tone]}14`, borderColor: `${c[tone]}33` }]}>
-                  <Glyph kanji={kanji} tint={c[tone]} size={36} />
-                  <Text style={s.tileTitle}>{title}</Text>
-                  <Text style={s.hintSmall}>{hint}</Text>
-                </View>
-              ))}
-            </View>
+            )}
           </Rise>
 
-          {/* Izin: daftar dengan status, berapa yang sudah aktif di kanan */}
-          <Rise delay={190} style={s.sheet}>
-            <Section kanji="設定" title="Izin" aside={`${ready} dari ${total} aktif`} s={s} />
-            <Row s={s} c={c} kanji="開" tint={c.ai} title="Debug USB"
-              hint={state.usbDebug ? null : 'Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging.'}
+          {/* Lakukan sekarang: presentasi sebagai baris utama, lalu clipboard dan Lanjut di laptop */}
+          {paired && (
+            <Rise delay={90}>
+              <Mark kanji="操作" label="Lakukan sekarang" s={s} />
+              <Pressable onPress={() => setPresenting(true)} accessibilityRole="button" style={({ pressed }) => [s.lead, pressed && { opacity: 0.7 }]}>
+                <View style={s.flex}>
+                  <Text style={s.leadKanji}>発表</Text>
+                  <Text style={s.leadTitle}>Mode presentasi</Text>
+                  <Text style={s.hintSmall}>Ganti slide, timer, catatan, dan laser merah di layar laptop.</Text>
+                </View>
+                <Text style={s.leadArrow}>→</Text>
+              </Pressable>
+              <View style={[s.item, s.rule]}>
+                <View style={s.flex}>
+                  <Text style={s.rowTitle}>Kirim clipboard</Text>
+                  <Text style={s.hintSmall}>{clipMsg ?? 'Teks yang kamu salin di HP, langsung ke laptop.'}</Text>
+                </View>
+                <Act title="Kirim" onPress={sendClipboard} s={s} />
+              </View>
+              <View style={s.item}>
+                <View style={s.flex}>
+                  <Text style={s.rowTitle}>Lanjut di laptop</Text>
+                  <Text style={s.hintSmall}>
+                    Di YouTube atau browser, tekan <Text style={s.em}>Bagikan › Buka di laptop</Text>. Video lanjut dari detik yang sama.
+                  </Text>
+                </View>
+              </View>
+            </Rise>
+          )}
+
+          {/* Dari laptop: indeks berkanji */}
+          <Rise delay={140}>
+            <Mark kanji="機能" label="Dari laptop kamu bisa" s={s} />
+            {FEATURES.map(([kanji, title, hint], i) => (
+              <View key={title} style={[s.index, i < FEATURES.length - 1 && s.rule]}>
+                <Text style={s.indexKanji}>{kanji}</Text>
+                <Text style={s.indexTitle}>{title}</Text>
+                <Text style={s.indexHint}>{hint}</Text>
+              </View>
+            ))}
+          </Rise>
+
+          {/* Izin: lingkaran penuh berarti aktif */}
+          <Rise delay={190}>
+            <Mark kanji="設定" label="Izin" aside={`${ready} / ${total}`} s={s} />
+            <Permission s={s} c={c} title="Debug USB"
+              hint="Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging."
               on={state.usbDebug} action="Buka" onAction={() => OneLink.openSettings('developer')} />
-            <Row s={s} c={c} kanji="通" tint={c.torii} title="Notifikasi ke komputer"
-              hint={state.notifications ? null : 'Agar notifikasi dan panggilan tampil di komputer.'}
+            <Permission s={s} c={c} title="Notifikasi ke laptop"
+              hint="Agar notifikasi dan panggilan tampil di laptop."
               on={state.notifications} action="Atur" onAction={() => OneLink.openSettings('notifications')} last={!paired} />
             {paired && (
-              <Row s={s} c={c} kanji="文" tint={c.ochre} title="SMS di komputer"
-                hint={state.sms ? null : 'Membaca dan mengirim SMS dari komputer.'}
+              <Permission s={s} c={c} title="SMS di laptop"
+                hint="Membaca dan mengirim SMS dari laptop."
                 on={state.sms} action="Izinkan" onAction={allowSms} />
             )}
             {paired && (
-              <Row s={s} c={c} kanji="受" tint={c.matcha} title="Angkat panggilan dari laptop"
-                hint={state.answerCalls ? null : 'Agar tombol Angkat di laptop bisa menjawab panggilan.'}
+              <Permission s={s} c={c} title="Angkat panggilan dari laptop"
+                hint="Agar tombol Angkat di laptop bisa menjawab panggilan."
                 on={state.answerCalls} action="Izinkan" onAction={allowCalls} last />
             )}
           </Rise>
 
-          {paired && (
-            <View style={s.footer}>
-              <Link color={c.mist} title="Lupakan komputer" onPress={() => OneLink.forget()} s={s} />
-            </View>
-          )}
+          <View style={s.colophon}>
+            {paired ? <Act title="Lupakan laptop" color={c.mist} onPress={() => OneLink.forget()} s={s} arrow={false} /> : <View />}
+            <Text style={s.colophonText}>oneLink · 縁</Text>
+          </View>
         </ScrollView>
         )}
 
-        {/* Pencocokan kode: lembar dari bawah, angka dalam dua kelompok supaya mudah dibandingkan */}
+        {/* Pencocokan kode: lembar dari bawah, angka serif besar bergaris bawah, dua kelompok */}
         {state.code && (
           <View style={s.backdrop}>
             <Rise key={state.code} distance={320} style={s.codeSheet}>
               <View style={s.grabber} />
-              <Text style={s.kanji}>照合</Text>
-              <Text style={s.codeTitle}>Cocokkan kode</Text>
-              <Text style={[s.hint, s.center]}>Pastikan angka ini sama dengan yang tampil di komputer.</Text>
+              <Text style={s.eyebrow}>照合 · Cocokkan kode</Text>
+              <Text style={[s.codeTitle, s.center]}>Sama dengan angka{'\n'}di laptop?</Text>
               <View style={s.digits}>
                 {[...state.code].map((d, i) => (
-                  <Rise key={i} delay={150 + i * 55} style={[s.digit, i === 3 && { marginLeft: space.m }]}>
+                  <Rise key={i} delay={150 + i * 55} style={[s.digit, i === 3 && { marginLeft: 22 }]}>
                     <Text style={s.digitText}>{d}</Text>
                   </Rise>
                 ))}
@@ -466,7 +533,7 @@ export default function App() {
                   <View style={s.flex}><Button title="Cocok" onPress={() => answer(true)} s={s} /></View>
                 </View>
               ) : (
-                <Text style={s.note}>{answered ? 'Menunggu komputer…' : 'Dibatalkan.'}</Text>
+                <Text style={s.note}>{answered ? 'Menunggu laptop…' : 'Dibatalkan.'}</Text>
               )}
             </Rise>
           </View>
@@ -478,99 +545,125 @@ export default function App() {
 
 const makeStyles = (c) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.washi },
-  content: { paddingHorizontal: 20, paddingTop: space.m, paddingBottom: space.xl, gap: space.m },
+  content: { paddingHorizontal: 24, paddingTop: space.m, paddingBottom: space.xl, gap: 30 },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
+  rule: { borderBottomWidth: HAIR, borderColor: c.line },
 
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  wordmark: { fontFamily: SERIF, fontSize: 24, color: c.sumi, letterSpacing: 0.3 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 999 },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusText: { fontSize: 12, fontWeight: '700' },
+  alert: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.torii, borderRadius: 4, paddingHorizontal: 18, paddingVertical: 16, marginBottom: -10 },
+  alertKanji: { fontFamily: SERIF, fontSize: 30, color: PAPER },
+  alertTitle: { color: PAPER, fontFamily: SERIF, fontSize: 18 },
+  alertHint: { color: PAPER, opacity: 0.85, fontSize: 12.5, marginTop: 2 },
 
-  alert: { backgroundColor: c.torii, borderRadius: radius.l, padding: space.l, gap: space.m },
-  alertHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  alertTitle: { color: PAPER, fontSize: 17, fontWeight: '700' },
-  alertHint: { color: PAPER, opacity: 0.85, lineHeight: 20 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  wordmark: { fontFamily: SERIF, fontSize: 21, color: c.sumi, letterSpacing: 0.2 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },
 
-  inkCard: { backgroundColor: c.ink, borderRadius: radius.l, padding: space.l, gap: space.l },
-  inkTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.m },
-  inkTitle: { fontFamily: SERIF, fontSize: 24, lineHeight: 32, color: c.onInk },
-  inkHint: { color: c.onInk, opacity: 0.7, lineHeight: 20, marginTop: 2 },
-  inkStats: { flexDirection: 'row', borderTopWidth: 1, borderColor: `${c.onInk}22`, paddingTop: space.m, gap: space.m },
-  stat: { flex: 1, gap: 3 },
-  statLabel: { color: c.onInk, opacity: 0.6, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' },
-  statValue: { color: c.onInk, fontFamily: SERIF, fontSize: 17 },
-  bar: { height: 3, borderRadius: 2, backgroundColor: `${c.onInk}22`, overflow: 'hidden', marginTop: 4 },
-  barFill: { height: '100%' },
+  hero: { gap: 6 },
+  eyebrow: { color: c.torii, fontFamily: SERIF, fontSize: 12.5, letterSpacing: 2.5 },
+  headline: { fontFamily: SERIF, fontSize: 34, lineHeight: 42, color: c.sumi, marginTop: 4 },
+  headlineSoft: { color: c.mist },
 
-  sheet: { backgroundColor: c.paper, borderRadius: radius.l, borderWidth: 1, borderColor: c.line, padding: space.l, gap: space.s },
-  quick: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: space.m },
-  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 4 },
-  stepNo: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  stepNoText: { color: PAPER, fontSize: 12, fontWeight: '700' },
+  art: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 22, marginBottom: 6 },
+  artCol: { alignItems: 'center' },
+  artLabel: { color: c.mist, fontSize: 10.5, letterSpacing: 1.4, textTransform: 'uppercase', marginTop: 8 },
+  phone: { width: 38, height: 66, borderWidth: 1.5, borderRadius: 8, alignItems: 'center', paddingTop: 6, gap: 5, backgroundColor: c.paper },
+  phoneSpeaker: { width: 10, height: 1.5, borderRadius: 1, marginBottom: 4 },
+  phoneLine: { height: 2, borderRadius: 1 },
+  wire: { flex: 1, height: 66, justifyContent: 'center', marginHorizontal: 10 },
+  wireLine: { height: 1 },
+  wireDot: { position: 'absolute', left: '50%', marginLeft: -5, width: 10, height: 10, borderRadius: 5 },
+  dashRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  dash: { width: 8, height: 1 },
+  laptop: { width: 96, height: 60, borderWidth: 1.5, borderRadius: 5, padding: 8, gap: 6, backgroundColor: c.paper },
+  lapBar: { width: 20, height: 2, borderRadius: 1, marginBottom: 2 },
+  lapText: { height: 2, borderRadius: 1 },
+  lapBase: { width: 122, height: 3, borderRadius: 2, marginTop: 1 },
 
-  sectionHead: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: space.s },
-  kanji: { color: c.torii, fontFamily: SERIF, fontSize: 12, letterSpacing: 4 },
-  sectionTitle: { fontFamily: SERIF, fontSize: 20, lineHeight: 28, color: c.sumi },
-  aside: { color: c.mist, fontSize: 12, paddingBottom: 4 },
+  facts: { flexDirection: 'row', marginTop: 14, borderTopWidth: HAIR, borderBottomWidth: HAIR, borderColor: c.line, paddingVertical: 14 },
+  fact: { flex: 1, gap: 2 },
+  factRule: { borderLeftWidth: HAIR, borderColor: c.line, paddingLeft: 14 },
+  factLabel: { color: c.mist, fontSize: 10.5, letterSpacing: 1.4, textTransform: 'uppercase' },
+  factValue: { color: c.sumi, fontFamily: SERIF, fontSize: 20, lineHeight: 26 },
+  meter: { height: 2, backgroundColor: c.line, marginTop: 6, marginRight: 14 },
+  meterFill: { height: 2 },
+
+  steps: { marginTop: 14, borderTopWidth: HAIR, borderColor: c.line },
+  stepRow: { flexDirection: 'row', gap: 16, paddingVertical: 13, alignItems: 'baseline' },
+  stepNo: { fontFamily: SERIF, fontSize: 18, color: c.torii, width: 20 },
+
+  mark: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
+  markKanji: { color: c.torii, fontFamily: SERIF, fontSize: 13, letterSpacing: 3 },
+  markLabel: { color: c.mist, fontSize: 11, fontWeight: '700', letterSpacing: 1.6, textTransform: 'uppercase' },
+  markRule: { flex: 1, height: HAIR, backgroundColor: c.line },
+  markAside: { color: c.sumi, fontFamily: SERIF, fontSize: 15 },
+
+  lead: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 6, marginBottom: 4, paddingVertical: 18, paddingLeft: 16, borderLeftWidth: 3, borderColor: c.torii, backgroundColor: c.paper },
+  leadKanji: { color: c.torii, fontFamily: SERIF, fontSize: 12, letterSpacing: 3 },
+  leadTitle: { color: c.sumi, fontFamily: SERIF, fontSize: 24, lineHeight: 31, marginBottom: 2 },
+  leadArrow: { color: c.torii, fontFamily: SERIF, fontSize: 26, paddingRight: 16 },
+
+  item: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 15 },
+  rowTitle: { color: c.sumi, fontSize: 15.5, fontWeight: '700', marginBottom: 3 },
+  em: { color: c.sumi, fontWeight: '700' },
+
+  index: { flexDirection: 'row', alignItems: 'baseline', gap: 14, paddingVertical: 12 },
+  indexKanji: { fontFamily: SERIF, fontSize: 17, color: c.mist, width: 22 },
+  indexTitle: { color: c.sumi, fontFamily: SERIF, fontSize: 17, flex: 1 },
+  indexHint: { color: c.mist, fontSize: 12.5 },
+
+  perm: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+  permDot: { width: 11, height: 11, borderRadius: 6, borderWidth: 1.5 },
+  state: { fontSize: 12, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
+
   hint: { color: c.mist, fontSize: 14, lineHeight: 21 },
   hintSmall: { color: c.mist, fontSize: 12.5, lineHeight: 18 },
-  note: { color: c.sumi, fontSize: 13, lineHeight: 19 },
+  note: { color: c.sumi, fontSize: 14, lineHeight: 21 },
+  act: { color: c.torii, fontSize: 12, fontWeight: '700', letterSpacing: 1.3, textTransform: 'uppercase' },
+  sep: { color: c.mist, fontSize: 14 },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '48%', flexGrow: 1, borderRadius: 18, borderWidth: 1, padding: 14, gap: 6 },
-  tileTitle: { color: c.sumi, fontSize: 14.5, fontWeight: '700', marginTop: 4 },
+  colophon: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: HAIR, borderColor: c.line, paddingTop: 16 },
+  colophonText: { color: c.mist, fontFamily: SERIF, fontSize: 12.5, letterSpacing: 1 },
 
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  rowRule: { borderBottomWidth: 1, borderColor: c.line },
-  rowTitle: { color: c.sumi, fontSize: 15, fontWeight: '700', marginBottom: 2 },
-  pill: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999 },
-  pillText: { fontSize: 12, fontWeight: '700' },
-  link: { color: c.torii, fontSize: 12, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
-
-  footer: { alignItems: 'center', marginTop: space.s },
-
-  button: { borderRadius: radius.m, paddingVertical: 12, paddingHorizontal: 20, alignItems: 'center' },
+  button: { borderRadius: 10, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
   button_primary: { backgroundColor: c.torii },
   button_ghost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: c.line },
-  button_inverse: { backgroundColor: PAPER },
-  button_onInk: { backgroundColor: 'transparent', borderWidth: 1, borderColor: `${c.onInk}40` },
-  buttonText: { fontWeight: '700', fontSize: 15 },
+  button_inverse: { backgroundColor: PAPER, paddingVertical: 9, paddingHorizontal: 14 },
+  buttonText: { fontWeight: '700', fontSize: 14.5 },
   buttonText_primary: { color: PAPER },
   buttonText_ghost: { color: c.sumi },
   buttonText_inverse: { color: '#B23A2E' },
-  buttonText_onInk: { color: c.onInk },
 
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(21,20,19,0.5)', justifyContent: 'flex-end' },
-  codeSheet: { backgroundColor: c.paper, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: space.l, paddingTop: 10, paddingBottom: space.xl, gap: 8, alignItems: 'center' },
-  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: c.line, marginBottom: space.s },
-  codeTitle: { fontFamily: SERIF, fontSize: 24, lineHeight: 32, color: c.sumi },
-  digits: { flexDirection: 'row', gap: 8, marginVertical: space.m },
-  digit: { width: 44, height: 58, borderRadius: 12, backgroundColor: c.washi, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' },
-  digitText: { fontFamily: SERIF, fontSize: 30, color: c.sumi },
+  codeSheet: { backgroundColor: c.paper, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: space.l, paddingTop: 10, paddingBottom: space.xl, gap: 10, alignItems: 'center' },
+  grabber: { width: 36, height: 3, borderRadius: 2, backgroundColor: c.line, marginBottom: space.m },
+  codeTitle: { fontFamily: SERIF, fontSize: 26, lineHeight: 34, color: c.sumi },
+  digits: { flexDirection: 'row', gap: 10, marginVertical: space.l },
+  digit: { width: 36, borderBottomWidth: 2, borderColor: c.torii, alignItems: 'center', paddingBottom: 4 },
+  digitText: { fontFamily: SERIF, fontSize: 40, lineHeight: 48, color: c.sumi },
   codeActions: { flexDirection: 'row', gap: space.m, alignSelf: 'stretch' },
 
-  duo: { flexDirection: 'row', gap: 10 },
-  duoCard: { flex: 1, borderRadius: 18, padding: 14, gap: 4, minHeight: 118 },
-  duoKanji: { fontFamily: SERIF, fontSize: 13, letterSpacing: 3 },
-  duoTitle: { color: c.sumi, fontFamily: SERIF, fontSize: 18, lineHeight: 24, marginTop: 6 },
-
-  presenter: { flex: 1, backgroundColor: c.washi, paddingHorizontal: 20, paddingTop: space.m, paddingBottom: space.l, gap: space.m },
-  timerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.ink, borderRadius: radius.l, padding: space.l },
-  statLabelPlain: { color: c.onInk, opacity: 0.6, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' },
-  timer: { color: c.onInk, fontFamily: SERIF, fontSize: 40, lineHeight: 48, fontVariant: ['tabular-nums'] },
-  timerActions: { gap: 8, width: 104 },
-  laserPad: { flex: 1, minHeight: 180, borderRadius: radius.l, borderWidth: 1, borderColor: `${c.torii}40`, backgroundColor: `${c.torii}0D`, overflow: 'hidden', justifyContent: 'center' },
-  laserHint: { alignItems: 'center', gap: 6, paddingHorizontal: space.l },
-  laserText: { color: c.sumi, fontSize: 15, fontWeight: '700' },
+  presenter: { flex: 1, backgroundColor: c.washi, paddingHorizontal: 24, paddingTop: space.m, paddingBottom: space.l, gap: 18 },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  timerBlock: { paddingBottom: 14 },
+  timer: { color: c.sumi, fontFamily: SERIF, fontSize: 68, lineHeight: 78, fontVariant: ['tabular-nums'], letterSpacing: 1 },
+  timerActs: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 2 },
+  laserPad: { flex: 1, minHeight: 170, backgroundColor: c.paper, borderWidth: HAIR, borderColor: c.line, overflow: 'hidden', justifyContent: 'center' },
+  gridV: { position: 'absolute', top: 0, bottom: 0, width: HAIR, backgroundColor: c.line, opacity: 0.6 },
+  gridH: { position: 'absolute', left: 0, right: 0, height: HAIR, backgroundColor: c.line, opacity: 0.6 },
+  corner: { position: 'absolute', width: 16, height: 16, borderColor: c.torii },
+  laserHint: { alignItems: 'center', gap: 6, paddingHorizontal: space.l, backgroundColor: c.paper, alignSelf: 'center', paddingVertical: 10 },
+  laserTitle: { color: c.sumi, fontFamily: SERIF, fontSize: 20 },
   laserDot: { position: 'absolute', width: 22, height: 22, marginLeft: -11, marginTop: -11, borderRadius: 11, backgroundColor: '#FF3B30', shadowColor: '#FF3B30', shadowOpacity: 0.9, shadowRadius: 12, elevation: 8 },
   slideRow: { flexDirection: 'row', gap: 10 },
-  slideBtn: { flex: 1, height: 112, borderRadius: radius.l, alignItems: 'center', justifyContent: 'center' },
-  slidePrev: { backgroundColor: c.paper, borderWidth: 1, borderColor: c.line },
-  slideNext: { backgroundColor: c.torii, flex: 1.6 },
-  slideArrow: { fontFamily: SERIF, fontSize: 44, lineHeight: 48 },
-  slideLabel: { fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
-  notes: { minHeight: 76, maxHeight: 120, borderRadius: radius.m, borderWidth: 1, borderColor: c.line, backgroundColor: c.paper, color: c.sumi, padding: 12, fontSize: 14, lineHeight: 20, textAlignVertical: 'top' },
+  slideBtn: { height: 96, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  slidePrev: { width: 96, borderWidth: 1, borderColor: c.line },
+  slideNext: { flex: 1, backgroundColor: c.torii, flexDirection: 'row', gap: 14 },
+  slideArrow: { fontFamily: SERIF, fontSize: 42, lineHeight: 48 },
+  slideLabel: { fontFamily: SERIF, fontSize: 22 },
+  notesWrap: { borderTopWidth: HAIR, borderColor: c.line, paddingTop: 10, gap: 4 },
+  notes: { minHeight: 64, maxHeight: 110, color: c.sumi, fontSize: 15, lineHeight: 22, textAlignVertical: 'top', padding: 0 },
 });
