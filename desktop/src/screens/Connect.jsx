@@ -1,7 +1,7 @@
 // Sambungkan HP lewat kabel atau WiFi.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Enso, Input, T, Title, color } from '../ui.jsx';
+import { Button, Card, Enso, Input, T, TextButton, Title, color, space } from '../ui.jsx';
 
 const link = window.oneLink;
 const STATUS = {
@@ -19,15 +19,65 @@ export default function Connect({ devices, device, adbError, act, pair, select }
   const [pairAddr, setPairAddr] = useState('');
   const [code, setCode] = useState('');
   const [addr, setAddr] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [found, setFound] = useState(null); // hasil Cari perangkat (HP WiFi di jaringan)
+  const codeInput = useRef(null);
   const run = async (fn, done) => {
     setBusy(true);
     await act(fn, done);
     setBusy(false);
   };
 
+  const scan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    const list = await act(() => link.scan());
+    setFound(list ?? []);
+    setScanning(false);
+  };
+  useEffect(() => void scan(), []); // cari sekali saat halaman dibuka
+
+  /** Isi form pairing dari hasil pencarian, lalu arahkan ke kotak kode. */
+  const startPair = (s) => {
+    setPairAddr(s.address);
+    codeInput.current?.focus();
+  };
+
   return (
     <View>
       <Title kanji="接続" hint="Colok kabel USB atau sambungkan lewat WiFi yang sama.">Sambungkan HP</Title>
+
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, flexWrap: 'wrap' }}>
+        <View style={{ flex: 1, minWidth: 240, gap: 2 }}>
+          <T style={{ fontWeight: '700' }}>{scanning ? 'Mencari HP…' : 'Cari perangkat'}</T>
+          <T style={{ color: color.mist }}>
+            {scanning ? 'Memeriksa kabel USB dan HP di jaringan WiFi yang sama.' : 'Cari HP lewat kabel USB dan HP di WiFi yang sama yang membuka Proses debug nirkabel.'}
+          </T>
+        </View>
+        <View dataSet={scanning ? { scanning: 1 } : undefined}>
+          <Button title={scanning ? 'Mencari…' : 'Cari perangkat'} disabled={scanning} onPress={scan} />
+        </View>
+      </Card>
+
+      {found?.length > 0 && (
+        <Card>
+          <T style={{ fontWeight: '700' }}>Ditemukan di WiFi</T>
+          {found.map((s) => (
+            <View key={`${s.type}${s.address}`} dataSet={{ item: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Enso active={false} size={32} />
+              <View style={{ flex: 1 }}>
+                <T>{s.serial}</T>
+                <T style={{ color: color.mist, fontSize: 12 }}>
+                  {s.address} · {s.type === 'pairing' ? 'Menunggu kode penyambungan' : 'Debug nirkabel aktif'}
+                </T>
+              </View>
+              {s.type === 'pairing'
+                ? <TextButton title="Pasangkan" onPress={() => startPair(s)} />
+                : <TextButton title="Sambungkan" onPress={() => run(() => link.wifiConnect(s.address), 'Tersambung lewat WiFi')} />}
+            </View>
+          ))}
+        </Card>
+      )}
 
       {adbError && (
         <Card style={{ borderColor: color.torii }}>
@@ -36,10 +86,11 @@ export default function Connect({ devices, device, adbError, act, pair, select }
         </Card>
       )}
 
-      {devices.length === 0 && !adbError && (
+      {devices.length === 0 && !adbError && !scanning && !found?.length && (
         <Card>
           <T>Belum ada HP terdeteksi.</T>
-          <T style={{ color: color.mist }}>Aktifkan Opsi Pengembang di HP, nyalakan USB debugging, lalu colok kabel.</T>
+          <T style={{ color: color.mist }}>Lewat kabel: aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP.</T>
+          <T style={{ color: color.mist }}>Lewat WiFi (Android 11+): buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat.</T>
         </Card>
       )}
 
@@ -81,7 +132,7 @@ export default function Connect({ devices, device, adbError, act, pair, select }
         <T style={{ color: color.mist }}>HP tepercaya yang pernah tersambung lewat WiFi akan disambung ulang otomatis selama berada di jaringan yang sama.</T>
         <View style={row}>
           <Input value={pairAddr} onChangeText={setPairAddr} placeholder="Alamat pairing, mis. 192.168.1.5:37123" />
-          <Input value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
+          <Input ref={codeInput} value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
         </View>
         <View style={row}>
           <Input value={addr} onChangeText={setAddr} placeholder="Alamat sambung (opsional)" />

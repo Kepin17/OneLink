@@ -11,6 +11,7 @@ import Gallery from './screens/Gallery.jsx';
 import Sms from './screens/Sms.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
+import { mergeNote } from './notes.js';
 
 const PAGES = [
   ['接続', 'Sambung', Connect],
@@ -56,12 +57,7 @@ export default function App() {
         setAgreed(false);
         setCode(c);
       }),
-      link.on('notification', (n) =>
-        setNotes((list) => {
-          const rest = list.filter((x) => x.key !== n.key);
-          return n.removed ? rest : [n, ...rest].slice(0, 100);
-        }),
-      ),
+      link.on('notification', (n) => setNotes((list) => mergeNote(list, n))),
     ];
     return () => off.forEach((f) => f());
   }, []);
@@ -154,14 +150,14 @@ export default function App() {
         <View style={{ flex: 1, padding: space.xl, overflow: 'hidden' }}>
           <View dataSet={{ page: 1 }} style={{ flex: 1 }}>
             <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-              pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
+              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))} />
           </View>
         </View>
       ) : (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
           <View dataSet={{ page: 1 }}>
             <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-              pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
+              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))} />
           </View>
         </ScrollView>
       )}
