@@ -177,28 +177,47 @@ async function readVolume(serial) {
 const MEDIA_KEYS = { 'play-pause': A.KEY.playPause, next: A.KEY.next, previous: A.KEY.previous };
 
 /** Kendalikan pemutar di HP: play-pause, next, previous, atau volume (angka). */
+const mediaLog = (lines) => {
+  try {
+    mkdirSync(logDir(), { recursive: true });
+    writeFileSync(path.join(logDir(), 'media.log'), `${new Date().toISOString()}\n${lines.join('\n')}\n`);
+  } catch { /* log hanya bantuan */ }
+};
+
 export async function mediaControl(serial, command, value) {
   const d = trusted(serial);
+  const trace = [`HP: ${d.model} · Android SDK ${d.sdk ?? '?'} · perintah ${command} ${value ?? ''}`];
   if (command === 'volume') {
     const max = d.media?.volume?.max ?? 15;
     const level = Math.round(Number(value));
     if (!Number.isInteger(level) || level < 0 || level > max) throw new Error('Volume tidak valid');
-    let ok = false;
+    const before = (await readVolume(serial))?.level ?? d.media?.volume?.level ?? 0;
     for (const c of VOLUME_CMDS) {
-      const out = await on(serial, ['shell', ...c, 'volume', '--stream', '3', '--set', String(level)], { timeout: 5000 }).catch(() => null);
-      if (out !== null && !/error|unknown/i.test(out)) {
-        ok = true;
-        break;
-      }
+      const out = await on(serial, ['shell', ...c, 'volume', '--stream', '3', '--set', String(level)], { timeout: 5000 }).catch((e) => `GAGAL: ${e.message}`);
+      trace.push(`${c.join(' ')} volume --set ${level}: ${String(out).trim().slice(0, 300)}`);
+      if (!/error|unknown|exception|gagal|no shell command/i.test(out)) break;
     }
-    if (!ok) await on(serial, ['shell', 'input', 'keyevent', String(level > (d.media?.volume?.level ?? 0) ? A.KEY.volumeUp : A.KEY.volumeDown)]);
+    // Android 17 bisa mengabaikan perubahan volume tanpa error, jadi cek hasilnya.
+    // Jika tidak berubah, tekan tombol volume HP sebanyak selisihnya (tombol keras selalu diterima).
+    const after = (await readVolume(serial))?.level;
+    trace.push(`volume sebelum ${before}, sesudah ${after ?? '?'}, target ${level}`);
+    if (after !== level) {
+      const from = after ?? before;
+      const steps = Math.min(Math.abs(level - from), max);
+      const key = level > from ? A.KEY.volumeUp : A.KEY.volumeDown;
+      for (let i = 0; i < steps; i++) await on(serial, ['shell', 'input', 'keyevent', String(key)]);
+      trace.push(`tombol volume ${level > from ? 'naik' : 'turun'} x${steps}; akhir ${(await readVolume(serial))?.level ?? '?'}`);
+    }
   } else {
     const key = MEDIA_KEYS[command];
     if (!key) throw new Error('Perintah media tidak dikenal');
-    await on(serial, ['shell', 'input', 'keyevent', String(key)]);
+    const out = await on(serial, ['shell', 'input', 'keyevent', String(key)]).catch((e) => `GAGAL: ${e.message}`);
+    trace.push(`input keyevent ${key}: ${String(out).trim().slice(0, 200) || 'ok'}`);
   }
   await new Promise((r) => setTimeout(r, 400));
   if (await refreshMedia(d)) emit();
+  trace.push(`sesi media terbaca: ${d.media ? `${d.media.playing ? 'diputar' : 'dijeda'}, volume ${d.media.volume?.level ?? '?'}/${d.media.volume?.max ?? '?'}` : 'tidak ada'}`);
+  mediaLog(trace);
   return d.media;
 }
 
@@ -433,7 +452,7 @@ function start(kind, key, args, serial = key, meta = {}) {
     const t = String(b);
     tail = (tail + t).slice(-600);
     if (all.length < LOG_MAX) all += t;
-    if (!warned && meta.audio && meta.audio !== 'off') {
+    if (!warned) {
       const problem = A.audioProblem(all);
       if (problem) {
         warned = true;
@@ -455,6 +474,16 @@ function start(kind, key, args, serial = key, meta = {}) {
   running[kind].set(key, child);
   save();
   onSession(sessions(), null);
+  // --turn-screen-off: server HP menulis "Device display turned off" jika berhasil.
+  // Sebagian HP (mis. Android baru) menolak diam-diam; beri tahu daripada pura-pura jalan.
+  if (meta.screenOff) {
+    setTimeout(() => {
+      if (running[kind].get(key) !== child || A.screenTurnedOff(all)) return;
+      all += '\n[oneLink] Layar HP tidak dilaporkan mati 8 detik setelah mirroring mulai.\n';
+      save();
+      onSession(sessions(), 'HP menolak mematikan layarnya, jadi mirroring jalan dengan layar HP menyala. Tekan Salin log di halaman Layar dan kirim lognya.');
+    }, 8000);
+  }
 }
 
 /** Isi log scrcpy terakhir (mirror, record atau apps), atau '' jika belum ada. */
@@ -463,11 +492,13 @@ export function lastLog(kind = 'mirror') {
   try { return readFileSync(logFile(kind), 'utf8'); } catch { return ''; }
 }
 
-/** Salin log mirroring terakhir ke clipboard komputer, untuk dikirim ke pengembang. */
-export function copyLog(kind = 'mirror') {
-  const text = lastLog(kind);
-  if (!text) throw new Error('Belum ada log. Mulai mirroring dulu.');
-  clipboard.writeText(text);
+/** Salin semua log terakhir (mirroring, jendela app, rekam, kontrol media) ke clipboard, untuk dikirim ke pengembang. */
+export function copyLog() {
+  const parts = ['mirror', 'apps', 'record'].map((k) => [k, lastLog(k)]).filter(([, t]) => t);
+  const media = (() => { try { return readFileSync(path.join(logDir(), 'media.log'), 'utf8'); } catch { return ''; } })();
+  if (media) parts.push(['media', media]);
+  if (!parts.length) throw new Error('Belum ada log. Mulai mirroring dulu.');
+  clipboard.writeText(parts.map(([k, t]) => `===== ${k} =====\n${t.trim()}`).join('\n\n'));
   return true;
 }
 
@@ -497,7 +528,7 @@ export async function mirror(serial, audio = 'desktop', screenOff = false, quali
   // Suara HP hanya bisa direkam satu sesi; jika rekaman atau jendela app sedang memakainya, beri tahu.
   const busy = audio !== 'off' && audioBusy(serial, 'mirror');
   start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true)],
-    serial, { model: d.model, sdk: d.sdk, audio });
+    serial, { model: d.model, sdk: d.sdk, audio, screenOff: screenOff === true });
   if (busy) onSession(sessions(), 'Suara HP sedang dipakai rekaman layar atau jendela app, jadi mirroring ini bisa tanpa suara. Tutup yang lain, lalu mulai mirroring lagi.');
 }
 
@@ -881,15 +912,21 @@ export async function appIcon(serial, pkg, version = '') {
  * Buka app di jendela sendiri. Android 10+ memakai layar virtual baru (app lain di HP tidak
  * terganggu); versi lama membuka app di layar utama lalu mirroring layar itu.
  */
-export function openApp(serial, pkg, label = pkg, audio = 'desktop') {
+export async function openApp(serial, pkg, label = pkg, audio = 'desktop') {
   const d = trusted(serial);
   if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
+  if (running.apps.has(`${serial}|${pkg}`)) return { restarted: false };
   const busy = running.mirror.has(serial) || [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`));
   const title = `${String(label).slice(0, 60)} · oneLink`;
+  // App yang sudah jalan dihentikan dulu oleh scrcpy (awalan '+'), supaya terbuka di jendela baru.
+  const wasRunning = d.sdk == null || d.sdk >= 29
+    ? Boolean((await on(serial, ['shell', 'pidof', pkg], { timeout: 4000 }).catch(() => '')).trim())
+    : false;
   // Jendela app memakai kualitas Hemat: cukup tajam untuk satu app dan jauh lebih ringan
   start('apps', `${serial}|${pkg}`, [...A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), ...A.qualityArgs('hemat')], serial,
     { model: d.model, sdk: d.sdk, audio: busy ? 'off' : audio });
+  return { restarted: wasRunning };
 }
 
 export const closeApp = (serial, pkg) => stop('apps', `${serial}|${pkg}`);

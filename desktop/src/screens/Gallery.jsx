@@ -121,7 +121,7 @@ function Viewer({ serial, album, list, index, setIndex, save }) {
       style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(31,29,27,0.86)', zIndex: 50, padding: space.l, gap: space.m, overscrollBehavior: 'contain' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
         <View style={{ flex: 1 }}>
-          <T numberOfLines={1} style={{ color: color.paper, fontWeight: '700' }}>{item.name}</T>
+          <T numberOfLines={1} style={{ color: color.onAccent, fontWeight: '700' }}>{item.name}</T>
           <T style={{ color: '#CFC7B8', fontSize: 12 }}>{formatDate(item.mtime)} · {formatSize(item.size)} · {index + 1} dari {list.length}</T>
         </View>
         <TextButton light title="Simpan" onPress={() => save(item, false)} />

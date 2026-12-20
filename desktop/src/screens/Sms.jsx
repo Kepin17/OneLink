@@ -124,7 +124,7 @@ export default function Sms({ device, act }) {
                 {current.messages.slice(-shownMessages).reverse().map((m) => (
                   <View key={m.id ?? m.date} style={{ alignSelf: m.incoming ? 'flex-start' : 'flex-end', maxWidth: '78%' }}>
                     <View style={{ backgroundColor: m.incoming ? color.washi : color.ai, borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 }}>
-                      <T style={{ color: m.incoming ? color.sumi : color.paper }}>{m.body}</T>
+                      <T style={{ color: m.incoming ? color.sumi : color.onAccent }}>{m.body}</T>
                     </View>
                     <T style={{ fontSize: 11, color: color.mist, alignSelf: m.incoming ? 'flex-start' : 'flex-end' }}>{when(m.date)}</T>
                   </View>

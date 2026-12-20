@@ -2,7 +2,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Button, Enso, T, color, motion, radius, serif, space } from './ui.jsx';
+import { Button, Enso, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space } from './ui.jsx';
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
@@ -28,6 +28,48 @@ const PAGES = [
 ];
 const ITEM = 52;
 const link = window.oneLink;
+
+const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
+/** Ikon tema digambar sendiri (font tidak selalu punya ☀ ☾ ◐). */
+function ThemeIcon({ theme }) {
+  const st = { stroke: color.sumi, fill: 'none', strokeWidth: 1.6, strokeLinecap: 'round' };
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      {theme === 'light' && (
+        <g style={st}>
+          <circle cx="8" cy="8" r="3" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+            <line key={a} x1="8" y1="1.6" x2="8" y2="3" transform={`rotate(${a} 8 8)`} />
+          ))}
+        </g>
+      )}
+      {theme === 'dark' && <path d="M12.5 10.2A5.5 5.5 0 0 1 5.8 3.5 5.5 5.5 0 1 0 12.5 10.2Z" style={st} />}
+      {theme === 'system' && (
+        <g>
+          <circle cx="8" cy="8" r="5.6" style={st} />
+          <path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" style={{ fill: color.sumi }} />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/** Tombol kecil di bilah samping: ganti tampilan sistem → terang → gelap. */
+function ThemeToggle({ onChange }) {
+  const [theme, setTheme] = useState(loadTheme);
+  const next = () => {
+    const t = applyTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]);
+    setTheme(t);
+    onChange?.(t);
+  };
+  return (
+    <Pressable role="button" onPress={next} aria-label={`Tampilan: ${THEME_LABEL[theme]}. Klik untuk ganti`}
+      style={({ hovered, pressed }) => ({ width: 32, height: 32, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+        borderWidth: 1, borderColor: hovered ? color.mist : color.line, backgroundColor: color.paper, transform: [{ scale: pressed ? 0.92 : 1 }] })}>
+      <ThemeIcon theme={theme} />
+    </Pressable>
+  );
+}
 
 export default function App() {
   const [page, setPage] = useState(0);
@@ -146,7 +188,10 @@ export default function App() {
   return (
     <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
       <View dataSet={{ pattern: 1 }} style={{ width: 210, borderRightWidth: 1, borderColor: color.line, padding: space.m }}>
-        <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34, margin: space.s, marginBottom: space.l }}>oneLink</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: space.s, marginBottom: space.l }}>
+          <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34 }}>oneLink</T>
+          <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
+        </View>
         <View>
           {/* Penanda meluncur mengikuti menu aktif */}
           <View
@@ -173,7 +218,7 @@ export default function App() {
           <Pressable key={d?.serial ?? 'none'} role="button" disabled={!d || ready.length < 2} onPress={() => setSelected(d.serial)}
             aria-label={d ? `Pakai ${d.model}` : 'Belum tersambung'}
             style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: ready.length > 1 ? 6 : 0, borderRadius: radius.m,
-              backgroundColor: ready.length > 1 && d?.serial === active?.serial ? color.paper : hovered && ready.length > 1 ? 'rgba(255,252,245,0.6)' : 'transparent',
+              backgroundColor: ready.length > 1 && d?.serial === active?.serial ? color.paper : hovered && ready.length > 1 ? color.hover : 'transparent',
               borderWidth: ready.length > 1 && d?.serial === active?.serial ? 1 : 0, borderColor: color.line })}>
             <Enso active={Boolean(d) && d.serial === active?.serial} size={ready.length > 1 ? 32 : 44} />
             <View style={{ flex: 1 }}>

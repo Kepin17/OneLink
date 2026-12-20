@@ -1,7 +1,16 @@
 /* Gerak ala Apple. Hanya transform dan opacity yang dianimasikan. */
 :root { --ease: cubic-bezier(0.32, 0.72, 0, 1); }
+
+/* Warna Washi Zen: terang (bawaan) dan gelap. data-theme = system | light | dark */
+:root { --c-washi: #F5F0E6; --c-paper: #FFFCF5; --c-sumi: #1F1D1B; --c-mist: #6F6A62; --c-line: #E3DBCB; --c-torii: #B23A2E; --c-ai: #2B4162; --c-matcha: #5F7A45; --c-onAccent: #FFFCF5; --c-hover: rgba(255, 252, 245, 0.6); --c-skel-a: #efe7d8; --c-skel-b: #f8f2e7; color-scheme: light; }
+:root[data-theme='dark'] { --c-washi: #151413; --c-paper: #1F1D1B; --c-sumi: #ECE5D8; --c-mist: #A39C90; --c-line: #34302B; --c-torii: #D65A4C; --c-ai: #4A6A99; --c-matcha: #8BAE6C; --c-onAccent: #FFFCF5; --c-hover: rgba(255, 255, 255, 0.05); --c-skel-a: #24211E; --c-skel-b: #2E2A26; color-scheme: dark; }
+:root[data-theme='dark'] [data-pattern] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' fill='none' stroke='%23ECE5D8' stroke-opacity='.05'%3E%3Cg id='w'%3E%3Ccircle cx='24' cy='24' r='23'/%3E%3Ccircle cx='24' cy='24' r='16'/%3E%3Ccircle cx='24' cy='24' r='9'/%3E%3C/g%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] { --c-washi: #151413; --c-paper: #1F1D1B; --c-sumi: #ECE5D8; --c-mist: #A39C90; --c-line: #34302B; --c-torii: #D65A4C; --c-ai: #4A6A99; --c-matcha: #8BAE6C; --c-onAccent: #FFFCF5; --c-hover: rgba(255, 255, 255, 0.05); --c-skel-a: #24211E; --c-skel-b: #2E2A26; color-scheme: dark; }
+  :root[data-theme='system'] [data-pattern] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' fill='none' stroke='%23ECE5D8' stroke-opacity='.05'%3E%3Cg id='w'%3E%3Ccircle cx='24' cy='24' r='23'/%3E%3Ccircle cx='24' cy='24' r='16'/%3E%3Ccircle cx='24' cy='24' r='9'/%3E%3C/g%3E%3C/svg%3E"); }
+}
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
-body { background: #f5f0e6; -webkit-font-smoothing: antialiased; user-select: none; }
+body { background: var(--c-washi); -webkit-font-smoothing: antialiased; user-select: none; }
 
 /* Motif ombak seigaiha, sangat tipis */
 [data-pattern] {
@@ -27,7 +36,7 @@ body { background: #f5f0e6; -webkit-font-smoothing: antialiased; user-select: no
 .enso circle { stroke-dasharray: 100; animation: draw 900ms var(--ease) both; }
 @keyframes draw { from { stroke-dashoffset: 100; } }
 
-[role='button']:focus-visible, input:focus-visible { outline: 2px solid #2b4162; outline-offset: 2px; }
+[role='button']:focus-visible, input:focus-visible { outline: 2px solid var(--c-ai); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::view-transition-old(page), ::view-transition-new(page) {
@@ -37,7 +46,7 @@ body { background: #f5f0e6; -webkit-font-smoothing: antialiased; user-select: no
 
 /* Galeri: kerangka berkilau saat pratinjau dimuat, lalu gambar memudar masuk */
 .skeleton {
-  background: linear-gradient(100deg, #efe7d8 30%, #f8f2e7 50%, #efe7d8 70%) !important;
+  background: linear-gradient(100deg, var(--c-skel-a) 30%, var(--c-skel-b) 50%, var(--c-skel-a) 70%) !important;
   background-size: 300% 100% !important;
   animation: shimmer 1.4s linear infinite;
 }

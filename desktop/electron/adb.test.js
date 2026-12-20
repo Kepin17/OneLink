@@ -218,7 +218,7 @@ test('cleanApps menyaring data dari HP', () => {
 
 test('appWindowArgs dan screenArgs', () => {
   assert.deepEqual(a.appWindowArgs('com.whatsapp', 'WhatsApp · oneLink', 34),
-    ['--new-display', '--no-vd-destroy-content', '--start-app=com.whatsapp', '--window-title', 'WhatsApp · oneLink']);
+    ['--new-display', '--no-vd-destroy-content', '--no-vd-system-decorations', '--start-app=+com.whatsapp', '--window-title', 'WhatsApp · oneLink']);
   assert.deepEqual(a.appWindowArgs('com.whatsapp', 'W', 28, 'off'), ['--start-app=com.whatsapp', '--window-title', 'W', '--no-audio']);
   assert.deepEqual(a.screenArgs(true), ['--turn-screen-off', '--stay-awake']);
   assert.deepEqual(a.screenArgs(false), []);
@@ -242,4 +242,15 @@ test('audioArgs: Android 17 (SDK 37) tetap meneruskan suara', () => {
   assert.deepEqual(a.audioArgs('desktop', 37), []);
   assert.deepEqual(a.audioArgs('both', 37), ['--audio-source=playback', '--audio-dup']);
   assert.deepEqual(a.audioArgs('off', 37), ['--no-audio']);
+});
+
+test('appWindowArgs membuka app di layar virtual tanpa launcher Samsung', () => {
+  const args = a.appWindowArgs('com.apple.android.music', 'Apple Music · oneLink', 37);
+  assert.ok(args.includes('--new-display'));
+  assert.ok(args.includes('--no-vd-system-decorations'));
+  assert.ok(args.includes('--start-app=+com.apple.android.music'));
+  assert.ok(a.appWindowArgs('com.x', 't', 28).includes('--start-app=com.x'));
+  assert.ok(!a.appWindowArgs('com.x', 't', 28).includes('--new-display'));
+  assert.equal(a.screenTurnedOff('[server] INFO: Device display turned off'), true);
+  assert.equal(a.screenTurnedOff('INFO: Texture: 1080x2400'), false);
 });
