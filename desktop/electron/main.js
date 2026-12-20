@@ -130,7 +130,15 @@ const api = {
   usbToWifi: dev.usbToWifi,
   setConnectionMode: dev.setConnectionMode,
   mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality, loadSettings().seamlessClipboard),
-  openApp: (serial, pkg, label, audio) => dev.openApp(serial, pkg, label, audio, loadSettings().seamlessClipboard),
+  // Bawaan: buka di layar HP lewat jendela mirror (dimulai jika belum). 'window': layar virtual terpisah.
+  openApp: async (serial, pkg, label, audio, where = 'mirror', screenOff = false) => {
+    const set = loadSettings();
+    if (where === 'window') return { where, ...(await dev.openApp(serial, pkg, label, audio, set.seamlessClipboard)) };
+    await dev.launchOnPhone(serial, pkg);
+    const started = !dev.sessions().mirror.includes(serial);
+    if (started) await dev.mirror(serial, audio, screenOff === true, set.quality, set.seamlessClipboard);
+    return { where: 'mirror', started };
+  },
   sendImageToPhone: (serial) => dev.sendImageToPhone(serial),
   record: dev.record,
   copyLog: dev.copyLog,

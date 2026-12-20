@@ -1013,6 +1013,23 @@ export async function appIcon(serial, pkg, version = '') {
  * Buka app di jendela sendiri. Android 10+ memakai layar virtual baru (app lain di HP tidak
  * terganggu); versi lama membuka app di layar utama lalu mirroring layar itu.
  */
+/**
+ * Buka app langsung di layar utama HP (tampil di jendela mirror biasa), tanpa layar virtual
+ * dan tanpa memulai ulang app. Komponen peluncur dicari dulu; jika gagal, pakai monkey.
+ */
+export async function launchOnPhone(serial, pkg) {
+  trusted(serial);
+  if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
+  // Layar HP dinyalakan dulu supaya app tampil (jika terkunci, Android meminta buka kunci)
+  await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
+  const comp = A.parseLaunchComponent(await on(serial, ['shell', 'cmd', 'package', 'resolve-activity', '--brief',
+    '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', pkg]).catch(() => ''), pkg);
+  const out = comp
+    ? await on(serial, ['shell', 'am', 'start', '-n', comp])
+    : await on(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1']);
+  if (/Error|No activities found|aborted/i.test(out)) throw new Error('App ini tidak bisa dibuka dari luar');
+}
+
 export async function openApp(serial, pkg, label = pkg, audio = 'desktop', seamless = false) {
   const d = trusted(serial);
   if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');

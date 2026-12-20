@@ -247,6 +247,12 @@ export function parseMdns(out) {
 
 // ---------- Aplikasi ----------
 
+/** Komponen peluncur dari `cmd package resolve-activity --brief` (baris terakhir, mis. "com.whatsapp/.Main"), atau null. */
+export function parseLaunchComponent(out, pkg) {
+  const last = String(out).trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+  return /^[a-zA-Z][\w.]*\/[\w.$]+$/.test(last) && last.startsWith(`${pkg}/`) ? last : null;
+}
+
 export const isPackageName = (s) => typeof s === 'string' && s.length <= 200 && /^[a-zA-Z][\w]*(\.[a-zA-Z_][\w]*)+$/.test(s);
 
 /** Nama paket dari `pm list packages`. */
