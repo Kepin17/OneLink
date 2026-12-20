@@ -24,6 +24,10 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 18. Kelola app: ukuran (app, data, cache), info app di HP, paksa berhenti, hapus app (dengan konfirmasi), dan bersihkan cache semua app.
 19. Pilihan matikan layar HP selama mirroring (hemat baterai).
 20. Notifikasi: bisukan per app, dan riwayat notifikasi yang bisa dicari (hanya di memori, paling banyak 500).
+21. **Salin screenshot**: satu tombol, screenshot HP langsung ada di clipboard komputer, siap ditempel (Ctrl+V) ke chat atau dokumen.
+22. Clipboard **Otomatis dua arah** (pilihan, mati secara bawaan): teks yang disalin di komputer langsung ada di HP dan sebaliknya, tanpa menekan apa pun.
+23. Banyak HP sekaligus: sambungkan dua HP atau lebih, lalu pindah perangkat dari daftar **Perangkat** di bilah samping. Notifikasi menampilkan nama HP asalnya.
+24. Kualitas mirroring: Hemat (1024 px, 30 fps), Seimbang (1600 px, 60 fps, bawaan) atau Tajam.
 
 ## Isi project
 
@@ -82,9 +86,15 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 
 Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm.
 
-Batasan Android: app hanya boleh membaca clipboard saat tampil di depan, jadi clipboard dari HP ke komputer dikirim lewat tombol di app oneLink (atau otomatis selama mirroring).
+Batasan Android: app hanya boleh membaca clipboard saat tampil di depan. Mode **Manual** memakai tombol di app oneLink. Mode **Otomatis dua arah** menjalankan server kecil scrcpy (tanpa video dan audio) lewat adb, yang boleh membaca clipboard; ia hanya bangun saat clipboard berubah, jadi ringan untuk baterai. Server ini hanya jalan selama oneLink di komputer terbuka dan pilihannya menyala. Arah komputer ke HP butuh app oneLink di HP yang sudah dipasang.
+
+Hemat sumber daya: halaman desktop dimuat saat dibuka saja, dan saat jendela oneLink diperkecil atau disembunyikan, oneLink berhenti membaca baterai dan media HP dan memeriksa perangkat lebih jarang.
 
 Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer yang sudah diizinkan USB debugging tetap bisa mengakses HP. Mode **Pindah ke WiFi** membuka port adb di jaringan sampai HP dinyalakan ulang, jadi pakai di jaringan yang Anda percaya.
+
+## Suara HP tidak keluar?
+
+Mode senyap HP hanya membisukan dering dan notifikasi, jadi suara video, musik dan game tetap diteruskan ke komputer. Jika suara tetap tidak keluar, oneLink menampilkan sebabnya (misalnya speaker komputer tidak bisa dibuka, atau suara sedang dipakai rekaman layar). Tekan **Salin log** di kartu Suara HP untuk menyalin log mirroring terakhir; log juga tersimpan di folder data aplikasi, `logs/scrcpy-mirror.log`.
 
 ## Kemasan
 

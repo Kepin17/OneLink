@@ -1,25 +1,28 @@
 // Kerangka aplikasi: bilah samping, halaman, sheet pencocokan kode, pesan.
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Button, Enso, T, color, motion, radius, serif, space } from './ui.jsx';
 import Connect from './screens/Connect.jsx';
-import Screen from './screens/Screen.jsx';
-import Files from './screens/Files.jsx';
-import Notifications from './screens/Notifications.jsx';
-import Gallery from './screens/Gallery.jsx';
-import Sms from './screens/Sms.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
 import { addHistory, mergeNote } from './notes.js';
-import Apps from './screens/Apps.jsx';
 
+// Halaman selain Sambung dimuat saat pertama dibuka, supaya aplikasi cepat terbuka dan hemat memori
+const Screen = lazy(() => import('./screens/Screen.jsx'));
+const Gallery = lazy(() => import('./screens/Gallery.jsx'));
+const Files = lazy(() => import('./screens/Files.jsx'));
+const Sms = lazy(() => import('./screens/Sms.jsx'));
+const Apps = lazy(() => import('./screens/Apps.jsx'));
+const Notifications = lazy(() => import('./screens/Notifications.jsx'));
+
+// [kanji, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
 const PAGES = [
   ['接続', 'Sambung', Connect],
   ['画面', 'Layar', Screen],
   ['写真', 'Galeri', Gallery],
   ['書類', 'File', Files],
-  ['文', 'SMS', Sms],
+  ['文', 'SMS', Sms, true],
   ['器', 'Aplikasi', Apps],
   ['通知', 'Notifikasi', Notifications],
 ];
@@ -38,11 +41,15 @@ export default function App() {
   const [adbError, setAdbError] = useState(null);
   const [history, setHistory] = useState([]); // riwayat notifikasi, hanya di memori
   const [muted, setMutedList] = useState([]);
+  const [settings, setSettings] = useState({ seamlessClipboard: false, quality: 'seimbang' });
   const [call, setCall] = useState(null);
   const [dropping, setDropping] = useState(false);
 
   useEffect(() => {
-    link.getSettings().then((s) => setMutedList(s.mutedApps));
+    link.getSettings().then((s) => {
+      setMutedList(s.mutedApps);
+      setSettings(s);
+    });
     link.state().then((s) => {
       setDevices(s.devices);
       setSessions(s.sessions);
@@ -52,6 +59,7 @@ export default function App() {
       link.on('devices', setDevices),
       link.on('adb', setAdbError),
       link.on('clipboard', () => setToast('Clipboard dari HP sudah disalin ke komputer')),
+      link.on('clip-sync', (e) => e.error && setToast(`Clipboard otomatis: ${e.error}`)),
       link.on('call', setCall),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {
@@ -109,6 +117,11 @@ export default function App() {
     }
   };
 
+  const setSetting = async (key, value, done) => {
+    const s = await act(() => link.setSetting(key, value), done);
+    if (s) setSettings(s);
+  };
+
   /** Bisukan atau nyalakan notifikasi satu app (disimpan di pengaturan desktop). */
   const setMuted = async (id, m) => {
     const s = await act(() => link.setMuted(id, m), m ? 'Notifikasi app ini dibisukan' : 'Notifikasi app ini dinyalakan lagi');
@@ -127,6 +140,8 @@ export default function App() {
 
   const active = devices.find((d) => d.serial === selected && d.status === 'ready') ?? devices.find((d) => d.status === 'ready');
   const Page = PAGES[page][2];
+  const fill = PAGES[page][3] === true;
+  const ready = devices.filter((d) => d.status === 'ready');
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
@@ -152,30 +167,42 @@ export default function App() {
         </View>
         <View style={{ marginTop: 'auto' }} />
         <MiniPlayer device={active} act={act} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Enso active={Boolean(active)} />
-          <View style={{ flex: 1 }}>
-            <T numberOfLines={1}>{active?.model ?? 'Belum tersambung'}</T>
-            <T style={{ color: color.mist, fontSize: 12 }}>{active ? batteryLabel(active.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
-          </View>
-        </View>
+        {/* Satu HP: kartu status. Beberapa HP: daftar yang bisa diklik untuk berpindah */}
+        {ready.length > 1 && <T style={{ color: color.mist, fontSize: 11, letterSpacing: 1, marginBottom: 4 }}>PERANGKAT</T>}
+        {(ready.length ? ready : [null]).map((d) => (
+          <Pressable key={d?.serial ?? 'none'} role="button" disabled={!d || ready.length < 2} onPress={() => setSelected(d.serial)}
+            aria-label={d ? `Pakai ${d.model}` : 'Belum tersambung'}
+            style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: ready.length > 1 ? 6 : 0, borderRadius: radius.m,
+              backgroundColor: ready.length > 1 && d?.serial === active?.serial ? color.paper : hovered && ready.length > 1 ? 'rgba(255,252,245,0.6)' : 'transparent',
+              borderWidth: ready.length > 1 && d?.serial === active?.serial ? 1 : 0, borderColor: color.line })}>
+            <Enso active={Boolean(d) && d.serial === active?.serial} size={ready.length > 1 ? 32 : 44} />
+            <View style={{ flex: 1 }}>
+              <T numberOfLines={1}>{d?.model ?? 'Belum tersambung'}</T>
+              <T numberOfLines={1} style={{ color: color.mist, fontSize: 12 }}>{d ? batteryLabel(d.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
+            </View>
+          </Pressable>
+        ))}
       </View>
 
       {/* Halaman "penuh" (SMS) mengisi jendela dan menggulir di dalam panelnya sendiri */}
-      {Page.fill ? (
+      {fill ? (
         <View style={{ flex: 1, padding: space.xl, overflow: 'hidden' }}>
           <View dataSet={{ page: 1 }} style={{ flex: 1 }}>
-            <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
-              history={history} muted={muted} setMuted={setMuted} />
+            <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
+              <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
+                pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
+                history={history} muted={muted} setMuted={setMuted} settings={settings} setSetting={setSetting} multi={ready.length > 1} />
+            </Suspense>
           </View>
         </View>
       ) : (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
           <View dataSet={{ page: 1 }}>
-            <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
-              history={history} muted={muted} setMuted={setMuted} />
+            <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
+              <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
+                pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
+                history={history} muted={muted} setMuted={setMuted} settings={settings} setSetting={setSetting} multi={ready.length > 1} />
+            </Suspense>
           </View>
         </ScrollView>
       )}

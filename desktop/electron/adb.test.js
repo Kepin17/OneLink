@@ -223,3 +223,23 @@ test('appWindowArgs dan screenArgs', () => {
   assert.deepEqual(a.screenArgs(true), ['--turn-screen-off', '--stay-awake']);
   assert.deepEqual(a.screenArgs(false), []);
 });
+
+test('qualityArgs', () => {
+  assert.deepEqual(a.qualityArgs('hemat'), ['--max-size=1024', '--video-bit-rate=3M', '--max-fps=30']);
+  assert.deepEqual(a.qualityArgs('aneh'), a.QUALITY.seimbang);
+});
+
+test('audioProblem mengenali kegagalan suara scrcpy', () => {
+  assert.equal(a.audioProblem('INFO: Renderer: opengl\nINFO: Texture: 1080x2400'), null);
+  assert.match(a.audioProblem('[server] WARN: On Android 11, audio capture must be started in the foreground, make sure that the device is unlocked when starting scrcpy.'), /Android 11/);
+  assert.match(a.audioProblem('[server] WARN: Audio disabled: audio playback capture source not supported before Android 13'), /Android 13/);
+  assert.match(a.audioProblem('ERROR: Could not open audio device: ALSA: Couldn\'t open audio device'), /speaker/);
+  assert.match(a.audioProblem('[server] ERROR: Failed to start audio capture\n[server] WARN: Audio disabled'), /direkam di HP/);
+  assert.equal(a.audioProblem('[server] WARN: Failed to start audio capture, retrying...'), null);
+});
+
+test('audioArgs: Android 17 (SDK 37) tetap meneruskan suara', () => {
+  assert.deepEqual(a.audioArgs('desktop', 37), []);
+  assert.deepEqual(a.audioArgs('both', 37), ['--audio-source=playback', '--audio-dup']);
+  assert.deepEqual(a.audioArgs('off', 37), ['--no-audio']);
+});

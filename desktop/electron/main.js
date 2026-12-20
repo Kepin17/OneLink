@@ -18,11 +18,67 @@ function loadSettings() {
   if (settings) return settings;
   try {
     const s = JSON.parse(readFileSync(settingsFile(), 'utf8'));
-    settings = { mutedApps: Array.isArray(s.mutedApps) ? s.mutedApps.filter((x) => typeof x === 'string').slice(0, 500) : [] };
+    settings = {
+      mutedApps: Array.isArray(s.mutedApps) ? s.mutedApps.filter((x) => typeof x === 'string').slice(0, 500) : [],
+      seamlessClipboard: s.seamlessClipboard === true,
+      quality: QUALITIES.includes(s.quality) ? s.quality : 'seimbang',
+    };
   } catch {
-    settings = { mutedApps: [] };
+    settings = { mutedApps: [], seamlessClipboard: false, quality: 'seimbang' };
   }
   return settings;
+}
+const QUALITIES = ['hemat', 'seimbang', 'tajam'];
+const saveSettings = () => writeFileSync(settingsFile(), JSON.stringify(settings), { mode: 0o600 });
+
+/** Ubah satu pengaturan yang dikenal. */
+function setSetting(key, value) {
+  const s = loadSettings();
+  if (key === 'seamlessClipboard' && typeof value === 'boolean') s.seamlessClipboard = value;
+  else if (key === 'quality' && QUALITIES.includes(value)) s.quality = value;
+  else throw new Error('Pengaturan tidak dikenal');
+  saveSettings();
+  if (key === 'seamlessClipboard') syncClipboard();
+  return s;
+}
+
+// ---------- Clipboard otomatis ----------
+// HP -> komputer: server scrcpy mode kontrol per HP mengirim perubahan clipboard.
+// Komputer -> HP: clipboard komputer dibaca tiap 800 ms dan dikirim ke app oneLink di HP.
+// lastClip mencegah teks memantul bolak-balik.
+let lastClip = null;
+let clipTimer = null;
+
+function onPhoneClip(serial, text) {
+  if (!text || text === lastClip) return;
+  lastClip = text;
+  clipboard.writeText(text);
+  send('clip-sync', { from: 'hp', serial });
+}
+
+function syncClipboard() {
+  const enabled = loadSettings().seamlessClipboard;
+  const ready = [...dev.devices.values()].filter((d) => d.status === 'ready').map((d) => d.serial);
+  for (const serial of dev.clipWatching()) if (!enabled || !ready.includes(serial)) dev.stopClipWatch(serial);
+  if (!enabled) {
+    clearInterval(clipTimer);
+    clipTimer = null;
+    return;
+  }
+  for (const serial of ready) {
+    dev.startClipWatch(serial, onPhoneClip).catch((e) => send('clip-sync', { error: e.message }));
+  }
+  if (!clipTimer) {
+    lastClip = clipboard.readText(); // isi yang sudah ada tidak dikirim ulang
+    clipTimer = setInterval(() => {
+      const text = clipboard.readText();
+      if (!text || text === lastClip || text.length > 4000) return;
+      lastClip = text;
+      for (const d of dev.devices.values()) {
+        if (d.status === 'ready') dev.sendClipboard(d.serial, text).catch(() => {});
+      }
+    }, 800);
+  }
 }
 function setMuted(id, muted) {
   if (typeof id !== 'string' || !id || id.length > 200) throw new Error('App tidak valid');
@@ -43,8 +99,9 @@ const api = {
   wifiPair: dev.wifiPair,
   wifiConnect: dev.wifiConnect,
   usbToWifi: dev.usbToWifi,
-  mirror: dev.mirror,
+  mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality),
   record: dev.record,
+  copyLog: dev.copyLog,
   screenshot: dev.screenshot,
   listFiles: dev.listFiles,
   pushFiles: dev.pushFiles,
@@ -52,6 +109,8 @@ const api = {
   scan: dev.scan,
   getSettings: () => loadSettings(),
   setMuted,
+  setSetting,
+  screenshotToClipboard: dev.screenshotToClipboard,
   listApps: dev.listApps,
   appIcon: dev.appIcon,
   openApp: dev.openApp,
@@ -97,6 +156,10 @@ function createWindow() {
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Saat jendela disembunyikan atau diperkecil, pemantauan media dan baterai dijeda supaya ringan
+  for (const [ev, idle] of [['minimize', true], ['hide', true], ['restore', false], ['show', false], ['focus', false]]) {
+    window.on(ev, () => dev.setIdle(idle));
+  }
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   if (process.env.VITE_URL) window.loadURL(process.env.VITE_URL);
   else window.loadFile(path.join(here, '../dist/index.html'));
@@ -140,7 +203,10 @@ else {
     }
     createWindow();
     dev.watchAdb((error) => send('adb', error));
-    dev.watchDevices((list) => send('devices', list));
+    dev.watchDevices((list) => {
+      send('devices', list);
+      syncClipboard();
+    });
     dev.watchSessions((sessions, error) => send('sessions', { sessions, error }));
     startNotifyServer({
       port: dev.PORT,

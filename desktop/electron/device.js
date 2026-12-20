@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 import { app, clipboard, nativeImage, safeStorage } from 'electron';
 import * as A from './adb.js';
 import { readExif, shellQuote } from './exif.js';
+import * as C from './clipsync.js';
+import net from 'node:net';
 
 const run = promisify(execFile);
 export const PORT = 47800;
@@ -260,18 +262,29 @@ async function refreshDevices() {
   return list;
 }
 
+// Saat jendela diperkecil atau disembunyikan: daftar perangkat dicek lebih jarang,
+// media dan baterai tidak dibaca sama sekali.
+let idle = false;
+export const setIdle = (v) => {
+  const wake = idle && !v;
+  idle = v === true;
+  if (wake) Promise.all([...devices.values()].flatMap((d) => [refreshBattery(d), refreshMedia(d)])).then(emit);
+};
+
 async function poll() {
   try {
     const list = await refreshDevices();
     tick++;
-    if (tick % 15 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap 30 detik
-    if (tick % 3 === 0) Promise.all([...devices.values()].map(refreshMedia)).then((c) => c.some(Boolean) && emit()); // tiap 6 detik
+    if (!idle) {
+      if (tick % 15 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap 30 detik
+      if (tick % 3 === 0) Promise.all([...devices.values()].map(refreshMedia)).then((c) => c.some(Boolean) && emit()); // tiap 6 detik
+    }
     if (tick % 5 === 0) reconnect(list.map((l) => l.serial)); // tiap 10 detik
   } catch (e) {
     if (adbError === null) console.error('adb:', e.message);
     setAdbError(e);
   }
-  setTimeout(poll, 2000);
+  setTimeout(poll, idle ? 5000 : 2000);
 }
 
 /** Gerbang keamanan: semua fitur lewat sini. */
@@ -389,29 +402,85 @@ let onSession = () => {};
 export const watchSessions = (fn) => (onSession = fn);
 export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()], apps: [...running.apps.keys()] });
 
-function start(kind, key, args, serial = key) {
+const logDir = () => path.join(app.getPath('userData'), 'logs');
+const logFile = (kind) => path.join(logDir(), `scrcpy-${kind}.log`);
+const LOG_MAX = 200_000;
+
+/**
+ * Jalankan scrcpy. stdout dan stderr dicatat: pesan server dari HP (mis. suara gagal)
+ * keluar di stdout, jadi keduanya perlu dibaca. Log sesi terakhir tiap jenis disimpan di
+ * <userData>/logs/scrcpy-<jenis>.log agar bisa disalin pengguna lewat tombol Salin log.
+ */
+function start(kind, key, args, serial = key, meta = {}) {
   if (running[kind].has(key)) return;
-  const child = spawn(tool('scrcpy'), ['--serial', serial, ...args], {
+  const full = ['--serial', serial, ...args];
+  const child = spawn(tool('scrcpy'), full, {
     env: { ...process.env, ADB: tool('adb') },
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
-  let log = '';
-  child.stderr.on('data', (b) => (log = (log + b).slice(-600)));
+  let tail = '';
+  let all = `oneLink ${app.getVersion?.() ?? ''} · ${process.platform} ${os.release()} · ${new Date().toISOString()}\n`
+    + `HP: ${meta.model ?? '?'} · Android SDK ${meta.sdk ?? '?'}\n`
+    + `scrcpy ${full.join(' ')}\n\n`;
+  let warned = false;
+  const save = () => {
+    try {
+      mkdirSync(logDir(), { recursive: true });
+      writeFileSync(logFile(kind), all);
+    } catch { /* log hanya bantuan */ }
+  };
+  const take = (b) => {
+    const t = String(b);
+    tail = (tail + t).slice(-600);
+    if (all.length < LOG_MAX) all += t;
+    if (!warned && meta.audio && meta.audio !== 'off') {
+      const problem = A.audioProblem(all);
+      if (problem) {
+        warned = true;
+        save();
+        onSession(sessions(), problem);
+      }
+    }
+  };
+  child.stdout.on('data', take);
+  child.stderr.on('data', take);
   const done = (error) => {
+    save();
     if (running[kind].get(key) !== child) return;
     running[kind].delete(key);
     onSession(sessions(), error);
   };
   child.on('error', () => done('scrcpy tidak ditemukan (lihat README)'));
-  child.on('exit', (code) => done(code ? log.trim() : null));
+  child.on('exit', (code) => done(code ? (tail.split('\n').filter((l) => /ERROR/.test(l)).pop() ?? tail).trim() : null));
   running[kind].set(key, child);
+  save();
   onSession(sessions(), null);
 }
+
+/** Isi log scrcpy terakhir (mirror, record atau apps), atau '' jika belum ada. */
+export function lastLog(kind = 'mirror') {
+  if (!['mirror', 'record', 'apps'].includes(kind)) throw new Error('Jenis log tidak dikenal');
+  try { return readFileSync(logFile(kind), 'utf8'); } catch { return ''; }
+}
+
+/** Salin log mirroring terakhir ke clipboard komputer, untuk dikirim ke pengembang. */
+export function copyLog(kind = 'mirror') {
+  const text = lastLog(kind);
+  if (!text) throw new Error('Belum ada log. Mulai mirroring dulu.');
+  clipboard.writeText(text);
+  return true;
+}
+
+/** Apakah suara HP sedang dipakai sesi lain (rekam atau jendela app)? Suara output HP hanya bisa direkam satu sesi. */
+const audioBusy = (serial, except) => (except !== 'record' && running.record.has(serial))
+  || (except !== 'mirror' && running.mirror.has(serial))
+  || (except !== 'apps' && [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`)));
 
 const stop = (kind, key) => running[kind].get(key)?.kill('SIGINT');
 export const stopAll = (serial) => {
   stop('mirror', serial);
   stop('record', serial);
+  stopClipWatch(serial);
   for (const key of running.apps.keys()) if (key.startsWith(`${serial}|`)) stop('apps', key);
 };
 
@@ -419,11 +488,18 @@ export const stopAll = (serial) => {
  * Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai.
  * `screenOff`: layar HP dimatikan selama mirroring (hemat baterai); tekan tombol power HP untuk menyalakannya.
  */
-export const mirror = (serial, audio = 'desktop', screenOff = false) => {
+export async function mirror(serial, audio = 'desktop', screenOff = false, quality = 'seimbang') {
   const d = trusted(serial);
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
-  start('mirror', serial, ['--window-title', 'oneLink', ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff)]);
-};
+  if (running.mirror.has(serial)) return;
+  // Android 11 hanya mengizinkan rekam suara jika dimulai saat layar menyala dan terbuka.
+  if (audio !== 'off' && d.sdk === 30) await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
+  // Suara HP hanya bisa direkam satu sesi; jika rekaman atau jendela app sedang memakainya, beri tahu.
+  const busy = audio !== 'off' && audioBusy(serial, 'mirror');
+  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true)],
+    serial, { model: d.model, sdk: d.sdk, audio });
+  if (busy) onSession(sessions(), 'Suara HP sedang dipakai rekaman layar atau jendela app, jadi mirroring ini bisa tanpa suara. Tutup yang lain, lalu mulai mirroring lagi.');
+}
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
 const outDir = (base) => {
@@ -439,7 +515,7 @@ export function record(serial, on_, audio = 'desktop') {
   // mkv tetap bisa diputar walau proses dimatikan paksa (penting di Windows)
   const file = path.join(outDir('videos'), `rekam_${stamp()}.mkv`);
   // Mode 'desktop' mematikan suara di HP selama merekam; 'both' tetap membunyikannya (Android 13+)
-  start('record', serial, ['--no-window', '--no-playback', '--no-control', ...A.audioArgs(audio, d.sdk), '--record', file]);
+  start('record', serial, ['--no-window', '--no-playback', '--no-control', ...A.audioArgs(audio, d.sdk), '--record', file], serial, { model: d.model, sdk: d.sdk, audio });
   return file;
 }
 
@@ -514,9 +590,9 @@ export async function replyNotification(id, key, text) {
 }
 
 /** Salin isi clipboard komputer ke clipboard HP. */
-export async function sendClipboard(serial) {
+export async function sendClipboard(serial, given) {
   const d = trusted(serial);
-  const text = clipboard.readText();
+  const text = typeof given === 'string' ? given : clipboard.readText();
   if (!text) throw new Error('Clipboard komputer kosong');
   if (text.length > A.MAX_SHARED_TEXT) throw new Error(`Clipboard terlalu panjang (maks ${A.MAX_SHARED_TEXT} karakter)`);
   const r = await sendText(d, 'CLIP', 'clip', { text });
@@ -811,7 +887,9 @@ export function openApp(serial, pkg, label = pkg, audio = 'desktop') {
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
   const busy = running.mirror.has(serial) || [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`));
   const title = `${String(label).slice(0, 60)} · oneLink`;
-  start('apps', `${serial}|${pkg}`, A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), serial);
+  // Jendela app memakai kualitas Hemat: cukup tajam untuk satu app dan jauh lebih ringan
+  start('apps', `${serial}|${pkg}`, [...A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), ...A.qualityArgs('hemat')], serial,
+    { model: d.model, sdk: d.sdk, audio: busy ? 'off' : audio });
 }
 
 export const closeApp = (serial, pkg) => stop('apps', `${serial}|${pkg}`);
@@ -839,3 +917,107 @@ export async function trimCaches(serial) {
   trusted(serial);
   await on(serial, ['shell', 'pm', 'trim-caches', '999G'], { timeout: 120_000 });
 }
+
+// ---------- Screenshot ke clipboard ----------
+
+/** Ambil layar HP dan taruh di clipboard komputer, siap ditempel. */
+export async function screenshotToClipboard(serial) {
+  trusted(serial);
+  const png = await on(serial, ['exec-out', 'screencap', '-p'], { encoding: 'buffer', timeout: 20_000 });
+  const img = nativeImage.createFromBuffer(png);
+  if (img.isEmpty()) throw new Error('Gambar layar tidak terbaca');
+  clipboard.writeImage(img);
+  return img.getSize();
+}
+
+// ---------- Clipboard otomatis (HP -> komputer) ----------
+// Server scrcpy dijalankan dalam mode kontrol saja (tanpa video/suara) dan mengirim isi clipboard HP
+// setiap kali berubah. Ringan: hanya mendengar perubahan, tidak menyalakan layar atau encoder.
+
+const watchers = new Map(); // serial -> {child, socket, port, stopped}
+const SERVER_REMOTE = '/data/local/tmp/scrcpy-server-onelink.jar';
+const serverFile = () => (app.isPackaged
+  ? path.join(process.resourcesPath, 'scrcpy', 'scrcpy-server')
+  : path.join(here, '..', 'vendor', `scrcpy-${win ? 'win' : 'linux'}`, 'scrcpy-server'));
+
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.once('error', reject);
+  srv.listen(0, '127.0.0.1', () => {
+    const { port } = srv.address();
+    srv.close(() => resolve(port));
+  });
+});
+
+function connectRetry(port, tries = 25) {
+  return new Promise((resolve, reject) => {
+    const attempt = (n) => {
+      const sock = net.connect(port, '127.0.0.1');
+      let opened = false;
+      // adb forward menerima koneksi walau server belum siap, lalu langsung menutupnya.
+      const fail = () => {
+        sock.destroy();
+        if (n <= 1) reject(new Error('Server clipboard HP tidak menjawab'));
+        else setTimeout(() => attempt(n - 1), 200);
+      };
+      sock.once('connect', () => {
+        opened = true;
+        // Anggap siap jika tidak ditutup dalam 300 ms
+        const t = setTimeout(() => {
+          sock.removeListener('close', early);
+          resolve(sock);
+        }, 300);
+        const early = () => {
+          clearTimeout(t);
+          fail();
+        };
+        sock.once('close', early);
+      });
+      sock.once('error', () => !opened && fail());
+    };
+    attempt(tries);
+  });
+}
+
+/** Mulai mendengar clipboard HP. onText(serial, text) dipanggil setiap isi clipboard HP berubah. */
+export async function startClipWatch(serial, onText) {
+  if (watchers.has(serial)) return;
+  const d = devices.get(serial);
+  if (d?.status !== 'ready') return;
+  const w = { stopped: false };
+  watchers.set(serial, w);
+  try {
+    if (!existsSync(serverFile())) throw new Error('scrcpy-server tidak ditemukan (jalankan npm run scrcpy)');
+    await on(serial, ['push', serverFile(), SERVER_REMOTE], { timeout: 30_000 });
+    const { scid, socket } = C.newScid();
+    w.port = await freePort();
+    await on(serial, ['forward', `tcp:${w.port}`, `localabstract:${socket}`]);
+    w.child = spawn(tool('adb'), ['-s', serial, 'shell', `CLASSPATH=${SERVER_REMOTE}`, 'app_process', '/', 'com.genymobile.scrcpy.Server', ...C.serverArgs(scid)], { stdio: ['ignore', 'ignore', 'ignore'] });
+    w.child.on('exit', () => stopClipWatch(serial));
+    if (w.stopped) return;
+    w.socket = await connectRetry(w.port);
+    let pending = Buffer.alloc(0);
+    w.socket.on('data', (chunk) => {
+      const r = C.parseDeviceMessages(Buffer.concat([pending, chunk]));
+      pending = r.rest;
+      for (const m of r.messages) onText(serial, m.text);
+      if (r.error) stopClipWatch(serial);
+    });
+    w.socket.on('close', () => stopClipWatch(serial));
+  } catch (e) {
+    stopClipWatch(serial);
+    throw e;
+  }
+}
+
+export function stopClipWatch(serial) {
+  const w = watchers.get(serial);
+  if (!w || w.stopped) return;
+  w.stopped = true;
+  watchers.delete(serial);
+  w.socket?.destroy();
+  w.child?.kill();
+  if (w.port) on(serial, ['forward', '--remove', `tcp:${w.port}`]).catch(() => {});
+}
+
+export const clipWatching = () => [...watchers.keys()];
