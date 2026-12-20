@@ -11,7 +11,7 @@ const send = (channel, data) => window?.webContents.send(channel, data);
 
 // Hanya fungsi di daftar ini yang bisa dipanggil antarmuka
 const api = {
-  state: () => ({ devices: [...dev.devices.values()], sessions: dev.sessions() }),
+  state: () => ({ devices: [...dev.devices.values()], sessions: dev.sessions(), adbError: dev.adbError }),
   pair: (serial) => dev.pair(serial, (code) => send('code', code)),
   answerPairing: dev.answerPairing,
   forget: dev.forget,
@@ -61,11 +61,16 @@ else {
       });
     }
     createWindow();
+    dev.watchAdb((error) => send('adb', error));
     dev.watchDevices((list) => send('devices', list));
     dev.watchSessions((sessions, error) => send('sessions', { sessions, error }));
-    startNotifyServer((n) => {
-      send('notification', n);
-      if (!n.removed) new Notification({ title: n.title || n.app, body: n.text }).show();
+    startNotifyServer({
+      port: dev.PORT,
+      tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
+      onNotification: (n) => {
+        send('notification', n);
+        if (!n.removed) new Notification({ title: n.title || n.app, body: n.text }).show();
+      },
     });
   });
   app.on('window-all-closed', () => {

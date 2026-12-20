@@ -1,0 +1,98 @@
+// Uji server notifikasi dengan "HP tiruan" yang meniru NotifyService.kt.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createNotifyServer } from './notify.js';
+import { hmac } from './adb.js';
+
+const TOKEN = 'a'.repeat(64);
+const ID = 'R58M123';
+
+async function withServer(fn) {
+  const got = [];
+  const server = createNotifyServer({
+    tokenFor: (id) => (id === ID ? TOKEN : null),
+    onNotification: (n) => got.push(n),
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await fn(base, got);
+  } finally {
+    server.close();
+  }
+}
+
+/** Sama seperti NotifyService.forward: cek bukti desktop, lalu kirim dengan MAC. */
+async function phoneSend(base, payload, { id = ID, token = TOKEN } = {}) {
+  const nonce = randomUUID();
+  const hello = await fetch(`${base}/hello?id=${id}&nonce=${nonce}`);
+  if (hello.status !== 200) return { stage: 'hello', status: hello.status };
+  const proof = await hello.text();
+  if (proof !== hmac(token, `desktop:${nonce}`)) return { stage: 'proof' };
+  const body = Buffer.from(JSON.stringify(payload));
+  const res = await fetch(`${base}/notify`, {
+    method: 'POST',
+    headers: { 'x-id': id, 'x-mac': hmac(token, body) },
+    body,
+  });
+  return { stage: 'notify', status: res.status };
+}
+
+test('HP terpercaya bisa mengirim notifikasi', () =>
+  withServer(async (base, got) => {
+    const r = await phoneSend(base, { key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false });
+    assert.deepEqual(r, { stage: 'notify', status: 204 });
+    assert.deepEqual(got, [{ key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false }]);
+  }));
+
+test('HP tidak dikenal ditolak di /hello', () =>
+  withServer(async (base, got) => {
+    assert.deepEqual(await phoneSend(base, { key: 'k' }, { id: 'lain' }), { stage: 'hello', status: 403 });
+    assert.equal((await fetch(`${base}/hello?nonce=x`)).status, 403);
+    assert.equal(got.length, 0);
+  }));
+
+test('HP dengan token salah tidak menerima bukti yang cocok', () =>
+  withServer(async (base) => {
+    assert.deepEqual(await phoneSend(base, { key: 'k' }, { token: 'salah' }), { stage: 'proof' });
+  }));
+
+test('MAC salah atau tidak ada ditolak', () =>
+  withServer(async (base, got) => {
+    const body = JSON.stringify({ key: 'k', text: 'x' });
+    const post = (headers) => fetch(`${base}/notify`, { method: 'POST', headers, body }).then((r) => r.status);
+    assert.equal(await post({ 'x-id': ID, 'x-mac': hmac('salah', body) }), 403);
+    assert.equal(await post({ 'x-id': ID }), 403);
+    assert.equal(await post({ 'x-id': 'lain', 'x-mac': hmac(TOKEN, body) }), 403);
+    assert.equal(got.length, 0);
+  }));
+
+test('isi dibatasi dan dibersihkan', () =>
+  withServer(async (base, got) => {
+    const r = await phoneSend(base, { key: 'k', app: 'A', title: 'x'.repeat(900), text: { a: 1 }, removed: 'ya' });
+    assert.equal(r.status, 204);
+    assert.equal(got[0].title.length, 500);
+    assert.equal(got[0].text, '[object Object]');
+    assert.equal(got[0].removed, false);
+  }));
+
+test('JSON rusak dapat 400, isi terlalu besar diputus', () =>
+  withServer(async (base, got) => {
+    const bad = Buffer.from('{bukan json');
+    const r = await fetch(`${base}/notify`, { method: 'POST', headers: { 'x-id': ID, 'x-mac': hmac(TOKEN, bad) }, body: bad });
+    assert.equal(r.status, 400);
+
+    const big = Buffer.alloc(20_000, 'a');
+    const status = await fetch(`${base}/notify`, { method: 'POST', headers: { 'x-id': ID, 'x-mac': hmac(TOKEN, big) }, body: big })
+      .then((res) => res.status)
+      .catch(() => 'putus');
+    assert.ok(status === 413 || status === 'putus', `status ${status}`);
+    assert.equal(got.length, 0);
+  }));
+
+test('rute lain dapat 404', () =>
+  withServer(async (base) => {
+    assert.equal((await fetch(`${base}/`)).status, 404);
+    assert.equal((await fetch(`${base}/notify`)).status, 404);
+  }));
