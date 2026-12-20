@@ -74,7 +74,7 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 4. Perintah pencocokan di HP hanya bisa dikirim oleh adb.
 5. Balasan notifikasi dan clipboard ke HP juga harus membawa HMAC dari token, jadi program adb lain tanpa token ditolak. Teks dikirim dalam base64 agar aman melewati shell HP.
 6. SMS, tolak/bisukan panggilan, dan Cari HP juga memakai HMAC token. SMS hanya dibaca saat diminta dan tidak disimpan ke disk komputer.
-7. Pratinjau galeri disimpan sebagai cache kecil (JPEG 320 px) di folder data aplikasi dan dihapus saat perangkat dilupakan. Nama file tidak pernah disisipkan ke perintah shell HP.
+7. Pratinjau galeri disimpan sebagai cache kecil (JPEG 320 px) di folder data aplikasi dan dihapus saat perangkat dilupakan. Nama file hanya masuk ke perintah shell HP di dalam kutip tunggal yang aman.
 
 Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm.
 
