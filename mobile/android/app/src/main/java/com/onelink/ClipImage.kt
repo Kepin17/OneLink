@@ -81,7 +81,8 @@ class ClipProvider : ContentProvider() {
     if (!file.exists()) return null
     val cols = projection ?: arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
     val cursor = android.database.MatrixCursor(cols)
-    cursor.addRow(cols.map {
+    // Tipe Any? ditulis jelas: Kotlin 2.3 menolak array dari campuran String dan Long tanpa tipe
+    cursor.addRow(cols.map<String, Any?> {
       when (it) {
         android.provider.OpenableColumns.DISPLAY_NAME -> "oneLink.png"
         android.provider.OpenableColumns.SIZE -> file.length()

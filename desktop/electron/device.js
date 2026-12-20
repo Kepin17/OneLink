@@ -1104,7 +1104,7 @@ const freePort = () => new Promise((resolve, reject) => {
   });
 });
 
-function connectRetry(port, tries = 25) {
+function connectPort(port, tries = 25) {
   return new Promise((resolve, reject) => {
     const attempt = (n) => {
       const sock = net.connect(port, '127.0.0.1');
@@ -1150,7 +1150,7 @@ export async function startClipWatch(serial, onText) {
     w.child = spawn(tool('adb'), ['-s', serial, 'shell', `CLASSPATH=${SERVER_REMOTE}`, 'app_process', '/', 'com.genymobile.scrcpy.Server', ...C.serverArgs(scid)], { stdio: ['ignore', 'ignore', 'ignore'] });
     w.child.on('exit', () => stopClipWatch(serial));
     if (w.stopped) return;
-    w.socket = await connectRetry(w.port);
+    w.socket = await connectPort(w.port);
     let pending = Buffer.alloc(0);
     w.socket.on('data', (chunk) => {
       const r = C.parseDeviceMessages(Buffer.concat([pending, chunk]));

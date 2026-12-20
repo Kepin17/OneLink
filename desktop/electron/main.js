@@ -211,6 +211,7 @@ function createWindow() {
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   if (process.env.VITE_URL) window.loadURL(process.env.VITE_URL);
   else window.loadFile(path.join(here, '../dist/index.html'));
+  if (process.env.ONELINK_SMOKE) smokeCheck(window);
 }
 
 // ---------- Panggilan masuk ----------
@@ -286,4 +287,29 @@ else {
     for (const serial of dev.devices.keys()) dev.stopAll(serial);
     app.quit();
   });
+}
+
+/**
+ * Uji jalan (lihat launch.test.js): setelah halaman dimuat, pastikan antarmuka benar-benar tergambar,
+ * lalu keluar dengan kode 0. Galat apa pun di proses utama atau halaman membuat kode keluar 1.
+ */
+function smokeCheck(win) {
+  const fail = (why) => {
+    console.error(`SMOKE GAGAL: ${why}`);
+    app.exit(1);
+  };
+  process.on('uncaughtException', (e) => fail(e.stack ?? e.message));
+  win.webContents.on('console-message', (e) => {
+    const level = e.level ?? e.params?.level;
+    if (level === 'error' || level === 3) fail(`konsol halaman: ${e.message ?? e.params?.message}`);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => fail(`halaman mati: ${d.reason}`));
+  win.webContents.once('did-finish-load', async () => {
+    await new Promise((r) => setTimeout(r, 1500));
+    const text = await win.webContents.executeJavaScript('document.getElementById("root")?.innerText ?? ""');
+    if (!/oneLink/.test(text) || !/Sambung/.test(text)) return fail(`antarmuka kosong: ${JSON.stringify(text.slice(0, 120))}`);
+    console.log('SMOKE OK');
+    app.exit(0);
+  });
+  setTimeout(() => fail('waktu habis'), 25_000);
 }
