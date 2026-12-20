@@ -1,7 +1,7 @@
 // Mirror, screenshot, rekam, suara, dan clipboard.
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, T, TextButton, Title, color } from '../ui.jsx';
+import { Button, Card, Chips, T, TextButton, Title, color, space } from '../ui.jsx';
 
 const link = window.oneLink;
 const row = { flexDirection: 'row', gap: 12, flexWrap: 'wrap' };
@@ -62,6 +62,8 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
                 onPress={() => act(() => link.record(serial, !recording, audio), recording ? 'Rekaman disimpan' : null)} />
             </View>
           </Card>
+          {/* Jendela lebar: kartu pengaturan tersusun dua kolom */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', columnGap: space.m, alignItems: 'start' }}>
           <Card>
             <T style={{ fontWeight: '700' }}>Suara HP</T>
             <Chips options={AUDIO} value={audio} onChange={setAudio} />
@@ -110,6 +112,7 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
               </>
             )}
           </Card>
+          </div>
         </>
       )}
     </View>

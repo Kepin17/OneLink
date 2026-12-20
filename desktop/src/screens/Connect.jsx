@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Card, Enso, Input, T, TextButton, Title, color, space } from '../ui.jsx';
+import { linksLabel, mergeDevices } from '../devices.js';
+import ConnectPanels from './ConnectPanels.jsx';
 
 const link = window.oneLink;
 const STATUS = {
@@ -13,7 +15,7 @@ const STATUS = {
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
 
-export default function Connect({ devices, device, adbError, act, pair, select }) {
+export default function Connect({ devices, device, adbError, act, pair, select, settings, setSetting }) {
   const [busy, setBusy] = useState(false);
   const [ringing, setRinging] = useState(null); // serial yang sedang dibunyikan
   const [pairAddr, setPairAddr] = useState('');
@@ -43,9 +45,14 @@ export default function Connect({ devices, device, adbError, act, pair, select }
     codeInput.current?.focus();
   };
 
+  const list = mergeDevices(devices);
+
   return (
     <View>
       <Title kanji="接続" hint="Colok kabel USB atau sambungkan lewat WiFi yang sama.">Sambungkan HP</Title>
+      {/* Dua kolom di jendela lebar: sambung di kiri, kondisi dan koneksi HP aktif di kanan */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 460, maxWidth: device ? 700 : 760 }}>
 
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, flexWrap: 'wrap' }}>
         <View style={{ flex: 1, minWidth: 240, gap: 2 }}>
@@ -86,7 +93,7 @@ export default function Connect({ devices, device, adbError, act, pair, select }
         </Card>
       )}
 
-      {devices.length === 0 && !adbError && !scanning && !found?.length && (
+      {list.length === 0 && !adbError && !scanning && !found?.length && (
         <Card>
           <T>Belum ada HP terdeteksi.</T>
           <T style={{ color: color.mist }}>Lewat kabel: aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP.</T>
@@ -94,19 +101,19 @@ export default function Connect({ devices, device, adbError, act, pair, select }
         </Card>
       )}
 
-      {devices.map((d) => (
-        <Card key={d.serial}>
+      {list.map((d) => (
+        <Card key={d.id ?? d.serial}>
           <View style={row}>
             <Enso active={d.status === 'ready'} />
             <View style={{ flex: 1, minWidth: 180 }}>
               <T style={{ fontWeight: '700' }}>{d.model}</T>
-              <T style={{ color: color.mist }}>{d.serial.includes(':') || d.serial.includes('_adb') ? 'WiFi' : 'Kabel'} · {STATUS[d.status]}</T>
+              <T style={{ color: color.mist }}>{linksLabel(d.links)} · {STATUS[d.status]}</T>
             </View>
             {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
             {d.status === 'ready' && (
               <>
                 {device?.serial !== d.serial && <Button kind="ghost" title="Pakai" onPress={() => select(d.serial)} />}
-                {!d.serial.includes(':') && !d.serial.includes('_adb') && (
+                {d.links.every((l) => l.kind === 'usb') && (
                   <Button kind="dark" title="Pindah ke WiFi" disabled={busy} onPress={() => run(() => link.usbToWifi(d.serial), 'Tersambung lewat WiFi, kabel boleh dicabut')} />
                 )}
                 <Button kind="ghost" title={ringing === d.serial ? 'Hentikan bunyi' : 'Cari HP'} onPress={async () => {
@@ -140,6 +147,13 @@ export default function Connect({ devices, device, adbError, act, pair, select }
           <Button kind="ghost" title="Sambung saja" disabled={busy || !addr} onPress={() => run(() => link.wifiConnect(addr.trim()), 'Tersambung')} />
         </View>
       </Card>
+      </View>
+      {device && (
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 440, maxWidth: 760 }}>
+          <ConnectPanels device={device} settings={settings} setSetting={setSetting} act={act} />
+        </View>
+      )}
+      </View>
     </View>
   );
 }

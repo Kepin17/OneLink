@@ -102,6 +102,9 @@ const api = {
   mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality),
   record: dev.record,
   copyLog: dev.copyLog,
+  health: dev.health,
+  connection: dev.connection,
+  testConnection: dev.testConnection,
   // Ikutkan dialog dan bingkai jendela sistem ke tema yang dipilih
   setTheme: (t) => {
     if (!['system', 'light', 'dark'].includes(t)) throw new Error('Tema tidak dikenal');
