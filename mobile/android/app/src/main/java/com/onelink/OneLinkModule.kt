@@ -1,6 +1,7 @@
 package com.onelink
 
 import android.content.ClipboardManager
+import android.os.BatteryManager
 import android.content.Intent
 import android.provider.Settings
 import com.facebook.react.ReactPackage
@@ -28,6 +29,10 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putBoolean("notifications", listeners.contains("${context.packageName}/"))
       putBoolean("sms", Sms.granted(context, android.Manifest.permission.READ_SMS) && Sms.granted(context, android.Manifest.permission.SEND_SMS))
       putBoolean("ringing", Ringer.ringing)
+      // Baterai untuk kartu status di beranda (tanpa izin tambahan)
+      val battery = context.getSystemService(BatteryManager::class.java)
+      putInt("battery", battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
+      putBoolean("charging", battery?.isCharging == true)
     })
   }
 
