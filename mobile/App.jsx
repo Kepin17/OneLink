@@ -1,6 +1,6 @@
 // App oneLink di HP: cocokkan kode, izin notifikasi, panduan sambung.
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, NativeModules, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, NativeModules, PermissionsAndroid, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import theme from '../shared/theme';
 
@@ -55,9 +55,14 @@ const CLIP_RESULT = {
 };
 
 export default function App() {
-  const [state, setState] = useState({ code: null, paired: false, notifications: false });
+  const [state, setState] = useState({ code: null, paired: false, notifications: false, sms: false, ringing: false });
   const [answered, setAnswered] = useState(null);
   const [clipMsg, setClipMsg] = useState(null);
+
+  const allowSms = async () => {
+    const P = PermissionsAndroid.PERMISSIONS;
+    await PermissionsAndroid.requestMultiple([P.READ_SMS, P.SEND_SMS, P.READ_CONTACTS]);
+  };
 
   const sendClipboard = async () => {
     setClipMsg('Mengirim…');
@@ -92,6 +97,13 @@ export default function App() {
             <Text style={s.title}>oneLink</Text>
           </Rise>
 
+          {state.ringing && (
+            <View style={[s.card, { borderColor: color.torii }]}>
+              <Text style={s.bold}>HP sedang dicari dari komputer</Text>
+              <Button title="Hentikan bunyi" onPress={() => OneLink.stopRing()} />
+            </View>
+          )}
+
           <Rise delay={60} style={[s.card, s.row]}>
             <Enso active={state.paired} />
             <View style={s.flex}>
@@ -112,6 +124,14 @@ export default function App() {
             <Text style={s.hint}>{state.notifications ? 'Izin sudah aktif.' : 'Beri akses notifikasi agar tampil di komputer.'}</Text>
             <Button ghost title="Atur akses notifikasi" onPress={() => OneLink.openSettings('notifications')} />
           </Rise>
+
+          {state.paired && (
+            <Rise delay={210} style={s.card}>
+              <Text style={s.bold}>SMS di komputer</Text>
+              <Text style={s.hint}>{state.sms ? 'Izin sudah aktif. SMS bisa dibaca dan dikirim dari komputer.' : 'Izinkan oneLink membaca dan mengirim SMS. Nama kontak dipakai untuk menampilkan pengirim.'}</Text>
+              {!state.sms && <Button ghost title="Izinkan SMS" onPress={allowSms} />}
+            </Rise>
+          )}
 
           {state.paired && (
             <Rise delay={240} style={s.card}>

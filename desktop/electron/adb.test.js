@@ -100,3 +100,54 @@ test('audioArgs memilih argumen scrcpy sesuai mode dan versi Android', () => {
   assert.deepEqual(a.audioArgs('both', null), ['--audio-source=playback', '--audio-dup']);
   assert.deepEqual(a.audioSupport(30), { forward: true, dup: false });
 });
+
+test('parseCallState mengambil status tertinggi antar-SIM', () => {
+  assert.equal(a.parseCallState('  mCallState=0\n  mCallIncomingNumber=\n  mCallState=1\n'), 1);
+  assert.equal(a.parseCallState('mCallState=2'), 2);
+  assert.equal(a.parseCallState('kosong'), 0);
+});
+
+test('parseMediaSessions mengutamakan yang sedang diputar', () => {
+  const out = `Sessions Stack - have 2 sessions:
+    com.google.android.youtube/MediaSession (userId=0)
+      package=com.google.android.youtube
+      active=true
+      state=PlaybackState {state=2, position=0, buffered position=0, speed=0.0}
+      metadata: size=5, description=Video lama, Kanal, null
+    com.spotify.music/spotify-media-session (userId=0)
+      package=com.spotify.music
+      active=true
+      state=PlaybackState {state=3, position=1234, buffered position=0, speed=1.0}
+      metadata: size=11, description=Bengawan Solo, Gesang, Album
+`;
+  assert.deepEqual(a.parseMediaSessions(out), { app: 'com.spotify.music', title: 'Bengawan Solo', artist: 'Gesang', playing: true });
+  const paused = out.replace('state=3', 'state=1');
+  assert.deepEqual(a.parseMediaSessions(paused), { app: 'com.google.android.youtube', title: 'Video lama', artist: 'Kanal', playing: false });
+  assert.equal(a.parseMediaSessions('Sessions Stack - have 0 sessions:\n'), null);
+});
+
+test('parseVolume', () => {
+  assert.deepEqual(a.parseVolume('volume is 7 in range [0..15]\n'), { level: 7, max: 15 });
+  assert.equal(a.parseVolume('Error'), null);
+});
+
+test('isPhoneNumber', () => {
+  assert.ok(a.isPhoneNumber('+62 812-3456-7890'));
+  assert.ok(a.isPhoneNumber('08123456789'));
+  assert.ok(a.isPhoneNumber('3636'));
+  assert.ok(!a.isPhoneNumber('0812; reboot'));
+  assert.ok(!a.isPhoneNumber('abc'));
+  assert.ok(!a.isPhoneNumber(''));
+});
+
+test('groupSms mengelompokkan per percakapan, terbaru dulu', () => {
+  const t = a.groupSms([
+    { id: 1, thread: 5, address: '0811', name: 'Rina', body: 'Halo', date: 100, type: 1, read: true },
+    { id: 2, thread: 5, address: '0811', body: 'Hai juga', date: 200, type: 2 },
+    { id: 3, thread: 9, address: 'TELKOMSEL', body: 'Kuota', date: 300, type: 1, read: false },
+    { id: 4, thread: 5, address: '0811', body: 'Besok?', date: 150, type: 1, read: false },
+    { id: 5, body: null },
+  ]);
+  assert.deepEqual(t.map((x) => [x.thread, x.name, x.unread, x.last]), [['9', '', 1, 300], ['5', 'Rina', 1, 200]]);
+  assert.deepEqual(t[1].messages.map((m) => [m.body, m.incoming]), [['Halo', true], ['Besok?', true], ['Hai juga', false]]);
+});

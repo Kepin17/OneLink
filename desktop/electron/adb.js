@@ -129,3 +129,59 @@ export function audioArgs(mode, sdk) {
   if (mode === 'both' && can.dup) return ['--audio-source=playback', '--audio-dup'];
   return [];
 }
+
+// ---------- Panggilan, media, SMS ----------
+
+/** Status telepon dari `dumpsys telephony.registry`: 0 diam, 1 berdering, 2 sedang menelepon (ambil tertinggi antar-SIM). */
+export function parseCallState(out) {
+  const states = [...out.matchAll(/mCallState=(\d)/g)].map((m) => Number(m[1]));
+  return states.length ? Math.max(...states) : 0;
+}
+
+/** Sesi media dari `dumpsys media_session`: {app, title, artist, playing} atau null. Diutamakan yang sedang diputar. */
+export function parseMediaSessions(out) {
+  const blocks = out.split(/\n(?=\s*package=)/).slice(1);
+  const sessions = blocks.map((b) => {
+    const app = b.match(/package=([\w.]+)/)?.[1] ?? '';
+    const state = Number(b.match(/state=PlaybackState \{state=(\d+)/)?.[1] ?? 0);
+    const desc = b.match(/description=(.*)/)?.[1]?.trim() ?? '';
+    const [title = '', artist = ''] = desc === 'null' ? [] : desc.split(', ');
+    return { app, title: title === 'null' ? '' : title, artist: artist === 'null' ? '' : artist, playing: state === 3, state };
+  }).filter((s) => s.app && (s.title || s.playing));
+  const pick = sessions.find((s) => s.playing) ?? sessions.find((s) => s.state === 2) ?? null; // 2 = dijeda
+  if (!pick) return null;
+  const { state, ...rest } = pick;
+  return rest;
+}
+
+/** Volume media dari `cmd media_session volume --get`: "volume is 7 in range [0..15]". */
+export function parseVolume(out) {
+  const m = out.match(/volume is (\d+) in range \[(\d+)\.\.(\d+)\]/);
+  return m ? { level: Number(m[1]), max: Number(m[3]) } : null;
+}
+
+export const isPhoneNumber = (s) => typeof s === 'string' && /^\+?[0-9][0-9 ()-]{1,24}$/.test(s.trim());
+export const MAX_SMS = 1600;
+
+/**
+ * Kelompokkan SMS menjadi percakapan, terbaru dulu.
+ * Masukan dari HP: [{id, thread, address, name, body, date (ms), type: 1 masuk/2 keluar, read}]
+ */
+export function groupSms(messages) {
+  const threads = new Map();
+  for (const m of messages) {
+    if (!m || typeof m.body !== 'string') continue;
+    const key = String(m.thread ?? m.address);
+    let t = threads.get(key);
+    if (!t) threads.set(key, (t = { thread: key, address: String(m.address ?? ''), name: m.name || '', messages: [], unread: 0, last: 0 }));
+    if (!t.name && m.name) t.name = m.name;
+    t.messages.push({ id: m.id, body: m.body, date: Number(m.date) || 0, incoming: m.type !== 2, read: m.read !== false });
+    if (m.type !== 2 && m.read === false) t.unread++;
+    t.last = Math.max(t.last, Number(m.date) || 0);
+  }
+  for (const t of threads.values()) t.messages.sort((a, b) => a.date - b.date);
+  return [...threads.values()].sort((a, b) => b.last - a.last);
+}
+
+// Tombol keras yang dikirim lewat `input keyevent`
+export const KEY = { playPause: 85, next: 87, previous: 88, volumeUp: 24, volumeDown: 25, endCall: 6 };

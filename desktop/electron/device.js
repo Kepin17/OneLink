@@ -143,6 +143,82 @@ async function refreshBattery(d) {
   }
 }
 
+// ---------- Media ----------
+
+const mediaKey = (m) => JSON.stringify(m ?? null);
+
+/** Baca lagu yang sedang diputar dan volume media. Mengembalikan true jika berubah. */
+async function refreshMedia(d) {
+  if (d.status !== 'ready') return false;
+  const before = mediaKey(d.media);
+  try {
+    const session = A.parseMediaSessions(await on(d.serial, ['shell', 'dumpsys', 'media_session'], { timeout: 5000 }));
+    const volume = await readVolume(d.serial);
+    d.media = session || volume ? { ...(session ?? { app: '', title: '', artist: '', playing: false }), volume } : null;
+  } catch {
+    // pakai nilai lama
+  }
+  return mediaKey(d.media) !== before;
+}
+
+// `cmd media_session` (Android 10+) lalu `media` (versi lama)
+const VOLUME_CMDS = [['cmd', 'media_session'], ['media']];
+async function readVolume(serial) {
+  for (const c of VOLUME_CMDS) {
+    const v = A.parseVolume(await on(serial, ['shell', ...c, 'volume', '--stream', '3', '--get'], { timeout: 5000 }).catch(() => ''));
+    if (v) return v;
+  }
+  return null;
+}
+
+const MEDIA_KEYS = { 'play-pause': A.KEY.playPause, next: A.KEY.next, previous: A.KEY.previous };
+
+/** Kendalikan pemutar di HP: play-pause, next, previous, atau volume (angka). */
+export async function mediaControl(serial, command, value) {
+  const d = trusted(serial);
+  if (command === 'volume') {
+    const max = d.media?.volume?.max ?? 15;
+    const level = Math.round(Number(value));
+    if (!Number.isInteger(level) || level < 0 || level > max) throw new Error('Volume tidak valid');
+    let ok = false;
+    for (const c of VOLUME_CMDS) {
+      const out = await on(serial, ['shell', ...c, 'volume', '--stream', '3', '--set', String(level)], { timeout: 5000 }).catch(() => null);
+      if (out !== null && !/error|unknown/i.test(out)) {
+        ok = true;
+        break;
+      }
+    }
+    if (!ok) await on(serial, ['shell', 'input', 'keyevent', String(level > (d.media?.volume?.level ?? 0) ? A.KEY.volumeUp : A.KEY.volumeDown)]);
+  } else {
+    const key = MEDIA_KEYS[command];
+    if (!key) throw new Error('Perintah media tidak dikenal');
+    await on(serial, ['shell', 'input', 'keyevent', String(key)]);
+  }
+  await new Promise((r) => setTimeout(r, 400));
+  if (await refreshMedia(d)) emit();
+  return d.media;
+}
+
+// ---------- Panggilan masuk ----------
+
+export async function callState(serial) {
+  trusted(serial);
+  return A.parseCallState(await on(serial, ['shell', 'dumpsys', 'telephony.registry'], { timeout: 5000 }));
+}
+
+/**
+ * Tolak atau bisukan panggilan yang sedang berdering.
+ * Memakai tombol keras Android: tombol volume membisukan dering, ENDCALL menolak.
+ * Hanya dikirim saat HP memang berdering, supaya tombol volume tidak mengubah volume biasa.
+ */
+export async function callAction(serial, action) {
+  if (!['mute', 'reject'].includes(action)) throw new Error('Aksi tidak dikenal');
+  if ((await callState(serial)) !== 1) throw new Error('Panggilan sudah tidak berdering');
+  await on(serial, ['shell', 'input', 'keyevent', String(action === 'mute' ? A.KEY.volumeDown : A.KEY.endCall)]);
+}
+
+export const serialById = (id) => readyById(id)?.serial ?? null;
+
 // ---------- Sambung ulang WiFi otomatis ----------
 
 const reconnecting = new Set();
@@ -182,6 +258,7 @@ async function poll() {
     if (changed) emit();
     tick++;
     if (tick % 15 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap 30 detik
+    if (tick % 3 === 0) Promise.all([...devices.values()].map(refreshMedia)).then((c) => c.some(Boolean) && emit()); // tiap 6 detik
     if (tick % 5 === 0) reconnect(list.map((l) => l.serial)); // tiap 10 detik
   } catch (e) {
     if (adbError === null) console.error('adb:', e.message);
@@ -482,4 +559,46 @@ export async function saveMedia(serial, album, name) {
   if (existsSync(dest)) dest = path.join(outDir('pictures'), `${stamp()}_${name}`);
   await on(serial, ['pull', `${albumPath(album)}/${name}`, dest], { timeout: 0 });
   return dest;
+}
+
+// ---------- SMS ----------
+
+const SMS_ERRORS = {
+  noperm: 'Izinkan akses SMS di app oneLink pada HP (tombol Izinkan SMS)',
+  denied: 'HP menolak: perangkat perlu dicocokkan ulang',
+  invalid: 'Nomor atau pesan tidak valid',
+  '': 'App oneLink di HP tidak menjawab',
+};
+
+/** Ambil SMS terbaru dari HP dan kelompokkan per percakapan. */
+export async function smsList(serial) {
+  const d = trusted(serial);
+  const r = await sendText(d, 'SMS_LIST', 'sms-list', { nonce: randomBytes(8).toString('hex') });
+  if (!r.startsWith('ok:')) throw new Error(SMS_ERRORS[r] ?? `Gagal membaca SMS: ${r}`);
+  let list;
+  try {
+    list = JSON.parse(Buffer.from(r.slice(3), 'base64').toString('utf8'));
+  } catch {
+    throw new Error('Data SMS dari HP rusak');
+  }
+  return A.groupSms(Array.isArray(list) ? list : []);
+}
+
+/** Kirim SMS dari nomor HP. Bisa dikenai tarif operator. */
+export async function smsSend(serial, to, text) {
+  const d = trusted(serial);
+  if (!A.isPhoneNumber(to)) throw new Error('Nomor tujuan tidak valid');
+  if (typeof text !== 'string' || !text.trim()) throw new Error('Pesan kosong');
+  if (text.length > A.MAX_SMS) throw new Error(`Pesan terlalu panjang (maks ${A.MAX_SMS} karakter)`);
+  const r = await sendText(d, 'SMS_SEND', 'sms-send', { to: to.trim(), text });
+  if (r !== 'ok') throw new Error(SMS_ERRORS[r] ?? `Gagal mengirim SMS: ${r}`);
+}
+
+// ---------- Cari HP ----------
+
+/** Bunyikan HP keras (suara alarm, tetap terdengar di mode senyap) atau hentikan. */
+export async function ring(serial, start) {
+  const d = trusted(serial);
+  const r = await sendText(d, start ? 'RING' : 'RING_STOP', start ? 'ring' : 'ring-stop', { nonce: randomBytes(8).toString('hex') });
+  if (r !== 'ok') throw new Error(r === 'denied' ? SMS_ERRORS.denied : 'App oneLink di HP tidak menjawab');
 }

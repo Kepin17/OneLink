@@ -50,6 +50,25 @@ class PairReceiver : BroadcastReceiver() {
         RemoteInput.addResultsToIntent(inputs, fill, results)
         resultData = if (runCatching { action.actionIntent.send(context, 0, fill) }.isSuccess) "ok" else "gone"
       }
+      "com.onelink.SMS_LIST" -> {
+        verified(store, intent, "sms-list", "nonce") ?: run { resultData = "denied"; return }
+        val json = Sms.list(context) ?: run { resultData = "noperm"; return }
+        resultData = "ok:" + Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP)
+      }
+      "com.onelink.SMS_SEND" -> {
+        val (to, text) = verified(store, intent, "sms-send", "to", "text") ?: run { resultData = "denied"; return }
+        resultData = Sms.send(context, to, text)
+      }
+      "com.onelink.RING" -> {
+        verified(store, intent, "ring", "nonce") ?: run { resultData = "denied"; return }
+        Ringer.start(context)
+        resultData = "ok"
+      }
+      "com.onelink.RING_STOP" -> {
+        verified(store, intent, "ring-stop", "nonce") ?: run { resultData = "denied"; return }
+        Ringer.stop(context)
+        resultData = "ok"
+      }
       "com.onelink.CLIP" -> {
         val (text) = verified(store, intent, "clip", "text") ?: run { resultData = "denied"; return }
         val clipboard = context.getSystemService(ClipboardManager::class.java)

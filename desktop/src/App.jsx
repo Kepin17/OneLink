@@ -8,6 +8,8 @@ import Screen from './screens/Screen.jsx';
 import Files from './screens/Files.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Gallery from './screens/Gallery.jsx';
+import Sms from './screens/Sms.jsx';
+import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
 
 const PAGES = [
@@ -15,6 +17,7 @@ const PAGES = [
   ['画面', 'Layar', Screen],
   ['写真', 'Galeri', Gallery],
   ['書類', 'File', Files],
+  ['文', 'SMS', Sms],
   ['通知', 'Notifikasi', Notifications],
 ];
 const ITEM = 52;
@@ -30,6 +33,8 @@ export default function App() {
   const [agreed, setAgreed] = useState(false);
   const [toast, setToast] = useState(null);
   const [adbError, setAdbError] = useState(null);
+  const [call, setCall] = useState(null);
+  const [dropping, setDropping] = useState(false);
 
   useEffect(() => {
     link.state().then((s) => {
@@ -41,6 +46,8 @@ export default function App() {
       link.on('devices', setDevices),
       link.on('adb', setAdbError),
       link.on('clipboard', () => setToast('Clipboard dari HP sudah disalin ke komputer')),
+      link.on('call', setCall),
+      link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {
         setSessions(sessions);
         if (error) setToast(error);
@@ -64,6 +71,28 @@ export default function App() {
     const id = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(id);
   }, [toast]);
+
+  // Seret file ke mana saja di jendela: dikirim ke folder Download HP yang aktif
+  const activeSerial = devices.find((d) => d.serial === selected && d.status === 'ready')?.serial ?? devices.find((d) => d.status === 'ready')?.serial;
+  useEffect(() => {
+    if (!activeSerial) return;
+    const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    let depth = 0;
+    const enter = (e) => { if (hasFiles(e)) { depth++; setDropping(true); } };
+    const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setDropping(false); };
+    const over = (e) => { if (hasFiles(e)) e.preventDefault(); };
+    const drop = async (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDropping(false);
+      const paths = [...e.dataTransfer.files].map(link.pathOf).filter(Boolean);
+      if (paths.length) await act(() => link.pushFiles(activeSerial, paths), `${paths.length} file terkirim ke folder Download HP`);
+    };
+    const events = { dragenter: enter, dragleave: leave, dragover: over, drop };
+    Object.entries(events).forEach(([k, f]) => document.addEventListener(k, f));
+    return () => Object.entries(events).forEach(([k, f]) => document.removeEventListener(k, f));
+  }, [activeSerial]);
 
   /** Jalankan aksi, tampilkan pesan sukses atau galat. */
   const act = async (fn, done) => {
@@ -109,7 +138,9 @@ export default function App() {
             </Pressable>
           ))}
         </View>
-        <View style={{ marginTop: 'auto', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ marginTop: 'auto' }} />
+        <MiniPlayer device={active} act={act} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Enso active={Boolean(active)} />
           <View style={{ flex: 1 }}>
             <T numberOfLines={1}>{active?.model ?? 'Belum tersambung'}</T>
@@ -143,6 +174,32 @@ export default function App() {
               <Button kind="ghost" title="Tidak cocok" onPress={() => { link.answerPairing(false); setCode(null); }} />
               <Button title="Cocok" disabled={agreed} onPress={() => { link.answerPairing(true); setAgreed(true); }} />
             </View>
+          </View>
+        </View>
+      )}
+
+      {dropping && (
+        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(43,65,98,0.22)', justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' }}>
+          <View style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, borderWidth: 2, borderStyle: 'dashed', borderColor: color.ai, alignItems: 'center', gap: 6 }}>
+            <T style={{ fontFamily: serif, fontSize: 22 }}>Lepas untuk mengirim</T>
+            <T style={{ color: color.mist }}>File masuk ke folder Download di {active?.model ?? 'HP'}.</T>
+          </View>
+        </View>
+      )}
+
+      {call && (
+        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
+          <View dataSet={{ sheet: 1 }} role="alertdialog" aria-label="Panggilan masuk"
+            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 380 }}>
+            <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>着信</T>
+            <T style={{ color: color.mist }}>Panggilan masuk</T>
+            <T style={{ fontFamily: serif, fontSize: 26, textAlign: 'center' }}>{call.title || 'Tidak dikenal'}</T>
+            {call.text ? <T style={{ color: color.mist, textAlign: 'center' }}>{call.text}</T> : null}
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: space.s }}>
+              <Button kind="ghost" title="Bisukan" onPress={() => act(() => link.callAction(call.serial, 'mute'), 'Dering dibisukan')} />
+              <Button title="Tolak" onPress={async () => { await act(() => link.callAction(call.serial, 'reject'), 'Panggilan ditolak'); setCall(null); }} />
+            </View>
+            <Pressable role="button" onPress={() => setCall(null)}><T style={{ color: color.mist, fontSize: 12 }}>Tutup jendela ini</T></Pressable>
           </View>
         </View>
       )}

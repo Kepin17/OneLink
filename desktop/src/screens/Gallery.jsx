@@ -88,7 +88,9 @@ export default function Gallery({ device, act }) {
     setItems((await act(() => link.listGallery(serial, album))) ?? []);
   };
   useEffect(() => void load(), [serial, album]);
-  useEffect(() => setShown(PAGE), [q, kind, date, album]);
+  useEffect(() => {
+    setShown(PAGE);
+  }, [q, kind, date, album]);
 
   const results = useMemo(() => smartSearch(applyFilters(items ?? [], { kind, date }), q), [items, kind, date, q]);
 
