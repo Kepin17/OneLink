@@ -16,6 +16,7 @@ const Files = lazy(() => import('./screens/Files.jsx'));
 const Sms = lazy(() => import('./screens/Sms.jsx'));
 const Apps = lazy(() => import('./screens/Apps.jsx'));
 const Notifications = lazy(() => import('./screens/Notifications.jsx'));
+const Shortcuts = lazy(() => import('./screens/Shortcuts.jsx'));
 
 // [kanji, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
 const PAGES = [
@@ -26,10 +27,11 @@ const PAGES = [
   ['文', 'SMS', Sms, true],
   ['器', 'Aplikasi', Apps],
   ['通知', 'Notifikasi', Notifications],
+  ['便利', 'Pintasan', Shortcuts],
 ];
 const ITEM = 52;
 // Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
-const WIDTH = { Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880 };
+const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880 };
 const link = window.oneLink;
 
 const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
@@ -106,6 +108,7 @@ export default function App() {
       link.on('clipboard', (e) => setToast(e?.image ? 'Gambar dari HP ada di clipboard komputer, siap ditempel' : 'Clipboard dari HP sudah disalin ke komputer')),
       link.on('clip-sync', (e) => (e.error ? setToast(`Clipboard otomatis: ${e.error}`) : e.image && setToast('Gambar dari komputer sudah ada di clipboard HP'))),
       link.on('call', setCall),
+      link.on('otp', (o) => setToast(`OTP dari ${o.from} disalin (${o.masked}), terhapus dalam 30 detik`)),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {
         setSessions(sessions);
@@ -296,13 +299,28 @@ export default function App() {
           <View dataSet={{ sheet: 1 }} role="alertdialog" aria-label="Panggilan masuk"
             style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 380 }}>
             <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>着信</T>
-            <T style={{ color: color.mist }}>Panggilan masuk</T>
+            <T style={{ color: color.mist }}>{call.active ? 'Sedang menelepon' : 'Panggilan masuk'}</T>
             <T style={{ fontFamily: serif, fontSize: 26, textAlign: 'center' }}>{call.title || 'Tidak dikenal'}</T>
             {call.text ? <T style={{ color: color.mist, textAlign: 'center' }}>{call.text}</T> : null}
-            <View style={{ flexDirection: 'row', gap: 12, marginTop: space.s }}>
-              <Button kind="ghost" title="Bisukan" onPress={() => act(() => link.callAction(call.serial, 'mute'), 'Dering dibisukan')} />
-              <Button title="Tolak" onPress={async () => { await act(() => link.callAction(call.serial, 'reject'), 'Panggilan ditolak'); setCall(null); }} />
-            </View>
+            {call.active ? (
+              <>
+                <View style={{ flexDirection: 'row', gap: 12, marginTop: space.s }}>
+                  {sessions.call?.includes(call.serial)
+                    ? <Button kind="ghost" title="Berhenti mendengar" onPress={() => act(() => link.callAction(call.serial, 'stop-listen'))} />
+                    : <Button kind="ghost" title="Dengarkan di laptop" onPress={() => act(() => link.callAction(call.serial, 'listen'), 'Suara panggilan diputar di laptop')} />}
+                  <Button title="Akhiri" onPress={async () => { await act(() => link.callAction(call.serial, 'end'), 'Panggilan diakhiri'); setCall(null); }} />
+                </View>
+                <T style={{ color: color.mist, fontSize: 12, textAlign: 'center', maxWidth: 320 }}>
+                  Bicara tetap lewat mikrofon HP. Android tidak mengizinkan suara dari laptop masuk ke panggilan, dan sebagian HP menolak suara panggilan diteruskan.
+                </T>
+              </>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: space.s }}>
+                <Button kind="ghost" title="Bisukan" onPress={() => act(() => link.callAction(call.serial, 'mute'), 'Dering dibisukan')} />
+                <Button kind="ghost" title="Tolak" onPress={async () => { await act(() => link.callAction(call.serial, 'reject'), 'Panggilan ditolak'); setCall(null); }} />
+                <Button title="Angkat" onPress={() => act(() => link.callAction(call.serial, 'answer'), 'Panggilan diangkat')} />
+              </View>
+            )}
             <Pressable role="button" onPress={() => setCall(null)}><T style={{ color: color.mist, fontSize: 12 }}>Tutup jendela ini</T></Pressable>
           </View>
         </View>

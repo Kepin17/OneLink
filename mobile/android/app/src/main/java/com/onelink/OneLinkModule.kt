@@ -2,6 +2,8 @@ package com.onelink
 
 import android.content.ClipboardManager
 import android.os.BatteryManager
+import android.view.WindowManager
+import java.util.concurrent.Executors
 import android.content.Intent
 import android.provider.Settings
 import com.facebook.react.ReactPackage
@@ -33,6 +35,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       val battery = context.getSystemService(BatteryManager::class.java)
       putInt("battery", battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
       putBoolean("charging", battery?.isCharging == true)
+      putBoolean("answerCalls", Calls.canAnswer(context))
     })
   }
 
@@ -55,6 +58,30 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     Thread {
       promise.resolve(DesktopLink.post(context, "/clip", body, macPrefix = "clip:").name.lowercase())
     }.start()
+  }
+
+  // Mode presentasi: satu antrean, supaya urutan slide dan gerakan laser tidak tertukar
+  private val remoteQueue = Executors.newSingleThreadExecutor()
+
+  /** Kirim perintah presentasi ke laptop: next, prev, laser (x, y 0..1) atau laser-end. */
+  @ReactMethod
+  fun remote(action: String, x: Double, y: Double, promise: Promise) {
+    val body = JSONObject().put("action", action).put("x", x).put("y", y).toString().toByteArray()
+    remoteQueue.execute {
+      // Gerakan laser tanpa GET /hello (lihat DesktopLink); ganti slide tetap memeriksa laptop dulu
+      val laser = action == "laser" || action == "laser-end"
+      promise.resolve(DesktopLink.post(context, "/remote", body, macPrefix = "remote:", verifyDesktop = !laser).name.lowercase())
+    }
+  }
+
+  /** Layar HP tetap menyala selama mode presentasi terbuka. */
+  @ReactMethod
+  fun keepAwake(on: Boolean) {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread {
+      if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
   }
 
   @ReactMethod

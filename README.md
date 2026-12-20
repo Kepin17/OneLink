@@ -17,7 +17,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 11. Pencarian cerdas dan filter di Galeri dan File: tahan salah ketik, paham tanggal ("des 2026") dan jenis file ("video", "pdf").
 12. Seret file ke mana saja di jendela oneLink untuk mengirimnya ke folder Download HP.
 13. SMS: baca dan kirim SMS dari desktop (izin SMS di app HP; bisa dikenai tarif operator).
-14. Panggilan masuk tampil sebagai pop-up di desktop, dengan tombol Tolak dan Bisukan.
+14. Panggilan masuk tampil sebagai pop-up di desktop, dengan tombol **Angkat**, Tolak dan Bisukan. Setelah diangkat, **Dengarkan di laptop** memutar suara penelepon di komputer (bicara tetap lewat mikrofon HP).
 15. Kontrol media di bilah samping: lagu yang diputar, putar/jeda, berikutnya, sebelumnya, dan volume.
 16. Cari HP: bunyikan nada alarm dengan volume penuh selama 30 detik, tetap terdengar di mode senyap.
 17. Aplikasi: buka app HP dari komputer, langsung di layar HP lewat jendela mirror (bawaan), atau di jendela terpisah seperti Phone Link (Android 10+, layar virtual), dengan pencarian cerdas.
@@ -31,6 +31,12 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 25. Mode gelap: tombol di samping logo oneLink mengganti tampilan Ikuti sistem, Terang atau Gelap.
 26. Halaman Sambung: kondisi HP (baterai dan grafiknya, suhu, memori, penyimpanan per kategori, sinyal WiFi) dan panel koneksi (jalur kabel dan WiFi, alamat IP, tombol Uji koneksi dengan saran kualitas mirroring). HP yang tersambung lewat kabel dan WiFi sekaligus tampil sebagai satu kartu.
 27. Salin tempel gambar: dengan Clipboard otomatis, gambar yang disalin di komputer langsung ada di clipboard HP, jadi Ctrl+V di jendela mirror menempelkannya. Dari HP ke komputer: Bagikan gambar atau teks ke **Kirim ke PC** (oneLink), lalu langsung tempel di komputer.
+28. Halaman **Pintasan**:
+    - **Mode presentasi**: di app HP, tombol besar Sebelumnya/Berikutnya mengganti slide di laptop (tombol panah), dengan timer, catatan pembicara, dan layar HP tetap menyala. **Laser**: geser jari di kotak laser, titik merah bercahaya muncul di layar laptop (jendela transparan di atas semua jendela, klik tembus). Linux butuh `xdotool` (X11) atau `ydotool` (Wayland).
+    - **Hotspot satu klik**: USB tethering saat lewat kabel, atau nyalakan hotspot HP dan laptop langsung tersambung (nmcli di Linux, netsh di Windows). Jika HP menolak, halaman Hotspot di HP dibuka.
+    - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.
+    - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi; bisa juga membuka kunci saat HP kembali.
+    - **OTP otomatis** (pilihan, mati secara bawaan): kode OTP dari notifikasi HP langsung disalin ke clipboard laptop dan dihapus setelah 30 detik.
 
 ## Isi project
 
@@ -87,7 +93,11 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 6. SMS, tolak/bisukan panggilan, dan Cari HP juga memakai HMAC token. SMS hanya dibaca saat diminta dan tidak disimpan ke disk komputer.
 7. Pratinjau galeri disimpan sebagai cache kecil (JPEG 320 px) di folder data aplikasi dan dihapus saat perangkat dilupakan. Nama file hanya masuk ke perintah shell HP di dalam kutip tunggal yang aman.
 
-Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm.
+8. Perintah presentasi, laser, dan Buka di laptop dari HP juga membawa HMAC token; Buka di laptop hanya menerima alamat http/https.
+9. OTP otomatis tidak berjalan saat laptop terkunci, notifikasinya hanya menampilkan dua angka terakhir, dan clipboard dikosongkan setelah 30 detik (jika isinya masih kode itu).
+10. Buka kunci otomatis hanya membuka kunci yang dibuat oneLink. Siapa pun yang membawa HP-mu ke dekat laptop bisa membukanya, jadi pakai hanya di tempat yang kamu percaya.
+
+Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm. Tombol **Angkat** butuh izin Angkat panggilan di app HP; tanpa izin itu oneLink mencoba tombol keras Android. Dengarkan di laptop memakai sumber suara panggilan scrcpy, yang ditolak oleh sebagian HP. Menyalakan hotspot bisa memutus sambungan WiFi adb HP, dan USB tethering bisa memutus adb kabel sebentar.
 
 Batasan Android: app hanya boleh membaca clipboard saat tampil di depan. Mode **Manual** memakai tombol di app oneLink. Mode **Otomatis dua arah** menjalankan server kecil scrcpy (tanpa video dan audio) lewat adb, yang boleh membaca clipboard; ia hanya bangun saat clipboard berubah, jadi ringan untuk baterai. Server ini hanya jalan selama oneLink di komputer terbuka dan pilihannya menyala. Arah komputer ke HP butuh app oneLink di HP yang sudah dipasang.
 

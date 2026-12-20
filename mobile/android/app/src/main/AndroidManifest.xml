@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Cari HP: getar bersama nada alarm -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Angkat panggilan dari laptop: diminta saat pengguna menekan Izinkan di app -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
 
     <!-- Daftar app di desktop: hanya app yang punya ikon di peluncur -->
     <queries>
@@ -56,6 +58,18 @@
           <data android:mimeType="text/plain" />
         </intent-filter>
       </activity>
+      <!-- Bagikan > Buka di laptop: tautan (mis. YouTube) dibuka di browser laptop -->
+      <activity-alias
+        android:name=".OpenOnPc"
+        android:targetActivity=".ShareToPc"
+        android:label="@string/open_on_pc"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.SEND" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:mimeType="text/plain" />
+        </intent-filter>
+      </activity-alias>
       <!-- Gambar clipboard dari komputer. Tidak diekspor; app lain membaca lewat izin URI dari clipboard -->
       <provider
         android:name=".ClipProvider"

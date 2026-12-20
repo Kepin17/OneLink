@@ -91,6 +91,11 @@ class PairReceiver : BroadcastReceiver() {
         val (pkg, command) = verified(store, intent, "media", "pkg", "command") ?: run { resultData = "denied"; return }
         resultData = Media.control(context, pkg, command)
       }
+      // Angkat panggilan dari laptop (lihat Calls.kt)
+      "com.onelink.CALL" -> {
+        val (action) = verified(store, intent, "call", "action") ?: run { resultData = "denied"; return }
+        resultData = if (action == "answer") Calls.answer(context) else "unknown"
+      }
       "com.onelink.CLIP" -> {
         val (text) = verified(store, intent, "clip", "text") ?: run { resultData = "denied"; return }
         val clipboard = context.getSystemService(ClipboardManager::class.java)
