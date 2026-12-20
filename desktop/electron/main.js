@@ -1,5 +1,5 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, ipcMain, Notification, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Notification, shell, nativeTheme } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +102,11 @@ const api = {
   mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality),
   record: dev.record,
   copyLog: dev.copyLog,
+  // Ikutkan dialog dan bingkai jendela sistem ke tema yang dipilih
+  setTheme: (t) => {
+    if (!['system', 'light', 'dark'].includes(t)) throw new Error('Tema tidak dikenal');
+    nativeTheme.themeSource = t;
+  },
   screenshot: dev.screenshot,
   listFiles: dev.listFiles,
   pushFiles: dev.pushFiles,
@@ -150,7 +155,7 @@ function createWindow() {
     height: 680,
     minWidth: 760,
     minHeight: 560,
-    backgroundColor: '#F5F0E6',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151413' : '#F5F0E6',
     title: 'oneLink',
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },

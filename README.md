@@ -28,6 +28,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 22. Clipboard **Otomatis dua arah** (pilihan, mati secara bawaan): teks yang disalin di komputer langsung ada di HP dan sebaliknya, tanpa menekan apa pun.
 23. Banyak HP sekaligus: sambungkan dua HP atau lebih, lalu pindah perangkat dari daftar **Perangkat** di bilah samping. Notifikasi menampilkan nama HP asalnya.
 24. Kualitas mirroring: Hemat (1024 px, 30 fps), Seimbang (1600 px, 60 fps, bawaan) atau Tajam.
+25. Mode gelap: tombol di samping logo oneLink mengganti tampilan Ikuti sistem, Terang atau Gelap.
 
 ## Isi project
 
@@ -94,7 +95,11 @@ Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer y
 
 ## Suara HP tidak keluar?
 
-Mode senyap HP hanya membisukan dering dan notifikasi, jadi suara video, musik dan game tetap diteruskan ke komputer. Jika suara tetap tidak keluar, oneLink menampilkan sebabnya (misalnya speaker komputer tidak bisa dibuka, atau suara sedang dipakai rekaman layar). Tekan **Salin log** di kartu Suara HP untuk menyalin log mirroring terakhir; log juga tersimpan di folder data aplikasi, `logs/scrcpy-mirror.log`.
+Mode senyap HP hanya membisukan dering dan notifikasi, jadi suara video, musik dan game tetap diteruskan ke komputer. Jika suara tetap tidak keluar, oneLink menampilkan sebabnya (misalnya speaker komputer tidak bisa dibuka, atau suara sedang dipakai rekaman layar). Tekan **Salin log** di kartu Suara HP untuk menyalin log terakhir (mirroring, jendela app, rekam layar dan kontrol media); log juga tersimpan di folder data aplikasi, di `logs/`.
+
+Jendela app: app yang sedang terbuka di HP dimulai ulang supaya tampil di jendela sendiri, karena Android memakai ulang tugas app di layar utama. Layar virtual dibuat tanpa launcher dan taskbar Samsung.
+
+Matikan layar HP: jika HP menolak mematikan layarnya, oneLink memberi tahu setelah 8 detik, dan mirroring tetap jalan dengan layar menyala.
 
 ## Kemasan
 

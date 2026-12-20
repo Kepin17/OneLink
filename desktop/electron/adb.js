@@ -146,9 +146,14 @@ const AUDIO_PROBLEMS = [
     'Suara dari HP sudah sampai, tapi komputer tidak bisa memutarnya. Cek speaker atau headset komputer, lalu mulai mirroring lagi.'],
   [/Could not create (default )?audio encoder|Audio encoding error/i,
     'Encoder suara di HP gagal. Mulai mirroring lagi; jika tetap, tekan Salin log dan kirim lognya.'],
+  [/No known display id to start app|Unknown display id/i,
+    'HP tidak bisa membuka app di jendela ini. Tekan Salin log dan kirim lognya.'],
   [/Failed to start audio capture(?!, retrying)|Audio capture error|Cannot create AudioRecord|Could not capture audio playback|Could not read audio|Audio stream error|Audio disabled/i,
     'Suara HP gagal direkam di HP. Tutup rekaman layar atau jendela app oneLink lain yang memakai suara, lalu mulai mirroring lagi. Jika tetap, tekan Salin log.'],
 ];
+
+/** Apakah server scrcpy melaporkan layar HP sudah dimatikan? */
+export const screenTurnedOff = (log) => /Device display turned off/i.test(log);
 
 export function audioProblem(log) {
   for (const [re, msg] of AUDIO_PROBLEMS) if (re.test(log)) return msg;
@@ -280,8 +285,11 @@ export const screenArgs = (off) => (off ? ['--turn-screen-off', '--stay-awake'] 
 export function appWindowArgs(pkg, title, sdk, audio = 'desktop') {
   const virtual = sdk == null || sdk >= 29; // layar virtual baru: Android 10+
   return [
-    ...(virtual ? ['--new-display', '--no-vd-destroy-content'] : []),
-    `--start-app=${pkg}`,
+    // Tanpa dekorasi sistem: Samsung tidak memasang launcher dan taskbar di layar virtual.
+    ...(virtual ? ['--new-display', '--no-vd-destroy-content', '--no-vd-system-decorations'] : []),
+    // '+' menghentikan app dulu: app yang sudah terbuka di HP akan tetap muncul di HP,
+    // bukan di jendela baru, karena Android memakai ulang tugasnya di layar utama.
+    `--start-app=${virtual ? '+' : ''}${pkg}`,
     '--window-title', title,
     ...audioArgs(audio, sdk),
   ];

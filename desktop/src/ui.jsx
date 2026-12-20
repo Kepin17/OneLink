@@ -4,7 +4,24 @@ import { createPortal } from 'react-dom';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import theme from '../../shared/theme.js';
 
-export const { color, space, radius, motion } = theme;
+export const { space, radius, motion } = theme;
+
+/**
+ * Warna desktop memakai variabel CSS (lihat styles.css), jadi mode terang dan gelap
+ * cukup mengganti atribut data-theme tanpa merender ulang. onAccent: teks di atas warna aksen.
+ */
+export const color = Object.fromEntries([...Object.keys(theme.color), 'onAccent', 'hover'].map((k) => [k, `var(--c-${k})`]));
+
+/** Tema tampilan: 'system' (ikuti sistem), 'light' atau 'dark'. Disimpan di perangkat ini. */
+export const THEMES = ['system', 'light', 'dark'];
+export const loadTheme = () => (THEMES.includes(localStorage.getItem('onelink.theme')) ? localStorage.getItem('onelink.theme') : 'system');
+export function applyTheme(t) {
+  const theme_ = THEMES.includes(t) ? t : 'system';
+  localStorage.setItem('onelink.theme', theme_);
+  document.documentElement.dataset.theme = theme_;
+  window.oneLink?.setTheme?.(theme_);
+  return theme_;
+}
 export const serif = '"Shippori Mincho", serif';
 export const sans = '"Zen Kaku Gothic New", sans-serif';
 
@@ -57,8 +74,8 @@ export function TextButton({ title, onPress, disabled, light, big }) {
         disabled && { opacity: 0.3 },
       ]}>
       <T style={big
-        ? { color: light ? color.paper : color.torii, fontSize: 40, lineHeight: 44 }
-        : { color: light ? color.paper : color.torii, fontWeight: '700', fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase' }}>
+        ? { color: light ? color.onAccent : color.torii, fontSize: 40, lineHeight: 44 }
+        : { color: light ? color.onAccent : color.torii, fontWeight: '700', fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase' }}>
         {title}
       </T>
     </Pressable>
@@ -97,8 +114,8 @@ export const Input = (p) => <TextInput placeholderTextColor={color.mist} style={
 export const Enso = ({ active, size = 44 }) => (
   <svg key={String(active)} className="enso" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
     <circle cx="20" cy="20" r="16" fill="none" pathLength="100" strokeWidth="3.5" strokeLinecap="round"
-      stroke={active ? color.torii : color.line} strokeDashoffset="0" transform="rotate(-70 20 20)"
-      style={{ strokeDasharray: '90 100' }} />
+      strokeDashoffset="0" transform="rotate(-70 20 20)"
+      style={{ strokeDasharray: '90 100', stroke: active ? color.torii : color.line }} />
   </svg>
 );
 
@@ -117,7 +134,7 @@ export function Chip({ label, active, onPress }) {
   return (
     <Pressable role="button" aria-pressed={active} onPress={onPress}
       style={({ hovered }) => [s.chip, active && s.chipActive, hovered && !active && { borderColor: color.mist }]}>
-      <T style={[{ fontSize: 13 }, active && { color: color.paper, fontWeight: '700' }]}>{label}</T>
+      <T style={[{ fontSize: 13 }, active && { color: color.onAccent, fontWeight: '700' }]}>{label}</T>
     </Pressable>
   );
 }
@@ -156,7 +173,7 @@ const s = StyleSheet.create({
   primary: { backgroundColor: color.torii },
   dark: { backgroundColor: color.ai },
   ghost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: color.line },
-  buttonText: { color: color.paper, fontWeight: '700' },
+  buttonText: { color: color.onAccent, fontWeight: '700' },
   input: {
     fontFamily: sans,
     fontSize: 14,

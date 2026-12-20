@@ -131,7 +131,9 @@ export default function Apps({ device, sessions, act }) {
 
   const isOpen = (pkg) => sessions.apps?.includes(`${serial}|${pkg}`);
   const open = (a) => act(() => link.openApp(serial, a.pkg, a.label, localStorage.getItem('onelink.audio') ?? 'desktop'),
-    `${a.label} dibuka di jendela sendiri`);
+    (r) => (r?.restarted
+      ? `${a.label} sedang terbuka di HP, jadi dimulai ulang supaya tampil di jendela sendiri`
+      : `${a.label} dibuka di jendela sendiri`));
   const ask = (title, message, confirmLabel, run) => setConfirm({ title, message, confirm: confirmLabel, run });
 
   if (!device) return (<View><Title kanji="器" hint="App di HP.">Aplikasi</Title><Locked /></View>);
