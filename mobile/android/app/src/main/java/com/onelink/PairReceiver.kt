@@ -86,6 +86,11 @@ class PairReceiver : BroadcastReceiver() {
           pending.finish()
         }.start()
       }
+      // Putar/jeda, berikutnya, sebelumnya untuk pemutar di HP (lihat Media.kt)
+      "com.onelink.MEDIA" -> {
+        val (pkg, command) = verified(store, intent, "media", "pkg", "command") ?: run { resultData = "denied"; return }
+        resultData = Media.control(context, pkg, command)
+      }
       "com.onelink.CLIP" -> {
         val (text) = verified(store, intent, "clip", "text") ?: run { resultData = "denied"; return }
         val clipboard = context.getSystemService(ClipboardManager::class.java)
