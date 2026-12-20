@@ -176,3 +176,50 @@ rusak\t_adb-tls-connect._tcp\t1.2.3.4:5; reboot
   ]);
   assert.deepEqual(a.parseMdns(''), []);
 });
+
+test('isPackageName dan parsePackages', () => {
+  assert.ok(a.isPackageName('com.whatsapp'));
+  assert.ok(a.isPackageName('com.google.android.apps.maps'));
+  assert.ok(!a.isPackageName('whatsapp'));
+  assert.ok(!a.isPackageName('com.x;reboot'));
+  assert.ok(!a.isPackageName('com..x'));
+  assert.deepEqual(a.parsePackages('package:com.whatsapp\r\npackage:org.telegram.messenger\nrusak\n'), ['com.whatsapp', 'org.telegram.messenger']);
+});
+
+test('parseDiskstats membaca ukuran per app', () => {
+  const out = `Latency: 1ms [512B Data Write]
+Data-Free: 1000K / 2000K total = 50% free
+Package Names: ["com.whatsapp","org.telegram.messenger","rusak;x"]
+App Sizes: [52428800,40000000,1]
+App Data Sizes: [1073741824,200000000,1]
+Cache Sizes: [104857600,5000000,1]
+Other: 0
+`;
+  const m = a.parseDiskstats(out);
+  assert.deepEqual(m.get('com.whatsapp'), { appSize: 52428800, dataSize: 1073741824, cacheSize: 104857600 });
+  assert.equal(m.size, 2);
+  assert.equal(a.parseDiskstats('').size, 0);
+  assert.equal(a.parseDiskstats('Package Names: [rusak').size, 0);
+});
+
+test('cleanApps menyaring data dari HP', () => {
+  assert.deepEqual(a.cleanApps([
+    { pkg: 'com.whatsapp', label: 'WhatsApp', system: false, version: '2.26', extra: 'x' },
+    { pkg: 'com.whatsapp', label: 'Ganda' },
+    { pkg: 'bukan paket', label: 'X' },
+    null,
+    { pkg: 'com.android.chrome', system: true },
+  ]), [
+    { pkg: 'com.whatsapp', label: 'WhatsApp', system: false, version: '2.26' },
+    { pkg: 'com.android.chrome', label: 'com.android.chrome', system: true, version: '' },
+  ]);
+  assert.equal(a.cleanApps('x'), null);
+});
+
+test('appWindowArgs dan screenArgs', () => {
+  assert.deepEqual(a.appWindowArgs('com.whatsapp', 'WhatsApp · oneLink', 34),
+    ['--new-display', '--no-vd-destroy-content', '--start-app=com.whatsapp', '--window-title', 'WhatsApp · oneLink']);
+  assert.deepEqual(a.appWindowArgs('com.whatsapp', 'W', 28, 'off'), ['--start-app=com.whatsapp', '--window-title', 'W', '--no-audio']);
+  assert.deepEqual(a.screenArgs(true), ['--turn-screen-off', '--stay-awake']);
+  assert.deepEqual(a.screenArgs(false), []);
+});

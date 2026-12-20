@@ -45,7 +45,7 @@ test('HP terpercaya bisa mengirim notifikasi', () =>
   withServer(async (base, got) => {
     const r = await phoneSend(base, { key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false });
     assert.deepEqual(r, { stage: 'notify', status: 204 });
-    assert.deepEqual(got, [{ deviceId: ID, key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false, canReply: false, call: false }]);
+    assert.deepEqual(got, [{ deviceId: ID, key: 'k1', app: 'WhatsApp', pkg: '', title: 'Rina', text: 'Halo', removed: false, canReply: false, call: false }]);
     await phoneSend(base, { key: 'k2', app: 'WhatsApp', title: 'Rina', text: 'Halo', canReply: true });
     assert.equal(got[1].canReply, true);
   }));

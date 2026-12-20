@@ -1,5 +1,6 @@
 // Galeri foto dan video HP: album, filter, pencarian cerdas, pratinjau cepat, dan penampil.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pressable, View } from 'react-native';
 import { Button, Card, Chips, SearchBar, Sentinel, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
@@ -106,6 +107,7 @@ function Viewer({ serial, album, list, index, setIndex, save }) {
   useEffect(() => {
     const key = (e) => {
       if (e.key === 'Escape') setIndex(null);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') e.preventDefault(); // jangan menggulir halaman di belakang
       if (e.key === 'ArrowRight') setIndex((i) => Math.min(list.length - 1, i + 1));
       if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
     };
@@ -115,8 +117,8 @@ function Viewer({ serial, album, list, index, setIndex, save }) {
 
   if (!item) return null;
   return (
-    <View dataSet={{ backdrop: 1 }} role="dialog" aria-label={item.name}
-      style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(31,29,27,0.86)', zIndex: 50, padding: space.l, gap: space.m }}>
+    <View dataSet={{ backdrop: 1 }} role="dialog" aria-modal="true" aria-label={item.name}
+      style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(31,29,27,0.86)', zIndex: 50, padding: space.l, gap: space.m, overscrollBehavior: 'contain' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
         <View style={{ flex: 1 }}>
           <T numberOfLines={1} style={{ color: color.paper, fontWeight: '700' }}>{item.name}</T>
@@ -223,8 +225,11 @@ export default function Gallery({ device, act }) {
         </>
       )}
 
-      {open !== null && (
-        <Viewer serial={serial} album={album} list={results} index={open} setIndex={setOpen} save={save} />
+      {/* Dirender ke body agar selalu menutupi jendela, di posisi gulir mana pun.
+          Elemen halaman yang beranimasi (transform) membuat position: fixed ikut tergulir. */}
+      {open !== null && createPortal(
+        <Viewer serial={serial} album={album} list={results} index={open} setIndex={setOpen} save={save} />,
+        document.body,
       )}
     </View>
   );

@@ -205,3 +205,59 @@ export function parseMdns(out) {
   }
   return list;
 }
+
+// ---------- Aplikasi ----------
+
+export const isPackageName = (s) => typeof s === 'string' && s.length <= 200 && /^[a-zA-Z][\w]*(\.[a-zA-Z_][\w]*)+$/.test(s);
+
+/** Nama paket dari `pm list packages`. */
+export const parsePackages = (out) =>
+  out.split('\n').map((l) => l.trim().replace(/^package:/, '')).filter(isPackageName);
+
+/** Ukuran per app dari `dumpsys diskstats`: Map paket -> {appSize, dataSize, cacheSize} (byte). */
+export function parseDiskstats(out) {
+  const arr = (label) => {
+    const m = out.match(new RegExp(`^${label}: (\\[.*\\])\\s*$`, 'm'));
+    try {
+      return m ? JSON.parse(m[1]) : [];
+    } catch {
+      return [];
+    }
+  };
+  const names = arr('Package Names');
+  const app = arr('App Sizes');
+  const data = arr('App Data Sizes');
+  const cache = arr('Cache Sizes');
+  const map = new Map();
+  names.forEach((pkg, i) => {
+    if (!isPackageName(pkg)) return;
+    const n = (v) => (Number.isFinite(v) ? v : 0);
+    map.set(pkg, { appSize: n(app[i]), dataSize: n(data[i]), cacheSize: n(cache[i]) });
+  });
+  return map;
+}
+
+/** Bersihkan daftar app dari HP: hanya bidang yang dikenal dan nama paket yang valid. */
+export function cleanApps(list) {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  return list.filter((a) => a && isPackageName(a.pkg) && !seen.has(a.pkg) && seen.add(a.pkg)).map((a) => ({
+    pkg: a.pkg,
+    label: String(a.label || a.pkg).slice(0, 80),
+    system: a.system === true,
+    version: String(a.version ?? '').slice(0, 40),
+  }));
+}
+
+export const screenArgs = (off) => (off ? ['--turn-screen-off', '--stay-awake'] : []);
+
+/** Argumen scrcpy untuk membuka satu app di jendelanya sendiri. */
+export function appWindowArgs(pkg, title, sdk, audio = 'desktop') {
+  const virtual = sdk == null || sdk >= 29; // layar virtual baru: Android 10+
+  return [
+    ...(virtual ? ['--new-display', '--no-vd-destroy-content'] : []),
+    `--start-app=${pkg}`,
+    '--window-title', title,
+    ...audioArgs(audio, sdk),
+  ];
+}

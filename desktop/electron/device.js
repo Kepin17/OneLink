@@ -381,13 +381,14 @@ export async function usbToWifi(serial) {
 
 // ---------- Mirror dan rekam ----------
 
-const running = { mirror: new Map(), record: new Map() };
+// mirror dan record dikunci per serial; apps per `${serial}|${paket}` (satu jendela per app)
+const running = { mirror: new Map(), record: new Map(), apps: new Map() };
 let onSession = () => {};
 export const watchSessions = (fn) => (onSession = fn);
-export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()] });
+export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()], apps: [...running.apps.keys()] });
 
-function start(kind, serial, args) {
-  if (running[kind].has(serial)) return;
+function start(kind, key, args, serial = key) {
+  if (running[kind].has(key)) return;
   const child = spawn(tool('scrcpy'), ['--serial', serial, ...args], {
     env: { ...process.env, ADB: tool('adb') },
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -395,27 +396,31 @@ function start(kind, serial, args) {
   let log = '';
   child.stderr.on('data', (b) => (log = (log + b).slice(-600)));
   const done = (error) => {
-    if (running[kind].get(serial) !== child) return;
-    running[kind].delete(serial);
+    if (running[kind].get(key) !== child) return;
+    running[kind].delete(key);
     onSession(sessions(), error);
   };
   child.on('error', () => done('scrcpy tidak ditemukan (lihat README)'));
   child.on('exit', (code) => done(code ? log.trim() : null));
-  running[kind].set(serial, child);
+  running[kind].set(key, child);
   onSession(sessions(), null);
 }
 
-const stop = (kind, serial) => running[kind].get(serial)?.kill('SIGINT');
+const stop = (kind, key) => running[kind].get(key)?.kill('SIGINT');
 export const stopAll = (serial) => {
   stop('mirror', serial);
   stop('record', serial);
+  for (const key of running.apps.keys()) if (key.startsWith(`${serial}|`)) stop('apps', key);
 };
 
-/** Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai. */
-export const mirror = (serial, audio = 'desktop') => {
+/**
+ * Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai.
+ * `screenOff`: layar HP dimatikan selama mirroring (hemat baterai); tekan tombol power HP untuk menyalakannya.
+ */
+export const mirror = (serial, audio = 'desktop', screenOff = false) => {
   const d = trusted(serial);
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
-  start('mirror', serial, ['--window-title', 'oneLink', ...A.audioArgs(audio, d.sdk)]);
+  start('mirror', serial, ['--window-title', 'oneLink', ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff)]);
 };
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
@@ -734,4 +739,87 @@ export async function scan() {
   }
   const connected = [...devices.keys()];
   return [...found.values()].filter((s) => !connected.some((serial) => serial === s.address || serial.startsWith(s.name)));
+}
+
+// ---------- Aplikasi HP ----------
+
+/**
+ * Daftar app yang bisa dibuka. Diambil dari app oneLink di HP (nama dan ikon asli);
+ * jika app HP versi lama, jatuh ke `pm list packages -3` (nama paket saja).
+ * Ukuran diambil dari `dumpsys diskstats` (diperbarui sistem secara berkala, bisa sedikit tertinggal).
+ */
+export async function listApps(serial) {
+  const d = trusted(serial);
+  let apps = null;
+  const r = await sendText(d, 'APPS_LIST', 'apps', { nonce: randomBytes(8).toString('hex') }).catch(() => '');
+  if (r.startsWith('ok:')) {
+    try {
+      apps = A.cleanApps(JSON.parse(Buffer.from(r.slice(3), 'base64').toString('utf8')));
+    } catch {
+      apps = null;
+    }
+  }
+  if (!apps) {
+    const out = await on(serial, ['shell', 'pm', 'list', 'packages', '-3']);
+    apps = A.parsePackages(out).map((pkg) => ({ pkg, label: pkg, system: false, version: '', fallback: true }));
+  }
+  const sizes = A.parseDiskstats(await on(serial, ['shell', 'dumpsys', 'diskstats'], { timeout: 15_000 }).catch(() => ''));
+  return apps
+    .filter((a) => a.pkg !== 'com.onelink')
+    .map((a) => ({ ...a, ...(sizes.get(a.pkg) ?? {}) }))
+    .sort((x, y) => x.label.localeCompare(y.label, 'id'));
+}
+
+const icons = new Map(); // `${serial}|${paket}` -> data URL, hanya di memori
+
+/** Ikon app (PNG kecil) dari app oneLink di HP. null jika tidak tersedia. */
+export async function appIcon(serial, pkg) {
+  const d = trusted(serial);
+  if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
+  const key = `${serial}|${pkg}`;
+  if (icons.has(key)) return icons.get(key);
+  const r = await sendText(d, 'APP_ICON', 'icon', { pkg }).catch(() => '');
+  const url = r.startsWith('ok:') && r.length > 3 ? `data:image/png;base64,${r.slice(3)}` : null;
+  if (icons.size > 500) icons.delete(icons.keys().next().value);
+  icons.set(key, url);
+  return url;
+}
+
+/**
+ * Buka app di jendela sendiri. Android 10+ memakai layar virtual baru (app lain di HP tidak
+ * terganggu); versi lama membuka app di layar utama lalu mirroring layar itu.
+ */
+export function openApp(serial, pkg, label = pkg, audio = 'desktop') {
+  const d = trusted(serial);
+  if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
+  if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
+  const busy = running.mirror.has(serial) || [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`));
+  const title = `${String(label).slice(0, 60)} · oneLink`;
+  start('apps', `${serial}|${pkg}`, A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), serial);
+}
+
+export const closeApp = (serial, pkg) => stop('apps', `${serial}|${pkg}`);
+
+/** Aksi manajer app: stop (paksa berhenti), info (buka halaman info app di HP), uninstall. */
+export async function appAction(serial, pkg, action) {
+  trusted(serial);
+  if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
+  if (pkg === 'com.onelink') throw new Error('App oneLink tidak bisa diubah dari sini');
+  if (action === 'stop') return void (await on(serial, ['shell', 'am', 'force-stop', pkg]));
+  if (action === 'info') {
+    return void (await on(serial, ['shell', 'am', 'start', '-a', 'android.settings.APPLICATION_DETAILS_SETTINGS', '-d', `package:${pkg}`]));
+  }
+  if (action === 'uninstall') {
+    const out = await on(serial, ['uninstall', pkg], { timeout: 60_000 });
+    if (!/Success/.test(out)) throw new Error(out.trim() || 'Gagal menghapus app');
+    icons.delete(`${serial}|${pkg}`);
+    return;
+  }
+  throw new Error('Aksi tidak dikenal');
+}
+
+/** Bersihkan cache semua app (Android tidak menyediakan hapus cache per app lewat adb). */
+export async function trimCaches(serial) {
+  trusted(serial);
+  await on(serial, ['shell', 'pm', 'trim-caches', '999G'], { timeout: 120_000 });
 }

@@ -54,7 +54,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
           onClipboard({ deviceId: id, text: clip });
         } else {
           onNotification({
-            deviceId: id, key: text(n.key), app: text(n.app), title: text(n.title), text: text(n.text),
+            deviceId: id, key: text(n.key), app: text(n.app), pkg: text(n.pkg, 200), title: text(n.title), text: text(n.text),
             removed: n.removed === true, canReply: n.canReply === true, call: n.call === true,
           });
         }

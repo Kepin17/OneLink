@@ -11,7 +11,8 @@ import Gallery from './screens/Gallery.jsx';
 import Sms from './screens/Sms.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
-import { mergeNote } from './notes.js';
+import { addHistory, mergeNote } from './notes.js';
+import Apps from './screens/Apps.jsx';
 
 const PAGES = [
   ['接続', 'Sambung', Connect],
@@ -19,6 +20,7 @@ const PAGES = [
   ['写真', 'Galeri', Gallery],
   ['書類', 'File', Files],
   ['文', 'SMS', Sms],
+  ['器', 'Aplikasi', Apps],
   ['通知', 'Notifikasi', Notifications],
 ];
 const ITEM = 52;
@@ -34,10 +36,13 @@ export default function App() {
   const [agreed, setAgreed] = useState(false);
   const [toast, setToast] = useState(null);
   const [adbError, setAdbError] = useState(null);
+  const [history, setHistory] = useState([]); // riwayat notifikasi, hanya di memori
+  const [muted, setMutedList] = useState([]);
   const [call, setCall] = useState(null);
   const [dropping, setDropping] = useState(false);
 
   useEffect(() => {
+    link.getSettings().then((s) => setMutedList(s.mutedApps));
     link.state().then((s) => {
       setDevices(s.devices);
       setSessions(s.sessions);
@@ -57,7 +62,10 @@ export default function App() {
         setAgreed(false);
         setCode(c);
       }),
-      link.on('notification', (n) => setNotes((list) => mergeNote(list, n))),
+      link.on('notification', (n) => {
+        setHistory((h) => addHistory(h, n));
+        if (!n.muted || n.removed) setNotes((list) => mergeNote(list, n)); // app yang dibisukan hanya masuk riwayat
+      }),
     ];
     return () => off.forEach((f) => f());
   }, []);
@@ -99,6 +107,14 @@ export default function App() {
     } catch (e) {
       setToast(e.message);
     }
+  };
+
+  /** Bisukan atau nyalakan notifikasi satu app (disimpan di pengaturan desktop). */
+  const setMuted = async (id, m) => {
+    const s = await act(() => link.setMuted(id, m), m ? 'Notifikasi app ini dibisukan' : 'Notifikasi app ini dinyalakan lagi');
+    if (!s) return;
+    setMutedList(s.mutedApps);
+    if (m) setNotes((l) => l.filter((x) => (x.pkg || x.app) !== id));
   };
 
   const pair = async (serial) => {
@@ -150,14 +166,16 @@ export default function App() {
         <View style={{ flex: 1, padding: space.xl, overflow: 'hidden' }}>
           <View dataSet={{ page: 1 }} style={{ flex: 1 }}>
             <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))} />
+              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
+              history={history} muted={muted} setMuted={setMuted} />
           </View>
         </View>
       ) : (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
           <View dataSet={{ page: 1 }}>
             <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))} />
+              pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
+              history={history} muted={muted} setMuted={setMuted} />
           </View>
         </ScrollView>
       )}

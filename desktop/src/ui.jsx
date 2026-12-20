@@ -1,5 +1,6 @@
 // Komponen dasar bertema washi.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import theme from '../../shared/theme.js';
 
@@ -61,6 +62,32 @@ export function TextButton({ title, onPress, disabled, light, big }) {
         {title}
       </T>
     </Pressable>
+  );
+}
+
+/**
+ * Dialog konfirmasi untuk tindakan yang tidak bisa dibatalkan (mis. hapus app).
+ * Dirender ke body agar selalu di tengah jendela.
+ */
+export function ConfirmDialog({ title, message, confirm = 'Hapus', onConfirm, onCancel }) {
+  useEffect(() => {
+    const key = (e) => e.key === 'Escape' && onCancel();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onCancel]);
+  return createPortal(
+    <View dataSet={{ backdrop: 1 }} style={{ position: 'fixed', inset: 0, zIndex: 60, backgroundColor: 'rgba(31,29,27,0.32)', justifyContent: 'center', alignItems: 'center' }}>
+      <View dataSet={{ sheet: 1 }} role="alertdialog" aria-label={title}
+        style={{ backgroundColor: color.paper, borderRadius: 24, padding: space.l, gap: space.m, width: 400, maxWidth: '90%' }}>
+        <T style={{ fontFamily: serif, fontSize: 20 }}>{title}</T>
+        <T style={{ color: color.mist }}>{message}</T>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
+          <Button kind="ghost" title="Batal" onPress={onCancel} />
+          <Button title={confirm} onPress={onConfirm} />
+        </View>
+      </View>
+    </View>,
+    document.body,
   );
 }
 

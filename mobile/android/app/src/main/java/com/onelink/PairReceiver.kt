@@ -59,6 +59,14 @@ class PairReceiver : BroadcastReceiver() {
         val (to, text) = verified(store, intent, "sms-send", "to", "text") ?: run { resultData = "denied"; return }
         resultData = Sms.send(context, to, text)
       }
+      "com.onelink.APPS_LIST" -> {
+        verified(store, intent, "apps", "nonce") ?: run { resultData = "denied"; return }
+        resultData = "ok:" + Base64.encodeToString(Apps.list(context).toByteArray(), Base64.NO_WRAP)
+      }
+      "com.onelink.APP_ICON" -> {
+        val (pkg) = verified(store, intent, "icon", "pkg") ?: run { resultData = "denied"; return }
+        resultData = Apps.icon(context, pkg)?.let { "ok:$it" } ?: "gone"
+      }
       "com.onelink.RING" -> {
         verified(store, intent, "ring", "nonce") ?: run { resultData = "denied"; return }
         Ringer.start(context)
