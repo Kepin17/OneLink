@@ -1,0 +1,75 @@
+// Proses utama Electron: jendela, IPC, notifikasi sistem.
+import { app, BrowserWindow, ipcMain, Notification, shell } from 'electron';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as dev from './device.js';
+import { startNotifyServer } from './notify.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+let window;
+const send = (channel, data) => window?.webContents.send(channel, data);
+
+// Hanya fungsi di daftar ini yang bisa dipanggil antarmuka
+const api = {
+  state: () => ({ devices: [...dev.devices.values()], sessions: dev.sessions() }),
+  pair: (serial) => dev.pair(serial, (code) => send('code', code)),
+  answerPairing: dev.answerPairing,
+  forget: dev.forget,
+  wifiPair: dev.wifiPair,
+  wifiConnect: dev.wifiConnect,
+  usbToWifi: dev.usbToWifi,
+  mirror: dev.mirror,
+  record: dev.record,
+  screenshot: dev.screenshot,
+  listFiles: dev.listFiles,
+  pushFiles: dev.pushFiles,
+  pullFile: dev.pullFile,
+  openFolder: (name) => {
+    if (!['pictures', 'videos', 'downloads'].includes(name)) return;
+    return shell.openPath(path.join(app.getPath(name), 'oneLink'));
+  },
+};
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 980,
+    height: 680,
+    minWidth: 760,
+    minHeight: 560,
+    backgroundColor: '#F5F0E6',
+    title: 'oneLink',
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (e) => e.preventDefault());
+  if (process.env.VITE_URL) window.loadURL(process.env.VITE_URL);
+  else window.loadFile(path.join(here, '../dist/index.html'));
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.whenReady().then(() => {
+    for (const [name, fn] of Object.entries(api)) {
+      ipcMain.handle(name, async (_e, ...args) => {
+        // Error dikirim sebagai nilai supaya pesannya tidak dibungkus Electron
+        try {
+          return { value: await fn(...args) };
+        } catch (e) {
+          return { error: e.stderr?.toString().trim() || e.message };
+        }
+      });
+    }
+    createWindow();
+    dev.watchDevices((list) => send('devices', list));
+    dev.watchSessions((sessions, error) => send('sessions', { sessions, error }));
+    startNotifyServer((n) => {
+      send('notification', n);
+      if (!n.removed) new Notification({ title: n.title || n.app, body: n.text }).show();
+    });
+  });
+  app.on('window-all-closed', () => {
+    for (const serial of dev.devices.keys()) dev.stopAll(serial);
+    app.quit();
+  });
+}

@@ -1,0 +1,92 @@
+# oneLink
+
+Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel USB atau WiFi yang sama. Tema Washi Zen.
+
+## Fitur
+
+1. Mirror layar HP dan kendalikan dengan mouse serta keyboard (mesin [scrcpy](https://github.com/Genymobile/scrcpy)).
+2. Sambung lewat kabel atau WiFi.
+3. Pencocokan kode 6 digit saat pertama kali tersambung.
+4. Screenshot dan rekam layar.
+5. Kirim dan ambil file di folder Download.
+6. Notifikasi HP tampil di desktop.
+
+## Isi project
+
+| Folder | Isi |
+| --- | --- |
+| `desktop/` | Electron, Vite, React Native Web |
+| `mobile/` | App Android (React Native dan Kotlin) |
+| `shared/` | Tema bersama |
+
+## Yang dibutuhkan
+
+1. Node 22 ke atas.
+2. Untuk membangun APK: JDK 17 dan Android SDK.
+3. HP Android dengan USB debugging aktif.
+
+## Menjalankan
+
+Bangun APK (desktop memasangnya otomatis ke HP saat pencocokan pertama):
+
+```bash
+cd mobile && npm install && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 npm run apk
+```
+
+Jalankan desktop:
+
+```bash
+cd desktop && npm install && npm run scrcpy && npm start
+```
+
+Jika Electron mengeluh binary belum ada, jalankan sekali:
+
+```bash
+node desktop/node_modules/electron/install.js
+```
+
+## Cara pakai
+
+1. Di HP, aktifkan Opsi Pengembang (ketuk Nomor Versi tujuh kali), lalu nyalakan USB debugging.
+2. Colok kabel, izinkan debugging di layar HP.
+3. Di desktop tekan **Cocokkan kode**. Pastikan 6 digit di desktop dan HP sama, lalu tekan **Cocok** di keduanya.
+4. Untuk notifikasi, buka app oneLink di HP, tekan **Atur akses notifikasi**, lalu aktifkan oneLink.
+
+Untuk WiFi tanpa kabel (Android 11 ke atas), pakai form **Tanpa kabel**. Jika sudah tersambung kabel, tekan **Pindah ke WiFi** (berlaku sampai HP dinyalakan ulang).
+
+Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, Video, dan Unduhan.
+
+## Keamanan
+
+1. Fitur terkunci sampai kode dicocokkan di kedua perangkat. Kode berlaku 60 detik.
+2. Sambungan berikutnya dibuktikan dengan token rahasia (HMAC). Token di desktop dienkripsi dengan keyring sistem, atau disimpan dengan izin 0600 jika keyring tidak tersedia.
+3. Server notifikasi hanya mendengar di `127.0.0.1` dan notifikasi tidak disimpan ke disk.
+4. Perintah pencocokan di HP hanya bisa dikirim oleh adb.
+
+Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer yang sudah diizinkan USB debugging tetap bisa mengakses HP. Mode **Pindah ke WiFi** membuka port adb di jaringan sampai HP dinyalakan ulang, jadi pakai di jaringan yang Anda percaya.
+
+## Kemasan
+
+```bash
+cd desktop && npm run dist:linux
+```
+
+Jalankan hasilnya dari `desktop/release/`. Jika muncul galat `libfuse.so.2`, pasang FUSE 2 (`sudo apt install libfuse2t64`) atau jalankan:
+
+```bash
+./desktop/release/oneLink-1.0.0.AppImage --appimage-extract-and-run
+```
+
+Untuk Windows, jalankan di komputer Windows:
+
+```bash
+cd desktop && npm run scrcpy -- win && npm run dist:win
+```
+
+APK saat ini ditandatangani dengan kunci debug. Buat kunci rilis sendiri sebelum dibagikan ke orang lain.
+
+## Pengujian
+
+```bash
+cd desktop && npm test
+```

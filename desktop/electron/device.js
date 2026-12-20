@@ -1,0 +1,322 @@
+// Semua yang menyentuh HP: adb, scrcpy, pencocokan kode, file, rekam.
+import { execFile, spawn } from 'node:child_process';
+import { randomBytes, randomInt } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { app, safeStorage } from 'electron';
+import * as A from './adb.js';
+
+const run = promisify(execFile);
+export const PORT = 47800;
+const PKG = 'com.onelink';
+const CODE_TTL = 60_000;
+const here = path.dirname(fileURLToPath(import.meta.url));
+const win = process.platform === 'win32';
+
+// Utamakan scrcpy dan adb bawaan (vendor/ atau resources), lalu PATH.
+function tool(name) {
+  const file = win ? `${name}.exe` : name;
+  const dir = app.isPackaged
+    ? path.join(process.resourcesPath, 'scrcpy')
+    : path.join(here, '..', 'vendor', `scrcpy-${win ? 'win' : 'linux'}`);
+  const bundled = path.join(dir, file);
+  return existsSync(bundled) ? bundled : file;
+}
+
+const apkPath = () =>
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'onelink.apk')
+    : path.join(here, '../../mobile/android/app/build/outputs/apk/release/app-release.apk');
+
+async function adb(args, opts = {}) {
+  const { stdout } = await run(tool('adb'), args, { maxBuffer: 64 * 1024 * 1024, timeout: 30_000, ...opts });
+  return stdout;
+}
+const on = (serial, args, opts) => adb(['-s', serial, ...args], opts);
+
+// ---------- Kepercayaan (token per HP) ----------
+
+const trustFile = () => path.join(app.getPath('userData'), 'trust.json');
+const readTrust = () => {
+  try {
+    return JSON.parse(readFileSync(trustFile(), 'utf8'));
+  } catch {
+    return {};
+  }
+};
+const writeTrust = (t) => writeFileSync(trustFile(), JSON.stringify(t), { mode: 0o600 });
+
+export function getToken(id) {
+  const e = readTrust()[id];
+  if (!e) return null;
+  try {
+    return e.enc ? safeStorage.decryptString(Buffer.from(e.token, 'base64')) : e.token;
+  } catch {
+    return null;
+  }
+}
+
+function saveToken(id, token) {
+  // ponytail: tanpa keyring Linux, token disimpan polos dengan izin 0600
+  const enc = safeStorage.isEncryptionAvailable();
+  const t = readTrust();
+  t[id] = { enc, token: enc ? safeStorage.encryptString(token).toString('base64') : token };
+  writeTrust(t);
+}
+
+// ---------- Daftar perangkat ----------
+
+/** serial -> {serial, state, model, id, status: unauthorized|offline|verifying|new|ready} */
+export const devices = new Map();
+let onChange = () => {};
+export const watchDevices = (fn) => {
+  onChange = fn;
+  poll();
+};
+const emit = () => onChange([...devices.values()]);
+
+async function broadcast(serial, action, extras = {}) {
+  const args = ['shell', 'am', 'broadcast', '--include-stopped-packages', '-n', `${PKG}/.PairReceiver`, '-a', `${PKG}.${action}`];
+  for (const [k, v] of Object.entries(extras)) args.push('--es', k, v);
+  return A.parseBroadcast(await on(serial, args));
+}
+
+/** Minta HP membuktikan bahwa ia memegang token yang sama. */
+async function proves(serial, token) {
+  const nonce = randomBytes(16).toString('hex');
+  const reply = await broadcast(serial, 'STATUS', { nonce });
+  return { reply, ok: A.sameMac(reply, `ok:${A.hmac(token, `phone:${nonce}`)}`) };
+}
+
+async function ready(d) {
+  d.status = 'ready';
+  // HP mengakses server notifikasi di localhost miliknya sendiri
+  await on(d.serial, ['reverse', `tcp:${PORT}`, `tcp:${PORT}`]).catch(() => {});
+}
+
+async function identify(d) {
+  d.id = (await on(d.serial, ['shell', 'getprop', 'ro.serialno'])).trim();
+  if (!A.isDeviceId(d.id)) d.id = d.serial;
+  const token = getToken(d.id);
+  if (token && (await proves(d.serial, token)).ok) await ready(d);
+  else d.status = 'new';
+}
+
+async function poll() {
+  try {
+    const list = A.parseDevices(await adb(['devices', '-l']));
+    let changed = false;
+    for (const serial of devices.keys()) {
+      if (!list.some((l) => l.serial === serial)) {
+        devices.delete(serial);
+        stopAll(serial);
+        changed = true;
+      }
+    }
+    for (const l of list) {
+      let d = devices.get(l.serial);
+      if (d?.state === l.state) continue;
+      d = { ...l, id: null, status: l.state === 'device' ? 'verifying' : l.state };
+      devices.set(l.serial, d);
+      changed = true;
+      if (l.state === 'device') {
+        identify(d).catch(() => (d.status = 'new')).finally(emit);
+      }
+    }
+    if (changed) emit();
+  } catch (e) {
+    console.error('adb:', e.message);
+  }
+  setTimeout(poll, 2000);
+}
+
+/** Gerbang keamanan: semua fitur lewat sini. */
+function trusted(serial) {
+  const d = devices.get(serial);
+  if (d?.status !== 'ready') throw new Error('Perangkat belum dicocokkan');
+  return d;
+}
+
+export const trustedById = (id) => [...devices.values()].some((d) => d.id === id && d.status === 'ready');
+
+// ---------- Pencocokan kode ----------
+
+let pairing = null; // {serial, desktopAnswer}
+
+export function answerPairing(match) {
+  if (pairing) pairing.desktopAnswer = match === true;
+}
+
+/** Tampilkan kode yang sama di dua layar, lalu tunggu "Cocok" dari keduanya. */
+export async function pair(serial, show) {
+  const d = devices.get(serial);
+  if (!d || !['new', 'ready'].includes(d.status) || pairing) throw new Error('Perangkat belum siap dicocokkan');
+  const session = (pairing = { serial, desktopAnswer: null });
+  try {
+    const installed = (await on(serial, ['shell', 'pm', 'list', 'packages', PKG])).includes(`package:${PKG}`);
+    if (!installed) {
+      if (!existsSync(apkPath())) throw new Error('APK oneLink belum dibangun (lihat README)');
+      await on(serial, ['install', apkPath()], { timeout: 120_000 });
+    }
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const token = randomBytes(32).toString('hex');
+    await broadcast(serial, 'PAIR', { code, token, id: d.id });
+    await on(serial, ['shell', 'am', 'start', '-n', `${PKG}/.MainActivity`]);
+    show(code);
+
+    const deadline = Date.now() + CODE_TTL;
+    let phoneOk = false;
+    while (Date.now() < deadline) {
+      if (session.desktopAnswer === false) throw new Error('Dibatalkan: kode tidak cocok');
+      if (!phoneOk) {
+        const r = await proves(serial, token);
+        if (r.reply === 'rejected') throw new Error('Ditolak di HP: kode tidak cocok');
+        phoneOk = r.ok;
+      }
+      if (phoneOk && session.desktopAnswer) {
+        saveToken(d.id, token);
+        await ready(d);
+        emit();
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    throw new Error('Waktu habis, silakan ulangi');
+  } catch (e) {
+    await broadcast(serial, 'FORGET').catch(() => {});
+    throw e;
+  } finally {
+    pairing = null;
+  }
+}
+
+export async function forget(serial) {
+  const d = trusted(serial);
+  const t = readTrust();
+  delete t[d.id];
+  writeTrust(t);
+  stopAll(serial);
+  await broadcast(serial, 'FORGET').catch(() => {});
+  await on(serial, ['reverse', '--remove', `tcp:${PORT}`]).catch(() => {});
+  d.status = 'new';
+  emit();
+}
+
+// ---------- WiFi ----------
+
+async function connect(address) {
+  const out = await adb(['connect', address]);
+  if (!/connected to/.test(out)) throw new Error(out.trim() || 'Gagal tersambung');
+}
+
+export async function wifiPair(address, code, connectAddress) {
+  if (!A.isAddress(address) || !A.isPairCode(code)) throw new Error('Alamat atau kode tidak valid');
+  if (connectAddress && !A.isAddress(connectAddress)) throw new Error('Alamat sambung tidak valid');
+  const out = await adb(['pair', address, code]);
+  if (!/Successfully paired/.test(out)) throw new Error(out.trim() || 'Pairing gagal');
+  // Tanpa alamat sambung, adb biasanya menyambung sendiri lewat mDNS
+  if (connectAddress) await connect(connectAddress);
+}
+
+export const wifiConnect = async (address) => {
+  if (!A.isAddress(address)) throw new Error('Format alamat: 192.168.1.5:5555');
+  await connect(address);
+};
+
+export async function usbToWifi(serial) {
+  trusted(serial);
+  const ip = A.parseIp(await on(serial, ['shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']));
+  if (!ip) throw new Error('HP belum tersambung ke WiFi');
+  await on(serial, ['tcpip', '5555']);
+  await new Promise((r) => setTimeout(r, 2500));
+  await connect(`${ip}:5555`);
+}
+
+// ---------- Mirror dan rekam ----------
+
+const running = { mirror: new Map(), record: new Map() };
+let onSession = () => {};
+export const watchSessions = (fn) => (onSession = fn);
+export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()] });
+
+function start(kind, serial, args) {
+  if (running[kind].has(serial)) return;
+  const child = spawn(tool('scrcpy'), ['--serial', serial, ...args], {
+    env: { ...process.env, ADB: tool('adb') },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let log = '';
+  child.stderr.on('data', (b) => (log = (log + b).slice(-600)));
+  const done = (error) => {
+    if (running[kind].get(serial) !== child) return;
+    running[kind].delete(serial);
+    onSession(sessions(), error);
+  };
+  child.on('error', () => done('scrcpy tidak ditemukan (lihat README)'));
+  child.on('exit', (code) => done(code ? log.trim() : null));
+  running[kind].set(serial, child);
+  onSession(sessions(), null);
+}
+
+const stop = (kind, serial) => running[kind].get(serial)?.kill('SIGINT');
+export const stopAll = (serial) => {
+  stop('mirror', serial);
+  stop('record', serial);
+};
+
+export const mirror = (serial) => {
+  trusted(serial);
+  start('mirror', serial, ['--window-title', 'oneLink']);
+};
+
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
+const outDir = (base) => {
+  const dir = path.join(app.getPath(base), 'oneLink');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+export function record(serial, on_) {
+  trusted(serial);
+  if (!on_) return stop('record', serial);
+  // mkv tetap bisa diputar walau proses dimatikan paksa (penting di Windows)
+  const file = path.join(outDir('videos'), `rekam_${stamp()}.mkv`);
+  start('record', serial, ['--no-window', '--no-playback', '--no-control', '--record', file]);
+  return file;
+}
+
+export async function screenshot(serial) {
+  trusted(serial);
+  const png = await on(serial, ['exec-out', 'screencap', '-p'], { encoding: 'buffer' });
+  const file = path.join(outDir('pictures'), `layar_${stamp()}.png`);
+  writeFileSync(file, png);
+  return file;
+}
+
+// ---------- File ----------
+
+const REMOTE = '/sdcard/Download';
+
+export async function listFiles(serial) {
+  trusted(serial);
+  return A.parseFiles(await on(serial, ['shell', 'ls', '-1Ap', `${REMOTE}/`]));
+}
+
+export async function pushFiles(serial, paths) {
+  trusted(serial);
+  for (const p of paths) {
+    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('File tidak valid');
+    await on(serial, ['push', p, `${REMOTE}/`], { timeout: 0 });
+  }
+}
+
+export async function pullFile(serial, name) {
+  trusted(serial);
+  if (!A.isFileName(name)) throw new Error('Nama file tidak valid');
+  let dest = path.join(outDir('downloads'), name);
+  if (existsSync(dest)) dest = path.join(outDir('downloads'), `${stamp()}_${name}`);
+  await on(serial, ['pull', `${REMOTE}/${name}`, dest], { timeout: 0 });
+  return dest;
+}

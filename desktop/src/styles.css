@@ -1,0 +1,36 @@
+/* Gerak ala Apple. Hanya transform dan opacity yang dianimasikan. */
+:root { --ease: cubic-bezier(0.32, 0.72, 0, 1); }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body { background: #f5f0e6; -webkit-font-smoothing: antialiased; user-select: none; }
+
+/* Motif ombak seigaiha, sangat tipis */
+[data-pattern] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' fill='none' stroke='%232B4162' stroke-opacity='.09'%3E%3Cg id='w'%3E%3Ccircle cx='24' cy='24' r='23'/%3E%3Ccircle cx='24' cy='24' r='16'/%3E%3Ccircle cx='24' cy='24' r='9'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Pindah layar: View Transitions */
+[data-page] { view-transition-name: page; }
+::view-transition-old(page) { animation: out 180ms var(--ease) both; }
+::view-transition-new(page) { animation: in 420ms var(--ease) both; }
+@keyframes out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes in { from { opacity: 0; transform: translateY(14px); } }
+
+/* Item daftar, sheet, dan digit kode */
+[data-item] { animation: in 420ms var(--ease) both; }
+[data-backdrop] { backdrop-filter: blur(14px); animation: fade 260ms ease both; }
+[data-sheet] { animation: sheet 520ms var(--ease) both; }
+[data-digit] { animation: in 480ms var(--ease) both; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes sheet { from { opacity: 0; transform: translateY(60%) scale(0.96); } }
+
+/* Lingkaran enso tergambar saat tersambung */
+.enso circle { stroke-dasharray: 100; animation: draw 900ms var(--ease) both; }
+@keyframes draw { from { stroke-dashoffset: 100; } }
+
+[role='button']:focus-visible, input:focus-visible { outline: 2px solid #2b4162; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::view-transition-old(page), ::view-transition-new(page) {
+    animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important;
+  }
+}

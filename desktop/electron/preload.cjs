@@ -1,0 +1,23 @@
+// Jembatan aman antara antarmuka (sandbox) dan proses utama.
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const methods = ['state', 'pair', 'answerPairing', 'forget', 'wifiPair', 'wifiConnect', 'usbToWifi',
+  'mirror', 'record', 'screenshot', 'listFiles', 'pushFiles', 'pullFile', 'openFolder'];
+const events = ['devices', 'sessions', 'code', 'notification'];
+
+const api = Object.fromEntries(
+  methods.map((m) => [m, async (...args) => {
+    const r = await ipcRenderer.invoke(m, ...args);
+    if (r.error) throw new Error(r.error);
+    return r.value;
+  }]),
+);
+api.on = (name, fn) => {
+  if (!events.includes(name)) return () => {};
+  const listener = (_e, data) => fn(data);
+  ipcRenderer.on(name, listener);
+  return () => ipcRenderer.off(name, listener);
+};
+api.pathOf = (file) => webUtils.getPathForFile(file);
+
+contextBridge.exposeInMainWorld('oneLink', api);

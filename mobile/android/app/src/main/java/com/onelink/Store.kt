@@ -1,0 +1,47 @@
+package com.onelink
+
+import android.content.Context
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/** Penyimpanan privat app: token komputer tepercaya dan permintaan pencocokan. */
+class Store(context: Context) {
+  private val prefs = context.getSharedPreferences("onelink", Context.MODE_PRIVATE)
+
+  val token: String? get() = prefs.getString("token", null)
+  val deviceId: String? get() = prefs.getString("id", null)
+  val rejected: Boolean get() = prefs.getBoolean("rejected", false)
+
+  /** Kode yang sedang menunggu jawaban, atau null jika tidak ada atau kedaluwarsa. */
+  val pendingCode: String?
+    get() = prefs.getString("code", null)?.takeIf { System.currentTimeMillis() < prefs.getLong("expires", 0) }
+
+  fun startPairing(code: String, token: String, id: String) {
+    prefs.edit()
+      .putString("code", code).putString("newToken", token).putString("newId", id)
+      .putLong("expires", System.currentTimeMillis() + 60_000)
+      .putBoolean("rejected", false).apply()
+  }
+
+  fun answer(match: Boolean) {
+    if (pendingCode == null) return
+    val edit = prefs.edit()
+    if (match) edit.putString("token", prefs.getString("newToken", null)).putString("id", prefs.getString("newId", null))
+    else edit.putBoolean("rejected", true)
+    edit.remove("code").remove("newToken").remove("newId").apply()
+  }
+
+  /** Batalkan pencocokan; `all` juga menghapus komputer tepercaya. */
+  fun clear(all: Boolean) {
+    if (all) prefs.edit().clear().apply()
+    else prefs.edit().remove("code").remove("newToken").remove("newId").remove("rejected").apply()
+  }
+
+  companion object {
+    fun hmac(key: String, message: ByteArray): String {
+      val mac = Mac.getInstance("HmacSHA256")
+      mac.init(SecretKeySpec(key.toByteArray(), "HmacSHA256"))
+      return mac.doFinal(message).joinToString("") { "%02x".format(it) }
+    }
+  }
+}

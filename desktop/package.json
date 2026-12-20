@@ -1,0 +1,69 @@
+{
+  "name": "onelink-desktop",
+  "productName": "oneLink",
+  "version": "1.0.0",
+  "description": "Mirroring dan kontrol HP Android dari desktop",
+  "author": "oneLink",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.js",
+  "devDependencies": {
+    "@fontsource/shippori-mincho": "^5.3.1",
+    "@fontsource/zen-kaku-gothic-new": "^5.3.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-native-web": "^0.22.0",
+    "vite": "^8.4.4"
+  },
+  "scripts": {
+    "scrcpy": "node scripts/get-scrcpy.mjs",
+    "test": "node --test",
+    "dev": "vite",
+    "electron": "VITE_URL=http://localhost:5173 electron .",
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "dist:linux": "vite build && electron-builder --linux",
+    "dist:win": "vite build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.onelink.desktop",
+    "files": [
+      "electron/**",
+      "!electron/*.test.js",
+      "dist/**"
+    ],
+    "linux": {
+      "target": "AppImage",
+      "category": "Utility",
+      "extraResources": [
+        {
+          "from": "vendor/scrcpy-linux",
+          "to": "scrcpy"
+        },
+        {
+          "from": "../mobile/android/app/build/outputs/apk/release/app-release.apk",
+          "to": "onelink.apk"
+        }
+      ]
+    },
+    "win": {
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "vendor/scrcpy-win",
+          "to": "scrcpy"
+        },
+        {
+          "from": "../mobile/android/app/build/outputs/apk/release/app-release.apk",
+          "to": "onelink.apk"
+        }
+      ]
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}

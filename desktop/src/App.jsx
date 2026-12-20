@@ -1,0 +1,151 @@
+// Kerangka aplikasi: bilah samping, halaman, sheet pencocokan kode, pesan.
+import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Button, Enso, T, color, motion, radius, serif, space } from './ui.jsx';
+import Connect from './screens/Connect.jsx';
+import Screen from './screens/Screen.jsx';
+import Files from './screens/Files.jsx';
+import Notifications from './screens/Notifications.jsx';
+
+const PAGES = [
+  ['接続', 'Sambung', Connect],
+  ['画面', 'Layar', Screen],
+  ['書類', 'File', Files],
+  ['通知', 'Notifikasi', Notifications],
+];
+const ITEM = 52;
+const link = window.oneLink;
+
+export default function App() {
+  const [page, setPage] = useState(0);
+  const [devices, setDevices] = useState([]);
+  const [sessions, setSessions] = useState({ mirror: [], record: [] });
+  const [selected, setSelected] = useState(null);
+  const [notes, setNotes] = useState([]);
+  const [code, setCode] = useState(null);
+  const [agreed, setAgreed] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    link.state().then((s) => {
+      setDevices(s.devices);
+      setSessions(s.sessions);
+    });
+    const off = [
+      link.on('devices', setDevices),
+      link.on('sessions', ({ sessions, error }) => {
+        setSessions(sessions);
+        if (error) setToast(error);
+      }),
+      link.on('code', (c) => {
+        setAgreed(false);
+        setCode(c);
+      }),
+      link.on('notification', (n) =>
+        setNotes((list) => {
+          const rest = list.filter((x) => x.key !== n.key);
+          return n.removed ? rest : [n, ...rest].slice(0, 100);
+        }),
+      ),
+    ];
+    return () => off.forEach((f) => f());
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  /** Jalankan aksi, tampilkan pesan sukses atau galat. */
+  const act = async (fn, done) => {
+    try {
+      const value = await fn();
+      if (done) setToast(typeof done === 'function' ? done(value) : done);
+      return value;
+    } catch (e) {
+      setToast(e.message);
+    }
+  };
+
+  const pair = async (serial) => {
+    await act(() => link.pair(serial), 'Perangkat cocok dan tersambung');
+    setCode(null);
+  };
+
+  const go = (i) =>
+    document.startViewTransition ? document.startViewTransition(() => flushSync(() => setPage(i))) : setPage(i);
+
+  const active = devices.find((d) => d.serial === selected && d.status === 'ready') ?? devices.find((d) => d.status === 'ready');
+  const Page = PAGES[page][2];
+
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
+      <View dataSet={{ pattern: 1 }} style={{ width: 210, borderRightWidth: 1, borderColor: color.line, padding: space.m }}>
+        <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34, margin: space.s, marginBottom: space.l }}>oneLink</T>
+        <View>
+          {/* Penanda meluncur mengikuti menu aktif */}
+          <View
+            style={{
+              position: 'absolute', left: 0, right: 0, height: ITEM - 6, borderRadius: radius.m,
+              backgroundColor: color.paper, borderWidth: 1, borderColor: color.line,
+              transform: [{ translateY: page * ITEM }],
+              transitionProperty: 'transform', transitionDuration: `${motion.duration}ms`, transitionTimingFunction: motion.ease,
+            }}
+          />
+          {PAGES.map(([kanji, label], i) => (
+            <Pressable key={label} role="button" onPress={() => go(i)}
+              style={{ height: ITEM, paddingHorizontal: space.m, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <T style={{ fontFamily: serif, color: page === i ? color.torii : color.mist }}>{kanji}</T>
+              <T style={{ fontWeight: page === i ? '700' : '400' }}>{label}</T>
+            </Pressable>
+          ))}
+        </View>
+        <View style={{ marginTop: 'auto', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Enso active={Boolean(active)} />
+          <View style={{ flex: 1 }}>
+            <T numberOfLines={1}>{active?.model ?? 'Belum tersambung'}</T>
+            <T style={{ color: color.mist, fontSize: 12 }}>{active ? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
+          </View>
+        </View>
+      </View>
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
+        <View dataSet={{ page: 1 }}>
+          <Page devices={devices} device={active} sessions={sessions} notes={notes} act={act}
+            pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
+        </View>
+      </ScrollView>
+
+      {code && (
+        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
+          <View dataSet={{ sheet: 1 }} role="dialog" aria-label="Cocokkan kode"
+            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 420 }}>
+            <T style={{ fontFamily: serif, fontSize: 22 }}>Cocokkan kode</T>
+            <T style={{ textAlign: 'center', color: color.mist }}>Pastikan kode ini sama dengan yang tampil di HP, lalu tekan Cocok di kedua perangkat.</T>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[...code].map((digit, i) => (
+                <View key={i} dataSet={{ digit: 1 }} style={{ animationDelay: `${150 + i * 55}ms`, width: 46, height: 58, borderRadius: 12, backgroundColor: color.washi, alignItems: 'center', justifyContent: 'center' }}>
+                  <T style={{ fontFamily: serif, fontSize: 30, lineHeight: 40 }}>{digit}</T>
+                </View>
+              ))}
+            </View>
+            {agreed && <T style={{ color: color.matcha }}>Menunggu persetujuan di HP…</T>}
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <Button kind="ghost" title="Tidak cocok" onPress={() => { link.answerPairing(false); setCode(null); }} />
+              <Button title="Cocok" disabled={agreed} onPress={() => { link.answerPairing(true); setAgreed(true); }} />
+            </View>
+          </View>
+        </View>
+      )}
+
+      {toast && (
+        <View key={toast} dataSet={{ item: 1 }} role="status"
+          style={{ position: 'absolute', bottom: space.l, right: space.l, maxWidth: 420, backgroundColor: color.sumi, borderRadius: radius.m, padding: space.m }}>
+          <T style={{ color: color.paper }}>{toast}</T>
+        </View>
+      )}
+    </View>
+  );
+}
