@@ -43,3 +43,65 @@ export function sameMac(a, b) {
   const y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);
 }
+
+// ---------- Fitur tambahan ----------
+
+/** Baca `dumpsys battery` menjadi {level, charging, full, plugged, temp} atau null. */
+export function parseBattery(out) {
+  const num = (k) => {
+    const m = out.match(new RegExp(`^\\s*${k}: (-?\\d+)`, 'm'));
+    return m ? Number(m[1]) : null;
+  };
+  const yes = (k) => new RegExp(`^\\s*${k}: true`, 'm').test(out);
+  const level = num('level');
+  const scale = num('scale') || 100;
+  if (level === null) return null;
+  const status = num('status'); // 2 = mengecas, 5 = penuh
+  const temp = num('temperature');
+  return {
+    level: Math.round((level / scale) * 100),
+    charging: status === 2,
+    full: status === 5,
+    plugged: yes('AC powered') || yes('USB powered') || yes('Wireless powered'),
+    temp: temp === null ? null : temp / 10,
+  };
+}
+
+/**
+ * Teks bebas dikirim ke HP lewat `adb shell am broadcast --es`, yang melewati shell HP.
+ * Base64 hanya memakai A-Z a-z 0-9 + / = sehingga aman dari injeksi shell.
+ */
+export const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');
+export const MAX_SHARED_TEXT = 4000;
+
+/** Alamat WiFi perangkat tepercaya yang perlu disambung ulang (belum tersambung). */
+export function reconnectTargets(trust, connectedSerials) {
+  const connected = new Set(connectedSerials);
+  return [...new Set(Object.values(trust).map((e) => e?.address).filter((a) => isAddress(a) && !connected.has(a)))];
+}
+
+// Galeri: hanya folder ini yang boleh dibuka
+export const ALBUMS = {
+  camera: { label: 'Kamera', path: '/sdcard/DCIM/Camera' },
+  screenshots: { label: 'Screenshot', path: '/sdcard/Pictures/Screenshots' },
+  dcimScreenshots: { label: 'Screenshot (DCIM)', path: '/sdcard/DCIM/Screenshots' },
+  download: { label: 'Download', path: '/sdcard/Download' },
+};
+const IMAGE = /\.(jpe?g|png)$/i;
+const MEDIA = /\.(jpe?g|png|webp|heic|heif|gif|mp4|mov|3gp|mkv|webm)$/i;
+/** Bisa dibuatkan pratinjau di desktop (nativeImage hanya membaca JPEG dan PNG). */
+export const canPreview = (name) => IMAGE.test(name);
+/**
+ * Baca keluaran `find DIR -maxdepth 1 -type f -exec stat -c %Y:%s:%n {} +`
+ * menjadi [{name, mtime (ms), size}] terbaru dulu.
+ */
+export function parseStat(out) {
+  const list = [];
+  for (const line of out.split('\n')) {
+    const m = line.replace(/\r$/, '').match(/^(\d+):(\d+):(.*\/)?([^/]+)$/);
+    if (m && isFileName(m[4])) list.push({ name: m[4], mtime: Number(m[1]) * 1000, size: Number(m[2]) });
+  }
+  return list.sort((x, y) => y.mtime - x.mtime || x.name.localeCompare(y.name));
+}
+export const isMedia = (name) => MEDIA.test(name);
+

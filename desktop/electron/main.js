@@ -1,5 +1,5 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, ipcMain, Notification, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Notification, shell } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
@@ -24,6 +24,21 @@ const api = {
   listFiles: dev.listFiles,
   pushFiles: dev.pushFiles,
   pullFile: dev.pullFile,
+  replyNotification: dev.replyNotification,
+  sendClipboard: dev.sendClipboard,
+  albums: dev.albums,
+  listGallery: dev.listGallery,
+  galleryThumb: dev.galleryThumb,
+  saveMedia: dev.saveMedia,
+  // Hanya file hasil oneLink sendiri yang boleh dibuka
+  openSaved: (file) => {
+    const ok = ['pictures', 'videos', 'downloads'].some((base) => {
+      const rel = path.relative(path.join(app.getPath(base), 'oneLink'), String(file));
+      return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+    });
+    if (!ok) throw new Error('File tidak dikenal');
+    return shell.openPath(file);
+  },
   openFolder: (name) => {
     if (!['pictures', 'videos', 'downloads'].includes(name)) return;
     return shell.openPath(path.join(app.getPath(name), 'oneLink'));
@@ -70,6 +85,10 @@ else {
       onNotification: (n) => {
         send('notification', n);
         if (!n.removed) new Notification({ title: n.title || n.app, body: n.text }).show();
+      },
+      onClipboard: ({ text }) => {
+        clipboard.writeText(text);
+        send('clipboard', { length: text.length });
       },
     });
   });

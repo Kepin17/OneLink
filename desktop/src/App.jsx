@@ -7,10 +7,13 @@ import Connect from './screens/Connect.jsx';
 import Screen from './screens/Screen.jsx';
 import Files from './screens/Files.jsx';
 import Notifications from './screens/Notifications.jsx';
+import Gallery from './screens/Gallery.jsx';
+import { batteryLabel } from './format.js';
 
 const PAGES = [
   ['接続', 'Sambung', Connect],
   ['画面', 'Layar', Screen],
+  ['写真', 'Galeri', Gallery],
   ['書類', 'File', Files],
   ['通知', 'Notifikasi', Notifications],
 ];
@@ -37,6 +40,7 @@ export default function App() {
     const off = [
       link.on('devices', setDevices),
       link.on('adb', setAdbError),
+      link.on('clipboard', () => setToast('Clipboard dari HP sudah disalin ke komputer')),
       link.on('sessions', ({ sessions, error }) => {
         setSessions(sessions);
         if (error) setToast(error);
@@ -109,7 +113,7 @@ export default function App() {
           <Enso active={Boolean(active)} />
           <View style={{ flex: 1 }}>
             <T numberOfLines={1}>{active?.model ?? 'Belum tersambung'}</T>
-            <T style={{ color: color.mist, fontSize: 12 }}>{active ? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
+            <T style={{ color: color.mist, fontSize: 12 }}>{active ? batteryLabel(active.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
           </View>
         </View>
       </View>

@@ -1,4 +1,5 @@
 // Komponen dasar bertema washi.
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import theme from '../../shared/theme.js';
 
@@ -55,7 +56,43 @@ export const Enso = ({ active, size = 44 }) => (
   </svg>
 );
 
+/** Nilai yang baru berubah setelah pengguna berhenti mengetik selama `delay` ms. */
+export function useDebounced(value, delay = 250) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
+}
+
+/** Pil pilihan untuk filter. */
+export function Chip({ label, active, onPress }) {
+  return (
+    <Pressable role="button" aria-pressed={active} onPress={onPress}
+      style={({ hovered }) => [s.chip, active && s.chipActive, hovered && !active && { borderColor: color.mist }]}>
+      <T style={[{ fontSize: 13 }, active && { color: color.paper, fontWeight: '700' }]}>{label}</T>
+    </Pressable>
+  );
+}
+
+export const Chips = ({ options, value, onChange }) => (
+  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+    {options.map(([id, label]) => <Chip key={id} label={label} active={value === id} onPress={() => onChange(id)} />)}
+  </View>
+);
+
+/** Kotak cari dengan tombol hapus. Debounce dilakukan pemakai lewat useDebounced. */
+export const SearchBar = ({ value, onChange, placeholder }) => (
+  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <Input value={value} onChangeText={onChange} placeholder={placeholder} aria-label={placeholder} />
+    {value ? <Button kind="ghost" title="Hapus" onPress={() => onChange('')} /> : null}
+  </View>
+);
+
 const s = StyleSheet.create({
+  chip: { borderWidth: 1, borderColor: color.line, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 12, backgroundColor: color.paper },
+  chipActive: { backgroundColor: color.ai, borderColor: color.ai },
   text: { fontFamily: sans, color: color.sumi, fontSize: 14, lineHeight: 21 },
   kanji: { color: color.torii, fontFamily: serif, fontSize: 13, letterSpacing: 4 },
   title: { fontFamily: serif, fontSize: 30, lineHeight: 42 },

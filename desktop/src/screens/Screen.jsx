@@ -38,6 +38,13 @@ export default function Screen({ device, sessions, act }) {
             </View>
             <T style={{ color: color.mist }}>Tutup jendela mirror untuk berhenti. Seret file ke jendela mirror juga bisa mengirimnya ke HP.</T>
           </Card>
+          <Card>
+            <T style={{ fontWeight: '700' }}>Clipboard bersama</T>
+            <View style={row}>
+              <Button kind="dark" title="Kirim clipboard ke HP" onPress={() => act(() => link.sendClipboard(serial), 'Clipboard komputer sudah ada di HP')} />
+            </View>
+            <T style={{ color: color.mist }}>Dari HP ke komputer: buka app oneLink di HP lalu tekan Kirim clipboard. Android hanya mengizinkan app membaca clipboard saat app terbuka. Selama mirroring, clipboard tersinkron otomatis.</T>
+          </Card>
         </>
       )}
     </View>

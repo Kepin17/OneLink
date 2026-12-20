@@ -39,3 +39,53 @@ test('HMAC dibandingkan dengan benar', () => {
   assert.ok(!a.sameMac(a.hmac('k', 'm'), a.hmac('k2', 'm')));
   assert.ok(!a.sameMac('', a.hmac('k', 'm')));
 });
+
+test('parseBattery', () => {
+  const out = `Current Battery Service state:
+  AC powered: false
+  USB powered: true
+  Wireless powered: false
+  status: 2
+  health: 2
+  level: 82
+  scale: 100
+  temperature: 312
+`;
+  assert.deepEqual(a.parseBattery(out), { level: 82, charging: true, full: false, plugged: true, temp: 31.2 });
+  assert.equal(a.parseBattery('  level: 40\n  scale: 50\n').level, 80);
+  assert.equal(a.parseBattery('error'), null);
+});
+
+test('b64 aman untuk shell HP', () => {
+  const s = `halo "dunia"; rm -rf / && echo $(id) 'é' 🙂\n`;
+  const enc = a.b64(s);
+  assert.match(enc, /^[A-Za-z0-9+/=]+$/);
+  assert.equal(Buffer.from(enc, 'base64').toString('utf8'), s);
+});
+
+test('reconnectTargets hanya alamat valid yang belum tersambung', () => {
+  const trust = {
+    a: { token: 'x', address: '192.168.1.5:5555' },
+    b: { token: 'y', address: '192.168.1.9:5555' },
+    c: { token: 'z' },
+    d: { token: 'w', address: '1.2.3.4:5; reboot' },
+    e: { token: 'v', address: '192.168.1.5:5555' },
+  };
+  assert.deepEqual(a.reconnectTargets(trust, ['192.168.1.9:5555', 'R58M']), ['192.168.1.5:5555']);
+  assert.deepEqual(a.reconnectTargets({}, []), []);
+});
+
+test('isMedia dan canPreview', () => {
+  assert.deepEqual(['IMG_2.jpg', 'VID_1.mp4', 'note.txt', 'PXL_1.HEIC', 'shot.PNG'].filter(a.isMedia), ['IMG_2.jpg', 'VID_1.mp4', 'PXL_1.HEIC', 'shot.PNG']);
+  assert.ok(a.canPreview('IMG_2.jpg') && a.canPreview('shot.PNG'));
+  assert.ok(!a.canPreview('PXL_1.HEIC') && !a.canPreview('VID_1.mp4'));
+});
+
+test('parseStat membaca waktu, ukuran, dan nama (termasuk spasi)', () => {
+  const out = '1700000000:2048:/sdcard/Download/laporan akhir.pdf\r\n1700000500:10:/sdcard/Download/a.jpg\nstat: x: No such file\nabc:5:/sdcard/Download/y\n';
+  assert.deepEqual(a.parseStat(out), [
+    { name: 'a.jpg', mtime: 1700000500000, size: 10 },
+    { name: 'laporan akhir.pdf', mtime: 1700000000000, size: 2048 },
+  ]);
+  assert.deepEqual(a.parseStat(''), []);
+});
