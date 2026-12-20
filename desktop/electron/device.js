@@ -527,7 +527,7 @@ export const stopAll = (serial) => {
  * Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai.
  * `screenOff`: layar HP dimatikan selama mirroring (hemat baterai); tekan tombol power HP untuk menyalakannya.
  */
-export async function mirror(serial, audio = 'desktop', screenOff = false, quality = 'seimbang') {
+export async function mirror(serial, audio = 'desktop', screenOff = false, quality = 'seimbang', seamless = false) {
   const d = trusted(serial);
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
   if (running.mirror.has(serial)) return;
@@ -535,7 +535,7 @@ export async function mirror(serial, audio = 'desktop', screenOff = false, quali
   if (audio !== 'off' && d.sdk === 30) await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
   // Suara HP hanya bisa direkam satu sesi; jika rekaman atau jendela app sedang memakainya, beri tahu.
   const busy = audio !== 'off' && audioBusy(serial, 'mirror');
-  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true)],
+  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true), ...A.clipboardArgs(seamless)],
     serial, { model: d.model, sdk: d.sdk, audio, screenOff: screenOff === true });
   if (busy) onSession(sessions(), 'Suara HP sedang dipakai rekaman layar atau jendela app, jadi mirroring ini bisa tanpa suara. Tutup yang lain, lalu mulai mirroring lagi.');
 }
@@ -626,6 +626,38 @@ export async function replyNotification(id, key, text) {
   if (text.length > A.MAX_SHARED_TEXT) throw new Error('Balasan terlalu panjang');
   const r = await sendText(d, 'REPLY', 'reply', { key, text });
   if (r !== 'ok') throw new Error(REPLY_ERRORS[r] ?? `Gagal membalas: ${r}`);
+}
+
+// ---------- Gambar clipboard komputer -> HP ----------
+// Broadcast terlalu kecil untuk gambar, jadi desktop hanya mengirim id acak sekali pakai dan sidik SHA-256
+// (ber-HMAC token). App oneLink lalu mengambil gambarnya lewat 127.0.0.1 (adb reverse), mencocokkan sidiknya,
+// dan menaruhnya di clipboard HP sebagai URI konten. Menulis clipboard dari latar diizinkan Android.
+const pendingImages = new Map(); // id -> { data, expires }
+
+/** Dipakai server lokal: serahkan gambar sekali saja, lalu lupakan. */
+export function takeImage(id) {
+  const p = pendingImages.get(id);
+  pendingImages.delete(id);
+  return p && p.expires > Date.now() ? p.data : null;
+}
+
+/** Kirim gambar (PNG) ke clipboard HP. Tanpa argumen: gambar di clipboard komputer. */
+export async function sendImageToPhone(serial, png) {
+  const d = trusted(serial);
+  const data = png ?? (clipboard.readImage().isEmpty() ? null : clipboard.readImage().toPNG());
+  if (!data?.length) throw new Error('Clipboard komputer tidak berisi gambar');
+  if (data.length > 25 * 1024 * 1024) throw new Error('Gambar terlalu besar (maks 25 MB)');
+  const id = randomBytes(16).toString('hex');
+  pendingImages.set(id, { data, expires: Date.now() + 60_000 });
+  setTimeout(() => pendingImages.delete(id), 61_000);
+  const sha = createHash('sha256').update(data).digest('hex');
+  const r = await sendText(d, 'IMAGE', 'image', { id, sha });
+  if (r !== 'ok') {
+    pendingImages.delete(id);
+    throw new Error(r === 'denied' ? REPLY_ERRORS.denied
+      : r === 'failed' ? 'App oneLink di HP gagal mengambil gambarnya'
+        : 'App oneLink di HP belum mendukung gambar. Pasang versi terbaru app oneLink di HP.');
+  }
 }
 
 /** Salin isi clipboard komputer ke clipboard HP. */
@@ -920,7 +952,7 @@ export async function appIcon(serial, pkg, version = '') {
  * Buka app di jendela sendiri. Android 10+ memakai layar virtual baru (app lain di HP tidak
  * terganggu); versi lama membuka app di layar utama lalu mirroring layar itu.
  */
-export async function openApp(serial, pkg, label = pkg, audio = 'desktop') {
+export async function openApp(serial, pkg, label = pkg, audio = 'desktop', seamless = false) {
   const d = trusted(serial);
   if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
@@ -932,7 +964,7 @@ export async function openApp(serial, pkg, label = pkg, audio = 'desktop') {
     ? Boolean((await on(serial, ['shell', 'pidof', pkg], { timeout: 4000 }).catch(() => '')).trim())
     : false;
   // Jendela app memakai kualitas Hemat: cukup tajam untuk satu app dan jauh lebih ringan
-  start('apps', `${serial}|${pkg}`, [...A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), ...A.qualityArgs('hemat')], serial,
+  start('apps', `${serial}|${pkg}`, [...A.appWindowArgs(pkg, title, d.sdk, busy ? 'off' : audio), ...A.qualityArgs('hemat'), ...A.clipboardArgs(seamless)], serial,
     { model: d.model, sdk: d.sdk, audio: busy ? 'off' : audio });
   return { restarted: wasRunning };
 }

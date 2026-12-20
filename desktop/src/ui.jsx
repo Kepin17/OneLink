@@ -139,6 +139,35 @@ export function Chip({ label, active, onPress }) {
   );
 }
 
+/**
+ * Pilihan bersegmen: satu jalur tipis, pilihan aktif terangkat seperti kertas di atas meja.
+ * Untuk pengaturan yang pilihannya sedikit dan saling meniadakan.
+ */
+export function Segmented({ options, value, onChange, label }) {
+  return (
+    <View role="radiogroup" aria-label={label}
+      style={{ flexDirection: 'row', alignSelf: 'flex-start', flexWrap: 'wrap', padding: 3, gap: 2, borderRadius: 12,
+        backgroundColor: color.washi, borderWidth: 1, borderColor: color.line }}>
+      {options.map(([v, text]) => {
+        const on = v === value;
+        return (
+          <Pressable key={v} role="radio" aria-checked={on} onPress={() => onChange(v)}
+            style={({ hovered, pressed }) => ({
+              paddingVertical: 6, paddingHorizontal: 14, borderRadius: 9,
+              backgroundColor: on ? color.paper : hovered ? color.hover : 'transparent',
+              borderWidth: 1, borderColor: on ? color.line : 'transparent',
+              boxShadow: on ? '0 1px 2px rgba(31,29,27,0.08)' : 'none',
+              transform: [{ scale: pressed ? 0.97 : 1 }],
+              transitionProperty: 'background-color, transform', transitionDuration: '180ms',
+            })}>
+            <T style={{ fontSize: 13, fontWeight: on ? '700' : '400', color: on ? color.sumi : color.mist }}>{text}</T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export const Chips = ({ options, value, onChange }) => (
   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
     {options.map(([id, label]) => <Chip key={id} label={label} active={value === id} onPress={() => onChange(id)} />)}

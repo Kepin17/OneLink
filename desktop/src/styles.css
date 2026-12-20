@@ -57,3 +57,6 @@ body { background: var(--c-washi); -webkit-font-smoothing: antialiased; user-sel
 /* Tombol Cari perangkat berdenyut pelan saat mencari */
 [data-scanning] { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
+
+/* Layar: enso besar tergambar saat mirroring dimulai */
+.enso-big { stroke-dasharray: 100; animation: draw 1100ms var(--ease) both; }

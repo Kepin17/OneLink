@@ -29,7 +29,7 @@ const PAGES = [
 ];
 const ITEM = 52;
 // Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
-const WIDTH = { Sambung: 1600, Layar: 1680, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880 };
+const WIDTH = { Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880 };
 const link = window.oneLink;
 
 const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
@@ -103,8 +103,8 @@ export default function App() {
     const off = [
       link.on('devices', setDevices),
       link.on('adb', setAdbError),
-      link.on('clipboard', () => setToast('Clipboard dari HP sudah disalin ke komputer')),
-      link.on('clip-sync', (e) => e.error && setToast(`Clipboard otomatis: ${e.error}`)),
+      link.on('clipboard', (e) => setToast(e?.image ? 'Gambar dari HP ada di clipboard komputer, siap ditempel' : 'Clipboard dari HP sudah disalin ke komputer')),
+      link.on('clip-sync', (e) => (e.error ? setToast(`Clipboard otomatis: ${e.error}`) : e.image && setToast('Gambar dari komputer sudah ada di clipboard HP'))),
       link.on('call', setCall),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {

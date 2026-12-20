@@ -14,6 +14,8 @@ async function withServer(fn) {
     tokenFor: (id) => (id === ID ? TOKEN : null),
     onNotification: (n) => got.push(n),
     onClipboard: (c) => got.push({ clip: c }),
+    onImage: (i) => got.push({ image: i }),
+    takeImage: (id) => (id === 'sekali' && !got.some((g) => g.taken) ? (got.push({ taken: true }), Buffer.from('png')) : null),
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -122,4 +124,32 @@ test('notifikasi panggilan ditandai call', () =>
   withServer(async (base, got) => {
     await phoneSend(base, { key: 'c', app: 'Telepon', title: 'Ibu', text: 'Panggilan masuk', call: true });
     assert.equal(got[0].call, true);
+  }));
+
+async function sendImage(base, body, { token = TOKEN, prefix = 'clipimg:' } = {}) {
+  const res = await fetch(`${base}/clip-image`, {
+    method: 'POST', headers: { 'x-id': ID, 'x-mac': hmac(token, Buffer.concat([Buffer.from(prefix), body])) }, body,
+  });
+  return res.status;
+}
+
+test('gambar dari HP: hanya PNG/JPEG ber-MAC yang diterima', () =>
+  withServer(async (base, got) => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+    assert.equal(await sendImage(base, png), 204);
+    assert.equal(got[0].image.kind, 'png');
+    assert.equal(await sendImage(base, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2])), 204);
+    assert.equal(await sendImage(base, Buffer.from('bukan gambar')), 415);
+    assert.equal(await sendImage(base, png, { token: 'salah' }), 403);
+    assert.equal(await sendImage(base, png, { prefix: 'clip:' }), 403); // MAC untuk teks tidak berlaku di gambar
+    assert.equal(got.filter((g) => g.image).length, 2);
+  }));
+
+test('gambar untuk HP diambil sekali dengan id', () =>
+  withServer(async (base) => {
+    assert.equal((await fetch(`${base}/clip-image?id=salah`)).status, 404);
+    const r = await fetch(`${base}/clip-image?id=sekali`);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'png');
+    assert.equal((await fetch(`${base}/clip-image?id=sekali`)).status, 404);
   }));
