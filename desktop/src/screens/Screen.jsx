@@ -26,7 +26,14 @@ function audioHint(sdk, mode) {
   return 'Mirroring tanpa suara.';
 }
 
-export default function Screen({ device, sessions, act }) {
+const QUALITY = [['hemat', 'Hemat'], ['seimbang', 'Seimbang'], ['tajam', 'Tajam']];
+const QUALITY_HINT = {
+  hemat: 'Maks 1024 px, 30 fps. Paling ringan untuk laptop, baterai HP, dan WiFi.',
+  seimbang: 'Maks 1600 px, 60 fps. Tajam dan tetap ringan untuk sehari-hari.',
+  tajam: 'Resolusi penuh HP. Paling berat; cocok lewat kabel USB.',
+};
+
+export default function Screen({ device, sessions, act, settings = {}, setSetting }) {
   const serial = device?.serial;
   const recording = sessions.record.includes(serial);
   const mirroring = sessions.mirror.includes(serial);
@@ -50,6 +57,7 @@ export default function Screen({ device, sessions, act }) {
               <Button title={mirroring ? 'Sedang berjalan' : 'Mulai mirroring'}
                 disabled={mirroring} onPress={() => act(() => link.mirror(serial, audio, screenOff))} />
               <Button kind="dark" title="Screenshot" onPress={() => act(() => link.screenshot(serial), (f) => `Disimpan: ${f}`)} />
+              <Button kind="ghost" title="Salin screenshot" onPress={() => act(() => link.screenshotToClipboard(serial), 'Screenshot HP ada di clipboard, siap ditempel (Ctrl+V)')} />
               <Button kind={recording ? 'primary' : 'ghost'} title={recording ? 'Berhenti merekam' : 'Rekam layar'}
                 onPress={() => act(() => link.record(serial, !recording, audio), recording ? 'Rekaman disimpan' : null)} />
             </View>
@@ -58,6 +66,11 @@ export default function Screen({ device, sessions, act }) {
             <T style={{ fontWeight: '700' }}>Suara HP</T>
             <Chips options={AUDIO} value={audio} onChange={setAudio} />
             <T style={{ color: color.mist }}>{audioHint(device.sdk, audio)}{mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}</T>
+          </Card>
+          <Card>
+            <T style={{ fontWeight: '700' }}>Kualitas mirroring</T>
+            <Chips options={QUALITY} value={settings.quality ?? 'seimbang'} onChange={(v) => setSetting('quality', v)} />
+            <T style={{ color: color.mist }}>{QUALITY_HINT[settings.quality ?? 'seimbang']}{mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}</T>
           </Card>
           <Card>
             <T style={{ fontWeight: '700' }}>Layar HP saat mirroring</T>
@@ -78,10 +91,20 @@ export default function Screen({ device, sessions, act }) {
           </Card>
           <Card>
             <T style={{ fontWeight: '700' }}>Clipboard bersama</T>
-            <View style={row}>
-              <Button kind="dark" title="Kirim clipboard ke HP" onPress={() => act(() => link.sendClipboard(serial), 'Clipboard komputer sudah ada di HP')} />
-            </View>
-            <T style={{ color: color.mist }}>Dari HP ke komputer: buka app oneLink di HP lalu tekan Kirim clipboard. Android hanya mengizinkan app membaca clipboard saat app terbuka. Selama mirroring, clipboard tersinkron otomatis.</T>
+            <Chips options={[['off', 'Manual'], ['on', 'Otomatis dua arah']]} value={settings.seamlessClipboard ? 'on' : 'off'}
+              onChange={(v) => setSetting('seamlessClipboard', v === 'on', v === 'on' ? 'Clipboard otomatis menyala' : 'Clipboard otomatis dimatikan')} />
+            {settings.seamlessClipboard ? (
+              <T style={{ color: color.mist }}>
+                Teks yang disalin di komputer langsung ada di HP, dan sebaliknya, tanpa menekan apa pun. Berlaku untuk semua HP yang tersambung, selama oneLink terbuka. Hanya teks, maksimal 4000 karakter.
+              </T>
+            ) : (
+              <>
+                <View style={row}>
+                  <Button kind="dark" title="Kirim clipboard ke HP" onPress={() => act(() => link.sendClipboard(serial), 'Clipboard komputer sudah ada di HP')} />
+                </View>
+                <T style={{ color: color.mist }}>Dari HP ke komputer: buka app oneLink di HP lalu tekan Kirim clipboard, atau nyalakan mode Otomatis.</T>
+              </>
+            )}
           </Card>
         </>
       )}

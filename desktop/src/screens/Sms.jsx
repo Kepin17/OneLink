@@ -145,4 +145,3 @@ export default function Sms({ device, act }) {
     </View>
   );
 }
-Sms.fill = true;

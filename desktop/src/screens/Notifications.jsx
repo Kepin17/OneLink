@@ -100,7 +100,9 @@ function AppSettings({ history, muted, setMuted }) {
   );
 }
 
-export default function Notifications({ device, notes, clearNotes, dismissNote, history = [], muted = [], setMuted, act }) {
+export default function Notifications({ device, devices = [], multi, notes, clearNotes, dismissNote, history = [], muted = [], setMuted, act }) {
+  // Dengan beberapa HP, tiap notifikasi diberi nama HP pengirimnya
+  const from = (n) => (multi ? ` · ${devices.find((d) => d.id === n.deviceId)?.model ?? 'HP lain'}` : '');
   const [replying, setReplying] = useState(null); // key notifikasi yang sedang dibalas
   const [tab, setTab] = useState('now');
 
@@ -119,7 +121,7 @@ export default function Notifications({ device, notes, clearNotes, dismissNote, 
           {tab === 'now' && notes.map((n) => (
             <Card key={n.key} style={{ gap: 2, paddingBottom: 12 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <T style={{ color: color.torii, fontSize: 12, flex: 1 }}>{n.app}</T>
+                <T style={{ color: color.torii, fontSize: 12, flex: 1 }}>{n.app}{from(n)}</T>
                 {n.at ? <T style={{ color: color.mist, fontSize: 11 }}>{ago(n.at)}</T> : null}
               </View>
               {n.title ? <T style={{ fontWeight: '700' }}>{n.title}</T> : null}

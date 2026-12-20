@@ -261,3 +261,14 @@ export function appWindowArgs(pkg, title, sdk, audio = 'desktop') {
     ...audioArgs(audio, sdk),
   ];
 }
+
+/**
+ * Kualitas mirroring. Hemat cocok untuk WiFi dan laptop lama; Seimbang bawaan; Tajam untuk kabel USB 3.
+ * Membatasi resolusi dan fps mengurangi beban encoder HP, jaringan, dan decoder komputer.
+ */
+export const QUALITY = {
+  hemat: ['--max-size=1024', '--video-bit-rate=3M', '--max-fps=30'],
+  seimbang: ['--max-size=1600', '--video-bit-rate=6M', '--max-fps=60'],
+  tajam: ['--video-bit-rate=12M'],
+};
+export const qualityArgs = (q) => QUALITY[q] ?? QUALITY.seimbang;

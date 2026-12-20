@@ -223,3 +223,8 @@ test('appWindowArgs dan screenArgs', () => {
   assert.deepEqual(a.screenArgs(true), ['--turn-screen-off', '--stay-awake']);
   assert.deepEqual(a.screenArgs(false), []);
 });
+
+test('qualityArgs', () => {
+  assert.deepEqual(a.qualityArgs('hemat'), ['--max-size=1024', '--video-bit-rate=3M', '--max-fps=30']);
+  assert.deepEqual(a.qualityArgs('aneh'), a.QUALITY.seimbang);
+});
