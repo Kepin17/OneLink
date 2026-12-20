@@ -29,6 +29,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 23. Banyak HP sekaligus: sambungkan dua HP atau lebih, lalu pindah perangkat dari daftar **Perangkat** di bilah samping. Notifikasi menampilkan nama HP asalnya.
 24. Kualitas mirroring: Hemat (1024 px, 30 fps), Seimbang (1600 px, 60 fps, bawaan) atau Tajam.
 25. Mode gelap: tombol di samping logo oneLink mengganti tampilan Ikuti sistem, Terang atau Gelap.
+26. Halaman Sambung: kondisi HP (baterai dan grafiknya, suhu, memori, penyimpanan per kategori, sinyal WiFi) dan panel koneksi (jalur kabel dan WiFi, alamat IP, tombol Uji koneksi dengan saran kualitas mirroring). HP yang tersambung lewat kabel dan WiFi sekaligus tampil sebagai satu kartu.
 
 ## Isi project
 

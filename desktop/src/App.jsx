@@ -6,6 +6,7 @@ import { Button, Enso, T, THEMES, applyTheme, color, loadTheme, motion, radius, 
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
+import { mergeDevices } from './devices.js';
 import { addHistory, mergeNote } from './notes.js';
 
 // Halaman selain Sambung dimuat saat pertama dibuka, supaya aplikasi cepat terbuka dan hemat memori
@@ -27,6 +28,8 @@ const PAGES = [
   ['通知', 'Notifikasi', Notifications],
 ];
 const ITEM = 52;
+// Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
+const WIDTH = { Sambung: 1600, Layar: 1680, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880 };
 const link = window.oneLink;
 
 const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
@@ -127,7 +130,11 @@ export default function App() {
   }, [toast]);
 
   // Seret file ke mana saja di jendela: dikirim ke folder Download HP yang aktif
-  const activeSerial = devices.find((d) => d.serial === selected && d.status === 'ready')?.serial ?? devices.find((d) => d.status === 'ready')?.serial;
+  const merged = mergeDevices(devices);
+  const ready = merged.filter((d) => d.status === 'ready');
+  // HP aktif: yang dipilih (lewat jalur mana pun), atau HP siap pertama. Serialnya jalur utama (kabel lebih dulu).
+  const active = ready.find((d) => d.links.some((l) => l.serial === selected)) ?? ready[0];
+  const activeSerial = active?.serial;
   useEffect(() => {
     if (!activeSerial) return;
     const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
@@ -180,10 +187,8 @@ export default function App() {
   const go = (i) =>
     document.startViewTransition ? document.startViewTransition(() => flushSync(() => setPage(i))) : setPage(i);
 
-  const active = devices.find((d) => d.serial === selected && d.status === 'ready') ?? devices.find((d) => d.status === 'ready');
   const Page = PAGES[page][2];
   const fill = PAGES[page][3] === true;
-  const ready = devices.filter((d) => d.status === 'ready');
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
@@ -241,7 +246,7 @@ export default function App() {
           </View>
         </View>
       ) : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%' }}>
           <View dataSet={{ page: 1 }}>
             <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
               <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}

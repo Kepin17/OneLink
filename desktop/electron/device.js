@@ -10,6 +10,7 @@ import { app, clipboard, nativeImage, safeStorage } from 'electron';
 import * as A from './adb.js';
 import { readExif, shellQuote } from './exif.js';
 import * as C from './clipsync.js';
+import * as H from './health.js';
 import net from 'node:net';
 
 const run = promisify(execFile);
@@ -137,10 +138,17 @@ let tick = 0;
 
 // ---------- Baterai ----------
 
+/** Riwayat baterai per HP (id), hanya di memori selama oneLink terbuka. */
+const batteryHistory = new Map();
+
 async function refreshBattery(d) {
   if (d.status !== 'ready') return;
   try {
     d.battery = A.parseBattery(await on(d.serial, ['shell', 'dumpsys', 'battery'], { timeout: 5000 }));
+    if (d.battery) {
+      const key = d.id ?? d.serial;
+      batteryHistory.set(key, H.pushHistory(batteryHistory.get(key) ?? [], { t: Date.now(), level: d.battery.level, temp: d.battery.temp }));
+    }
   } catch {
     // HP sibuk atau terputus: pakai nilai lama
   }
@@ -1058,3 +1066,85 @@ export function stopClipWatch(serial) {
 }
 
 export const clipWatching = () => [...watchers.keys()];
+
+
+// ---------- Kondisi HP dan koneksi (halaman Sambung) ----------
+
+const storageCache = new Map(); // id -> { at, value }: diskstats berat, cukup dibaca tiap 5 menit
+
+/**
+ * Kondisi HP: baterai dan riwayatnya, suhu, RAM, penyimpanan per kategori, sinyal WiFi.
+ * Dipanggil halaman Sambung selama terbuka (tiap 15 detik), jadi tidak berjalan di latar.
+ */
+export async function health(serial) {
+  const d = trusted(serial);
+  const key = d.id ?? serial;
+  const q = (args, timeout = 6000) => on(serial, ['shell', ...args], { timeout }).catch(() => '');
+  const cached = storageCache.get(key);
+  const [, mem, wifiOut, thermal, disk] = await Promise.all([
+    refreshBattery(d),
+    q(['cat', '/proc/meminfo']),
+    q(['cmd', 'wifi', 'status']),
+    q(['dumpsys', 'thermalservice']),
+    cached && Date.now() - cached.at < 300_000 ? null : q(['dumpsys', 'diskstats'], 15_000),
+  ]);
+  if (disk !== null) storageCache.set(key, { at: Date.now(), value: H.parseStorage(disk) });
+  const wifi = H.parseWifi(wifiOut);
+  return {
+    battery: d.battery ?? null,
+    history: batteryHistory.get(key) ?? [],
+    ram: H.parseMeminfo(mem),
+    storage: storageCache.get(key)?.value ?? null,
+    wifi: wifi && { ...wifi, ...H.signalQuality(wifi.rssi) },
+    thermal: H.parseThermal(thermal),
+  };
+}
+
+/** Semua jalur (kabel dan WiFi) yang menyambung HP yang sama dengan `serial`. */
+const linksOf = (serial) => {
+  const d = devices.get(serial);
+  const id = d?.id ?? serial;
+  return [...devices.values()]
+    .filter((x) => (x.id ?? x.serial) === id && x.status === 'ready')
+    .map((x) => ({ kind: H.linkKind(x.serial), serial: x.serial }))
+    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'usb' ? -1 : 1));
+};
+
+const pcAddress = () => Object.values(os.networkInterfaces()).flat()
+  .find((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'))?.address ?? null;
+
+/** Ringkasan koneksi: jalur aktif, alamat IP HP (dari WiFi) dan komputer. */
+export async function connection(serial) {
+  trusted(serial);
+  const links = linksOf(serial);
+  const wifiLink = links.find((l) => l.kind === 'wifi');
+  const fromStatus = H.parseWifi(await on(serial, ['shell', 'cmd', 'wifi', 'status'], { timeout: 6000 }).catch(() => ''))?.ip;
+  const fromSerial = wifiLink?.serial.match(/^(\d+\.\d+\.\d+\.\d+):/)?.[1];
+  return { links, phoneIp: fromStatus ?? fromSerial ?? null, pcIp: pcAddress() };
+}
+
+/**
+ * Uji tiap jalur: jeda perintah (median 5x `echo`) dan kecepatan unduh 4 MB dari HP.
+ * Hanya saat pengguna menekan Uji koneksi.
+ */
+export async function testConnection(serial) {
+  trusted(serial);
+  const results = [];
+  for (const l of linksOf(serial)) {
+    const times = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      await on(l.serial, ['shell', 'echo', 'ok'], { timeout: 5000 });
+      times.push(performance.now() - t0);
+    }
+    const bytes = 4 * 1024 * 1024;
+    const t0 = performance.now();
+    const out = await run(tool('adb'), ['-s', l.serial, 'exec-out', `head -c ${bytes} /dev/zero`],
+      { encoding: 'buffer', maxBuffer: bytes * 2, timeout: 30_000 });
+    const secs = (performance.now() - t0) / 1000;
+    const mbps = Math.round(((out.stdout.length * 8) / secs / 1e6) * 10) / 10;
+    results.push({ ...l, latencyMs: Math.round(H.median(times)), mbps });
+  }
+  const best = [...results].sort((a, b) => b.mbps - a.mbps)[0];
+  return { results, verdict: H.verdict(best), at: Date.now() };
+}
