@@ -1,21 +1,35 @@
-// Kirim dan ambil file di folder Download HP.
-import { useCallback, useEffect, useState } from 'react';
+// Kirim dan ambil file di folder Download HP, dengan filter dan pencarian cerdas.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, T, Title, color, radius, space } from '../ui.jsx';
+import { Button, Card, Chips, SearchBar, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
+import { DATE_FILTERS, KINDS, applyFilters, formatSize, kindOf, smartSearch } from '../search.js';
+import { formatDate } from '../format.js';
 
 const link = window.oneLink;
+const KIND_FILTERS = [['all', 'Semua'], ...Object.entries(KINDS).map(([id, k]) => [id, k.label]), ['lainnya', 'Lainnya']];
 
 export default function Files({ device, act }) {
   const [files, setFiles] = useState([]);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('all');
+  const [date, setDate] = useState('all');
+  const q = useDebounced(query, 250);
   const serial = device?.serial;
 
   const refresh = useCallback(async () => {
     if (serial) setFiles((await act(() => link.listFiles(serial))) ?? []);
   }, [serial]);
   useEffect(() => void refresh(), [refresh]);
+
+  const results = useMemo(() => smartSearch(applyFilters(files, { kind, date }), q), [files, kind, date, q]);
+  // Sembunyikan pil jenis yang tidak punya file, kecuali yang sedang dipilih
+  const kinds = useMemo(() => {
+    const present = new Set(files.map((f) => kindOf(f.name)));
+    return KIND_FILTERS.filter(([id]) => id === 'all' || id === kind || present.has(id));
+  }, [files, kind]);
 
   const send = async (list) => {
     const paths = [...list].map(link.pathOf).filter(Boolean);
@@ -45,15 +59,25 @@ export default function Files({ device, act }) {
             </View>
           </div>
           <Card>
-            <View style={{ flexDirection: 'row', gap: 12 }}>
+            <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, salah ketik pun boleh, tanggal, atau jenis" />
+            <Chips options={kinds} value={kind} onChange={setKind} />
+            <Chips options={DATE_FILTERS} value={date} onChange={setDate} />
+          </Card>
+          <Card>
+            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <Button kind="ghost" title="Muat ulang" onPress={refresh} />
               <Button kind="ghost" title="Buka folder unduhan" onPress={() => act(() => link.openFolder('downloads'))} />
+              <T style={{ color: color.mist, marginLeft: 'auto' }}>{results.length} dari {files.length} file</T>
             </View>
             {files.length === 0 && <T style={{ color: color.mist }}>Folder kosong.</T>}
-            {files.map((name) => (
-              <View key={name} dataSet={{ item: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <T numberOfLines={1} style={{ flex: 1 }}>{name}</T>
-                <Button kind="ghost" title="Ambil" onPress={() => act(() => link.pullFile(serial, name), (f) => `Disimpan: ${f}`)} />
+            {files.length > 0 && results.length === 0 && <T style={{ color: color.mist }}>Tidak ada yang cocok dengan pencarian atau filter.</T>}
+            {results.map((f) => (
+              <View key={f.name} dataSet={{ item: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <T numberOfLines={1}>{f.name}</T>
+                  <T style={{ fontSize: 12, color: color.mist }}>{formatDate(f.mtime)} · {formatSize(f.size)}</T>
+                </View>
+                <Button kind="ghost" title="Ambil" onPress={() => act(() => link.pullFile(serial, f.name), (p) => `Disimpan: ${p}`)} />
               </View>
             ))}
           </Card>

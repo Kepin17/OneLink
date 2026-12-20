@@ -46,9 +46,24 @@ const Enso = ({ active }) => (
   <View style={[s.enso, { borderColor: active ? color.torii : color.line, borderTopColor: 'transparent' }]} />
 );
 
+const CLIP_RESULT = {
+  sent: 'Terkirim. Clipboard komputer sudah berisi teks ini.',
+  empty: 'Clipboard HP kosong.',
+  not_paired: 'Cocokkan dulu dengan komputer.',
+  unreachable: 'Komputer tidak terjangkau. Pastikan oneLink terbuka di komputer dan HP tersambung.',
+  rejected: 'Komputer menolak. Coba cocokkan ulang.',
+};
+
 export default function App() {
   const [state, setState] = useState({ code: null, paired: false, notifications: false });
   const [answered, setAnswered] = useState(null);
+  const [clipMsg, setClipMsg] = useState(null);
+
+  const sendClipboard = async () => {
+    setClipMsg('Mengirim…');
+    const r = await OneLink.sendClipboard();
+    setClipMsg(CLIP_RESULT[r] ?? 'Gagal mengirim');
+  };
 
   useEffect(() => {
     const read = () => OneLink.getState().then(setState);
@@ -97,6 +112,15 @@ export default function App() {
             <Text style={s.hint}>{state.notifications ? 'Izin sudah aktif.' : 'Beri akses notifikasi agar tampil di komputer.'}</Text>
             <Button ghost title="Atur akses notifikasi" onPress={() => OneLink.openSettings('notifications')} />
           </Rise>
+
+          {state.paired && (
+            <Rise delay={240} style={s.card}>
+              <Text style={s.bold}>Clipboard ke komputer</Text>
+              <Text style={s.hint}>Salin teks di app mana saja, lalu buka oneLink dan tekan tombol ini.</Text>
+              <Button title="Kirim clipboard" onPress={sendClipboard} />
+              {clipMsg ? <Text style={s.hint}>{clipMsg}</Text> : null}
+            </Rise>
+          )}
 
           {state.paired && <Button ghost title="Lupakan komputer" onPress={() => OneLink.forget()} />}
         </ScrollView>

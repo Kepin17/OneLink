@@ -1,11 +1,12 @@
 // Semua yang menyentuh HP: adb, scrcpy, pencocokan kode, file, rekam.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { app, safeStorage } from 'electron';
+import { app, clipboard, nativeImage, safeStorage } from 'electron';
 import * as A from './adb.js';
 
 const run = promisify(execFile);
@@ -62,7 +63,15 @@ function saveToken(id, token) {
   // ponytail: tanpa keyring Linux, token disimpan polos dengan izin 0600
   const enc = safeStorage.isEncryptionAvailable();
   const t = readTrust();
-  t[id] = { enc, token: enc ? safeStorage.encryptString(token).toString('base64') : token };
+  t[id] = { ...t[id], enc, token: enc ? safeStorage.encryptString(token).toString('base64') : token };
+  writeTrust(t);
+}
+
+/** Ingat alamat WiFi (ip:port) perangkat tepercaya untuk sambung ulang otomatis. */
+function rememberAddress(id, address) {
+  const t = readTrust();
+  if (!t[id] || t[id].address === address) return;
+  t[id].address = address;
   writeTrust(t);
 }
 
@@ -103,6 +112,10 @@ async function proves(serial, token) {
 
 async function ready(d) {
   d.status = 'ready';
+  // Hanya mode tcpip (port 5555, dari "Pindah ke WiFi"). Port debug nirkabel Android 11+ berubah tiap kali,
+  // dan adb sudah menyambung ulang perangkat itu sendiri lewat mDNS.
+  if (A.isAddress(d.serial) && d.serial.endsWith(':5555')) rememberAddress(d.id, d.serial);
+  refreshBattery(d).then(emit);
   // HP mengakses server notifikasi di localhost miliknya sendiri
   await on(d.serial, ['reverse', `tcp:${PORT}`, `tcp:${PORT}`]).catch(() => {});
 }
@@ -110,9 +123,38 @@ async function ready(d) {
 async function identify(d) {
   d.id = (await on(d.serial, ['shell', 'getprop', 'ro.serialno'])).trim();
   if (!A.isDeviceId(d.id)) d.id = d.serial;
+  const sdk = Number((await on(d.serial, ['shell', 'getprop', 'ro.build.version.sdk']).catch(() => '')).trim());
+  d.sdk = Number.isInteger(sdk) && sdk > 0 ? sdk : null;
   const token = getToken(d.id);
   if (token && (await proves(d.serial, token)).ok) await ready(d);
   else d.status = 'new';
+}
+
+let tick = 0;
+
+// ---------- Baterai ----------
+
+async function refreshBattery(d) {
+  if (d.status !== 'ready') return;
+  try {
+    d.battery = A.parseBattery(await on(d.serial, ['shell', 'dumpsys', 'battery'], { timeout: 5000 }));
+  } catch {
+    // HP sibuk atau terputus: pakai nilai lama
+  }
+}
+
+// ---------- Sambung ulang WiFi otomatis ----------
+
+const reconnecting = new Set();
+function reconnect(connected) {
+  for (const address of A.reconnectTargets(readTrust(), connected)) {
+    if (reconnecting.has(address)) continue;
+    reconnecting.add(address);
+    // Identitas tetap dibuktikan dengan token, jadi IP yang kini dipakai HP lain tidak akan dipercaya
+    adb(['connect', address], { timeout: 5000 })
+      .catch(() => {})
+      .finally(() => reconnecting.delete(address));
+  }
 }
 
 async function poll() {
@@ -138,6 +180,9 @@ async function poll() {
       }
     }
     if (changed) emit();
+    tick++;
+    if (tick % 15 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap 30 detik
+    if (tick % 5 === 0) reconnect(list.map((l) => l.serial)); // tiap 10 detik
   } catch (e) {
     if (adbError === null) console.error('adb:', e.message);
     setAdbError(e);
@@ -153,6 +198,7 @@ function trusted(serial) {
 }
 
 export const trustedById = (id) => [...devices.values()].some((d) => d.id === id && d.status === 'ready');
+const readyById = (id) => [...devices.values()].find((d) => d.id === id && d.status === 'ready');
 
 // ---------- Pencocokan kode ----------
 
@@ -211,6 +257,7 @@ export async function forget(serial) {
   delete t[d.id];
   writeTrust(t);
   stopAll(serial);
+  for (const k of thumbs.keys()) if (k.startsWith(`${serial}|`)) thumbs.delete(k);
   await broadcast(serial, 'FORGET').catch(() => {});
   await on(serial, ['reverse', '--remove', `tcp:${PORT}`]).catch(() => {});
   d.status = 'new';
@@ -279,9 +326,11 @@ export const stopAll = (serial) => {
   stop('record', serial);
 };
 
-export const mirror = (serial) => {
-  trusted(serial);
-  start('mirror', serial, ['--window-title', 'oneLink']);
+/** Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai. */
+export const mirror = (serial, audio = 'desktop') => {
+  const d = trusted(serial);
+  if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
+  start('mirror', serial, ['--window-title', 'oneLink', ...A.audioArgs(audio, d.sdk)]);
 };
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
@@ -291,12 +340,14 @@ const outDir = (base) => {
   return dir;
 };
 
-export function record(serial, on_) {
-  trusted(serial);
+export function record(serial, on_, audio = 'desktop') {
+  const d = trusted(serial);
+  if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
   if (!on_) return stop('record', serial);
   // mkv tetap bisa diputar walau proses dimatikan paksa (penting di Windows)
   const file = path.join(outDir('videos'), `rekam_${stamp()}.mkv`);
-  start('record', serial, ['--no-window', '--no-playback', '--no-control', '--record', file]);
+  // Mode 'desktop' mematikan suara di HP selama merekam; 'both' tetap membunyikannya (Android 13+)
+  start('record', serial, ['--no-window', '--no-playback', '--no-control', ...A.audioArgs(audio, d.sdk), '--record', file]);
   return file;
 }
 
@@ -312,9 +363,19 @@ export async function screenshot(serial) {
 
 const REMOTE = '/sdcard/Download';
 
+/**
+ * Daftar file beserta waktu dan ukuran. Nama file datang dari glob `find` di HP,
+ * bukan dari argumen kita, jadi tidak ada nama yang diinjeksikan ke shell.
+ */
+async function statDir(serial, dir) {
+  const out = await on(serial, ['shell', 'find', `${dir}/`, '-maxdepth', '1', '-type', 'f', '-exec', 'stat', '-c', '%Y:%s:%n', '{}', '+'], { timeout: 60_000 })
+    .catch((e) => e.stdout ?? ''); // folder tidak ada atau sebagian file tak terbaca
+  return A.parseStat(String(out));
+}
+
 export async function listFiles(serial) {
   trusted(serial);
-  return A.parseFiles(await on(serial, ['shell', 'ls', '-1Ap', `${REMOTE}/`]));
+  return statDir(serial, REMOTE);
 }
 
 export async function pushFiles(serial, paths) {
@@ -331,5 +392,94 @@ export async function pullFile(serial, name) {
   let dest = path.join(outDir('downloads'), name);
   if (existsSync(dest)) dest = path.join(outDir('downloads'), `${stamp()}_${name}`);
   await on(serial, ['pull', `${REMOTE}/${name}`, dest], { timeout: 0 });
+  return dest;
+}
+
+// ---------- Balas notifikasi dan clipboard ----------
+
+/** Kirim teks bebas ke HP. MAC memastikan hanya desktop pemegang token yang bisa, bukan program adb lain. */
+async function sendText(d, action, purpose, fields) {
+  const token = getToken(d.id);
+  if (!token) throw new Error('Perangkat belum dicocokkan');
+  const extras = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, A.b64(v)]));
+  extras.mac = A.hmac(token, [purpose, ...Object.values(extras)].join(':'));
+  return broadcast(d.serial, action, extras);
+}
+
+const REPLY_ERRORS = {
+  gone: 'Notifikasi sudah tidak ada atau tidak bisa dibalas lagi',
+  denied: 'HP menolak: perangkat perlu dicocokkan ulang',
+  '': 'App oneLink di HP tidak menjawab',
+};
+
+export async function replyNotification(id, key, text) {
+  const d = readyById(id);
+  if (!d) throw new Error('HP pengirim notifikasi tidak tersambung');
+  if (typeof key !== 'string' || !key || typeof text !== 'string' || !text.trim()) throw new Error('Balasan kosong');
+  if (text.length > A.MAX_SHARED_TEXT) throw new Error('Balasan terlalu panjang');
+  const r = await sendText(d, 'REPLY', 'reply', { key, text });
+  if (r !== 'ok') throw new Error(REPLY_ERRORS[r] ?? `Gagal membalas: ${r}`);
+}
+
+/** Salin isi clipboard komputer ke clipboard HP. */
+export async function sendClipboard(serial) {
+  const d = trusted(serial);
+  const text = clipboard.readText();
+  if (!text) throw new Error('Clipboard komputer kosong');
+  if (text.length > A.MAX_SHARED_TEXT) throw new Error(`Clipboard terlalu panjang (maks ${A.MAX_SHARED_TEXT} karakter)`);
+  const r = await sendText(d, 'CLIP', 'clip', { text });
+  if (r !== 'ok') throw new Error(r === 'denied' ? REPLY_ERRORS.denied : 'App oneLink di HP tidak menjawab');
+}
+
+// ---------- Galeri ----------
+
+const albumPath = (album) => {
+  const a = A.ALBUMS[album];
+  if (!a) throw new Error('Album tidak dikenal');
+  return a.path;
+};
+
+export const albums = () => Object.entries(A.ALBUMS).map(([id, a]) => ({ id, label: a.label }));
+
+/** Semua media di album, terbaru dulu. Folder yang tidak ada dianggap kosong. */
+export async function listGallery(serial, album) {
+  trusted(serial);
+  const files = await statDir(serial, albumPath(album));
+  return files
+    .filter((f) => !f.name.startsWith('.') && A.isMedia(f.name))
+    .slice(0, 5000)
+    .map((f) => ({ ...f, preview: A.canPreview(f.name) }));
+}
+
+const thumbs = new Map(); // `${serial}|${album}|${name}` -> data URL (hanya di memori)
+
+/** Pratinjau kecil. `adb pull` dipakai, bukan `exec-out cat`, agar nama file tidak melewati shell HP. */
+export async function galleryThumb(serial, album, name) {
+  trusted(serial);
+  if (!A.isFileName(name) || !A.canPreview(name)) throw new Error('Nama file tidak valid');
+  const cacheKey = `${serial}|${album}|${name}`;
+  if (thumbs.has(cacheKey)) return thumbs.get(cacheKey);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'onelink-'));
+  try {
+    const local = path.join(dir, 'img');
+    await on(serial, ['pull', `${albumPath(album)}/${name}`, local], { timeout: 60_000 });
+    const img = nativeImage.createFromPath(local);
+    if (img.isEmpty()) throw new Error('Gambar tidak bisa dibaca');
+    const url = img.resize({ width: 320, quality: 'good' }).toDataURL();
+    if (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value);
+    thumbs.set(cacheKey, url);
+    return url;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Simpan file asli ke folder Gambar/oneLink. */
+export async function saveMedia(serial, album, name) {
+  trusted(serial);
+  if (!A.isFileName(name)) throw new Error('Nama file tidak valid');
+  let dest = path.join(outDir('pictures'), name);
+  if (existsSync(dest)) dest = path.join(outDir('pictures'), `${stamp()}_${name}`);
+  await on(serial, ['pull', `${albumPath(album)}/${name}`, dest], { timeout: 0 });
   return dest;
 }

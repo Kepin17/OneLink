@@ -4,12 +4,17 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 
 ## Fitur
 
-1. Mirror layar HP dan kendalikan dengan mouse serta keyboard (mesin [scrcpy](https://github.com/Genymobile/scrcpy)).
+1. Mirror layar HP dan kendalikan dengan mouse serta keyboard (mesin [scrcpy](https://github.com/Genymobile/scrcpy)). Suara HP ikut keluar di komputer: pilih Komputer saja (Android 11+), Komputer dan HP (Android 13+), atau Mati.
 2. Sambung lewat kabel atau WiFi.
 3. Pencocokan kode 6 digit saat pertama kali tersambung.
 4. Screenshot dan rekam layar.
 5. Kirim dan ambil file di folder Download.
-6. Notifikasi HP tampil di desktop.
+6. Notifikasi HP tampil di desktop, dan bisa dibalas langsung dari desktop jika app pengirim punya tombol Balas.
+7. Clipboard bersama: kirim clipboard komputer ke HP, atau dari app oneLink di HP ke komputer.
+8. Sambung ulang otomatis lewat WiFi untuk HP tepercaya (mode **Pindah ke WiFi**).
+9. Baterai HP tampil di bilah samping.
+10. Galeri: lihat foto dan video (Kamera, Screenshot, Download) dengan pratinjau, lalu simpan ke komputer.
+11. Pencarian cerdas dan filter di Galeri dan File: tahan salah ketik, paham tanggal ("des 2026") dan jenis file ("video", "pdf").
 
 ## Isi project
 
@@ -62,6 +67,10 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 2. Sambungan berikutnya dibuktikan dengan token rahasia (HMAC). Token di desktop dienkripsi dengan keyring sistem, atau disimpan dengan izin 0600 jika keyring tidak tersedia.
 3. Server notifikasi hanya mendengar di `127.0.0.1` dan notifikasi tidak disimpan ke disk.
 4. Perintah pencocokan di HP hanya bisa dikirim oleh adb.
+5. Balasan notifikasi dan clipboard ke HP juga harus membawa HMAC dari token, jadi program adb lain tanpa token ditolak. Teks dikirim dalam base64 agar aman melewati shell HP.
+6. Pratinjau galeri hanya disimpan di memori. Nama file tidak pernah disisipkan ke perintah shell HP.
+
+Batasan Android: app hanya boleh membaca clipboard saat tampil di depan, jadi clipboard dari HP ke komputer dikirim lewat tombol di app oneLink (atau otomatis selama mirroring).
 
 Batasan: pencocokan kode mengunci fitur oneLink saja. Program lain di komputer yang sudah diizinkan USB debugging tetap bisa mengakses HP. Mode **Pindah ke WiFi** membuka port adb di jaringan sampai HP dinyalakan ulang, jadi pakai di jaringan yang Anda percaya.
 

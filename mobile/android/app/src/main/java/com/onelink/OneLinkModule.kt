@@ -1,5 +1,6 @@
 package com.onelink
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
 import com.facebook.react.ReactPackage
@@ -10,6 +11,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
+import org.json.JSONObject
 
 /** Jembatan antara antarmuka React Native dan Android. */
 class OneLinkModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
@@ -29,6 +31,21 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   @ReactMethod fun answer(match: Boolean) = Store(context).answer(match)
 
   @ReactMethod fun forget() = Store(context).clear(all = true)
+
+  /**
+   * Kirim isi clipboard HP ke komputer. Android 10+ hanya mengizinkan membaca clipboard
+   * saat app tampil di depan, jadi ini dipanggil dari tombol di app.
+   */
+  @ReactMethod
+  fun sendClipboard(promise: Promise) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    if (text.isNullOrEmpty()) return promise.resolve("empty")
+    val body = JSONObject().put("text", text.take(4000)).toString().toByteArray()
+    Thread {
+      promise.resolve(DesktopLink.post(context, "/clip", body, macPrefix = "clip:").name.lowercase())
+    }.start()
+  }
 
   @ReactMethod
   fun openSettings(kind: String) {

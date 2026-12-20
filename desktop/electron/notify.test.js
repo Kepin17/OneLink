@@ -13,6 +13,7 @@ async function withServer(fn) {
   const server = createNotifyServer({
     tokenFor: (id) => (id === ID ? TOKEN : null),
     onNotification: (n) => got.push(n),
+    onClipboard: (c) => got.push({ clip: c }),
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -24,16 +25,17 @@ async function withServer(fn) {
 }
 
 /** Sama seperti NotifyService.forward: cek bukti desktop, lalu kirim dengan MAC. */
-async function phoneSend(base, payload, { id = ID, token = TOKEN } = {}) {
+async function phoneSend(base, payload, { id = ID, token = TOKEN, path = '/notify' } = {}) {
   const nonce = randomUUID();
   const hello = await fetch(`${base}/hello?id=${id}&nonce=${nonce}`);
   if (hello.status !== 200) return { stage: 'hello', status: hello.status };
   const proof = await hello.text();
   if (proof !== hmac(token, `desktop:${nonce}`)) return { stage: 'proof' };
   const body = Buffer.from(JSON.stringify(payload));
-  const res = await fetch(`${base}/notify`, {
+  const signed = path === '/clip' ? Buffer.concat([Buffer.from('clip:'), body]) : body;
+  const res = await fetch(`${base}${path}`, {
     method: 'POST',
-    headers: { 'x-id': id, 'x-mac': hmac(token, body) },
+    headers: { 'x-id': id, 'x-mac': hmac(token, signed) },
     body,
   });
   return { stage: 'notify', status: res.status };
@@ -43,7 +45,9 @@ test('HP terpercaya bisa mengirim notifikasi', () =>
   withServer(async (base, got) => {
     const r = await phoneSend(base, { key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false });
     assert.deepEqual(r, { stage: 'notify', status: 204 });
-    assert.deepEqual(got, [{ key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false }]);
+    assert.deepEqual(got, [{ deviceId: ID, key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false, canReply: false }]);
+    await phoneSend(base, { key: 'k2', app: 'WhatsApp', title: 'Rina', text: 'Halo', canReply: true });
+    assert.equal(got[1].canReply, true);
   }));
 
 test('HP tidak dikenal ditolak di /hello', () =>
@@ -95,4 +99,21 @@ test('rute lain dapat 404', () =>
   withServer(async (base) => {
     assert.equal((await fetch(`${base}/`)).status, 404);
     assert.equal((await fetch(`${base}/notify`)).status, 404);
+  }));
+
+test('clipboard dari HP diterima, dibatasi, dan tidak bisa memakai MAC notifikasi', () =>
+  withServer(async (base, got) => {
+    assert.equal((await phoneSend(base, { text: 'kode 1234' }, { path: '/clip' })).status, 204);
+    assert.deepEqual(got[0], { clip: { deviceId: ID, text: 'kode 1234' } });
+
+    assert.equal((await phoneSend(base, { text: 'x'.repeat(5000) }, { path: '/clip' })).status, 204);
+    assert.equal(got[1].clip.text.length, 4000);
+
+    assert.equal((await phoneSend(base, { text: '' }, { path: '/clip' })).status, 400);
+
+    // Isi yang ditandatangani untuk /notify ditolak di /clip
+    const body = JSON.stringify({ text: 'x' });
+    const r = await fetch(`${base}/clip`, { method: 'POST', headers: { 'x-id': ID, 'x-mac': hmac(TOKEN, body) }, body });
+    assert.equal(r.status, 403);
+    assert.equal(got.length, 2);
   }));

@@ -67,6 +67,7 @@ export default function Connect({ devices, device, adbError, act, pair, select }
       <Card>
         <T style={{ fontWeight: '700' }}>Tanpa kabel (Android 11 ke atas)</T>
         <T style={{ color: color.mist }}>Di HP buka Opsi Pengembang, Proses debug nirkabel, lalu Pasangkan perangkat dengan kode penyambungan.</T>
+        <T style={{ color: color.mist }}>HP tepercaya yang pernah tersambung lewat WiFi akan disambung ulang otomatis selama berada di jaringan yang sama.</T>
         <View style={row}>
           <Input value={pairAddr} onChangeText={setPairAddr} placeholder="Alamat pairing, mis. 192.168.1.5:37123" />
           <Input value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
