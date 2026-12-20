@@ -193,6 +193,48 @@ const mediaLog = (lines) => {
   } catch { /* log hanya bantuan */ }
 };
 
+const mediaState = (m) => (m ? `${m.playing ? 'diputar' : 'dijeda'} · ${m.title}` : 'tidak ada');
+
+/**
+ * Kirim perintah ke pemutar, lalu pastikan pemutarnya benar-benar berubah.
+ * Urutan: (1) app oneLink lewat MediaSession app yang tampil (paling tepat),
+ * (2) `cmd media_session dispatch`, (3) tombol media `input keyevent`.
+ * Tombol media dari adb dikirim Android ke sesi "terakhir", yang di sebagian HP (mis. Android 17)
+ * bukan app yang sedang memutar, sehingga dulu pause/next/previous tidak berpengaruh.
+ */
+async function mediaCommand(d, command, key, trace) {
+  const before = mediaState(d.media);
+  const changed = async () => {
+    await sleep(600);
+    await refreshMedia(d);
+    const after = mediaState(d.media);
+    trace.push(`  status: ${before} -> ${after}`);
+    return after !== before;
+  };
+  const ways = [
+    ['app oneLink (MediaSession)', async () => {
+      const r = await sendText(d, 'MEDIA', 'media', { pkg: d.media?.app || 'none', command });
+      if (r !== 'ok') throw new Error(r || 'tidak menjawab');
+    }],
+    ['cmd media_session dispatch', async () => {
+      const out = await on(d.serial, ['shell', 'cmd', 'media_session', 'dispatch', command], { timeout: 5000 });
+      if (/error|unknown|exception|no shell command/i.test(out)) throw new Error(out.trim().slice(0, 200));
+    }],
+    ['input keyevent', () => on(d.serial, ['shell', 'input', 'keyevent', String(key)])],
+  ];
+  for (const [name, run] of ways) {
+    try {
+      await run();
+      trace.push(`${name}: terkirim`);
+    } catch (e) {
+      trace.push(`${name}: gagal (${String(e.message).trim().slice(0, 200)})`);
+      continue;
+    }
+    if (await changed()) return;
+  }
+  trace.push('pemutar tidak berubah setelah semua cara');
+}
+
 export async function mediaControl(serial, command, value) {
   const d = trusted(serial);
   const trace = [`HP: ${d.model} · Android SDK ${d.sdk ?? '?'} · perintah ${command} ${value ?? ''}`];
@@ -220,8 +262,7 @@ export async function mediaControl(serial, command, value) {
   } else {
     const key = MEDIA_KEYS[command];
     if (!key) throw new Error('Perintah media tidak dikenal');
-    const out = await on(serial, ['shell', 'input', 'keyevent', String(key)]).catch((e) => `GAGAL: ${e.message}`);
-    trace.push(`input keyevent ${key}: ${String(out).trim().slice(0, 200) || 'ok'}`);
+    await mediaCommand(d, command, key, trace);
   }
   await new Promise((r) => setTimeout(r, 400));
   if (await refreshMedia(d)) emit();
