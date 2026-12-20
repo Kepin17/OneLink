@@ -1,10 +1,9 @@
 // Mirror, screenshot, rekam, suara, dan clipboard.
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, T, TextButton, Title, color, space } from '../ui.jsx';
+import { Button, Card, Segmented, T, TextButton, Title, color, radius, serif, space } from '../ui.jsx';
 
 const link = window.oneLink;
-const row = { flexDirection: 'row', gap: 12, flexWrap: 'wrap' };
 
 export function Locked() {
   return (
@@ -33,6 +32,72 @@ const QUALITY_HINT = {
   tajam: 'Resolusi penuh HP. Paling berat; cocok lewat kabel USB.',
 };
 
+/** HP digambar dengan garis. Saat mirroring, layarnya berpendar merah lembut dan lingkaran enso tergambar. */
+function Stage({ live, model, detail }) {
+  return (
+    <View style={{ alignItems: 'center', gap: space.s, paddingVertical: space.m }}>
+      <svg width="132" height="232" viewBox="0 0 132 232" aria-hidden="true">
+        <rect x="2" y="2" width="128" height="228" rx="22" style={{ fill: 'none', stroke: color.sumi, strokeWidth: 1.6 }} />
+        <rect x="10" y="14" width="112" height="204" rx="14"
+          style={{ fill: live ? color.torii : color.washi, opacity: live ? 0.1 : 1, transition: 'fill 400ms, opacity 400ms' }} />
+        <line x1="54" y1="8" x2="78" y2="8" style={{ stroke: color.sumi, strokeWidth: 1.6, strokeLinecap: 'round' }} />
+        {live ? (
+          <circle key="on" className="enso-big" cx="66" cy="116" r="30" pathLength="100" transform="rotate(-70 66 116)"
+            style={{ fill: 'none', stroke: color.torii, strokeWidth: 3.2, strokeLinecap: 'round', strokeDasharray: '88 100' }} />
+        ) : (
+          <text x="66" y="128" textAnchor="middle" style={{ fill: color.line, fontFamily: serif, fontSize: 34 }}>画</text>
+        )}
+      </svg>
+      <T style={{ fontFamily: serif, fontSize: 20 }}>{model}</T>
+      <T style={{ color: color.mist, fontSize: 12, textAlign: 'center' }}>{detail}</T>
+    </View>
+  );
+}
+
+/** Satu baris pengaturan: judul di kiri, pilihan di kanan, penjelasan di bawah pilihan. */
+function SettingRow({ title, children, hint, last }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, rowGap: space.s, paddingVertical: space.m,
+      borderBottomWidth: last ? 0 : 1, borderColor: color.line }}>
+      <T style={{ fontWeight: '700', width: 150, paddingTop: 7 }}>{title}</T>
+      <View style={{ flex: 1, minWidth: 260, gap: 8 }}>
+        {children}
+        {hint ? <T style={{ color: color.mist, fontSize: 13, lineHeight: 20 }}>{hint}</T> : null}
+      </View>
+    </View>
+  );
+}
+
+/** Aksi tangkap layar: nama dan tempat simpan di kiri, tombol di kanan, tautan folder kecil. */
+function CaptureRow({ title, where, folder, children, last }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.m, paddingVertical: 14,
+      borderBottomWidth: last ? 0 : 1, borderColor: color.line }}>
+      <View style={{ flex: 1, minWidth: 160 }}>
+        <T style={{ fontWeight: '700' }}>{title}</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+          <T style={{ color: color.mist, fontSize: 12 }}>{where}</T>
+          <TextButton title="Buka folder" onPress={folder} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>{children}</View>
+    </View>
+  );
+}
+
+const Sheet = ({ kanji, title, children, style }) => (
+  <View dataSet={{ item: 1 }} style={[{ backgroundColor: color.paper, borderRadius: radius.l, borderWidth: 1, borderColor: color.line,
+    paddingHorizontal: space.l, paddingVertical: space.l, marginBottom: space.m }, style]}>
+    {title ? (
+      <View style={{ marginBottom: space.s }}>
+        <T style={{ color: color.torii, fontFamily: serif, fontSize: 12, letterSpacing: 4 }}>{kanji}</T>
+        <T style={{ fontFamily: serif, fontSize: 22, lineHeight: 30 }}>{title}</T>
+      </View>
+    ) : null}
+    {children}
+  </View>
+);
+
 export default function Screen({ device, sessions, act, settings = {}, setSetting }) {
   const serial = device?.serial;
   const recording = sessions.record.includes(serial);
@@ -47,79 +112,79 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
     localStorage.setItem('onelink.audio', m);
     setAudioState(m);
   };
+  const quality = settings.quality ?? 'seimbang';
+  const restart = mirroring ? ' Berlaku saat mirroring dimulai lagi.' : '';
+  const audioLabel = { desktop: 'suara di komputer', both: 'suara di komputer dan HP', off: 'tanpa suara' }[audio];
+
   return (
     <View>
       <Title kanji="画面" hint="Layar HP tampil di jendela terpisah. Kendalikan dengan mouse dan keyboard.">Layar HP</Title>
       {!device ? <Locked /> : (
-        <>
-          <Card>
-            <View style={row}>
-              <Button title={mirroring ? 'Sedang berjalan' : 'Mulai mirroring'}
-                disabled={mirroring} onPress={() => act(() => link.mirror(serial, audio, screenOff))} />
-              <Button kind="dark" title="Screenshot" onPress={() => act(() => link.screenshot(serial), (f) => `Disimpan: ${f}`)} />
-              <Button kind="ghost" title="Salin screenshot" onPress={() => act(() => link.screenshotToClipboard(serial), 'Screenshot HP ada di clipboard, siap ditempel (Ctrl+V)')} />
-              <Button kind={recording ? 'primary' : 'ghost'} title={recording ? 'Berhenti merekam' : 'Rekam layar'}
-                onPress={() => act(() => link.record(serial, !recording, audio), recording ? 'Rekaman disimpan' : null)} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
+          {/* Kiri: satu aksi utama, lalu tangkap layar */}
+          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 380, maxWidth: 520 }}>
+            <Sheet>
+              <Stage live={mirroring} model={device.model}
+                detail={mirroring
+                  ? 'Sedang mirroring. Tutup jendelanya untuk berhenti.'
+                  : `${QUALITY.find(([q]) => q === quality)[1]} · ${audioLabel}${screenOff ? ' · layar HP mati' : ''}`} />
+              <View style={{ alignItems: 'stretch', marginTop: space.s }}>
+                <Button title={mirroring ? 'Sedang berjalan' : 'Mulai mirroring'} disabled={mirroring}
+                  onPress={() => act(() => link.mirror(serial, audio, screenOff))} />
+              </View>
+              <T style={{ color: color.mist, fontSize: 12, textAlign: 'center', marginTop: space.s }}>
+                Seret file ke jendela mirror untuk mengirimnya ke HP.
+              </T>
+            </Sheet>
+
+            <Sheet kanji="記録" title="Tangkap layar">
+              <CaptureRow title="Screenshot" where="Gambar › oneLink" folder={() => act(() => link.openFolder('pictures'))}>
+                <Button kind="ghost" title="Simpan" onPress={() => act(() => link.screenshot(serial), (f) => `Disimpan: ${f}`)} />
+                <Button kind="ghost" title="Salin" onPress={() => act(() => link.screenshotToClipboard(serial), 'Screenshot HP ada di clipboard, siap ditempel (Ctrl+V)')} />
+              </CaptureRow>
+              <CaptureRow last title="Rekam layar" where="Video › oneLink" folder={() => act(() => link.openFolder('videos'))}>
+                <Button kind={recording ? 'primary' : 'ghost'} title={recording ? 'Berhenti' : 'Mulai rekam'}
+                  onPress={() => act(() => link.record(serial, !recording, audio), recording ? 'Rekaman disimpan' : null)} />
+              </CaptureRow>
+            </Sheet>
+          </View>
+
+          {/* Kanan: semua pengaturan dalam satu lembar, baris sejajar */}
+          <View style={{ flexGrow: 1.4, flexShrink: 1, flexBasis: 480, maxWidth: 760 }}>
+            <Sheet kanji="設定" title="Pengaturan mirroring">
+              <SettingRow title="Suara HP" hint={audioHint(device.sdk, audio) + restart}>
+                <Segmented label="Suara HP" options={AUDIO} value={audio} onChange={setAudio} />
+              </SettingRow>
+              <SettingRow title="Kualitas" hint={QUALITY_HINT[quality] + restart}>
+                <Segmented label="Kualitas" options={QUALITY} value={quality} onChange={(v) => setSetting('quality', v)} />
+              </SettingRow>
+              <SettingRow title="Layar HP"
+                hint={(screenOff
+                  ? 'Layar HP gelap selama mirroring, tetap bisa dikendalikan dari komputer. Hemat baterai. Tekan tombol power HP untuk menyalakannya.'
+                  : 'Layar HP ikut menampilkan isinya selama mirroring.') + restart}>
+                <Segmented label="Layar HP" options={[['on', 'Tetap menyala'], ['off', 'Matikan']]} value={screenOff ? 'off' : 'on'}
+                  onChange={(v) => setScreenOff(v === 'off')} />
+              </SettingRow>
+              <SettingRow last title="Clipboard"
+                hint={settings.seamlessClipboard
+                  ? 'Teks dan gambar yang disalin di komputer langsung ada di HP, jadi Ctrl+V di jendela mirror menempelkannya. Teks yang disalin di HP langsung ada di komputer. Gambar dari HP: Bagikan > Kirim ke PC.'
+                  : 'Kirim sendiri saat perlu. Dari HP ke komputer: Bagikan > Kirim ke PC, atau tombol Kirim clipboard di app oneLink.'}>
+                <Segmented label="Clipboard" options={[['off', 'Manual'], ['on', 'Otomatis dua arah']]} value={settings.seamlessClipboard ? 'on' : 'off'}
+                  onChange={(v) => setSetting('seamlessClipboard', v === 'on')} />
+                {!settings.seamlessClipboard && (
+                  <View style={{ flexDirection: 'row', gap: 4, flexWrap: 'wrap' }}>
+                    <TextButton title="Kirim teks ke HP" onPress={() => act(() => link.sendClipboard(serial), 'Clipboard komputer sudah ada di HP')} />
+                    <TextButton title="Kirim gambar ke HP" onPress={() => act(() => link.sendImageToPhone(serial), 'Gambar dari komputer sudah ada di clipboard HP')} />
+                  </View>
+                )}
+              </SettingRow>
+            </Sheet>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.s }}>
+              <T style={{ color: color.mist, fontSize: 12 }}>Suara tidak keluar atau layar tidak mati?</T>
+              <TextButton title="Salin log" onPress={() => act(() => link.copyLog(), 'Log disalin. Tempel ke chat untuk dicek.')} />
             </View>
-          </Card>
-          {/* Jendela lebar: kartu pengaturan tersusun dua kolom */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', columnGap: space.m, alignItems: 'start' }}>
-          <Card>
-            <T style={{ fontWeight: '700' }}>Suara HP</T>
-            <Chips options={AUDIO} value={audio} onChange={setAudio} />
-            <T style={{ color: color.mist }}>{audioHint(device.sdk, audio)}{mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}</T>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <T style={{ color: color.mist, fontSize: 12 }}>Suara tidak keluar?</T>
-              <TextButton title="Salin log" onPress={() => act(() => link.copyLog('mirror'), 'Log mirroring disalin. Tempel ke chat untuk dicek.')} />
-            </View>
-          </Card>
-          <Card>
-            <T style={{ fontWeight: '700' }}>Kualitas mirroring</T>
-            <Chips options={QUALITY} value={settings.quality ?? 'seimbang'} onChange={(v) => setSetting('quality', v)} />
-            <T style={{ color: color.mist }}>{QUALITY_HINT[settings.quality ?? 'seimbang']}{mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}</T>
-          </Card>
-          <Card>
-            <T style={{ fontWeight: '700' }}>Layar HP saat mirroring</T>
-            <Chips options={[['on', 'Tetap menyala'], ['off', 'Matikan layar HP']]} value={screenOff ? 'off' : 'on'} onChange={(v) => setScreenOff(v === 'off')} />
-            <T style={{ color: color.mist }}>
-              {screenOff
-                ? 'Layar HP gelap selama mirroring, tapi tetap bisa dikendalikan dari komputer. Hemat baterai. Tekan tombol power HP untuk menyalakannya lagi.'
-                : 'Layar HP ikut menampilkan isinya selama mirroring.'}
-              {mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}
-            </T>
-          </Card>
-          <Card>
-            <View style={row}>
-              <Button kind="ghost" title="Buka folder gambar" onPress={() => act(() => link.openFolder('pictures'))} />
-              <Button kind="ghost" title="Buka folder video" onPress={() => act(() => link.openFolder('videos'))} />
-            </View>
-            <T style={{ color: color.mist }}>Tutup jendela mirror untuk berhenti. Seret file ke jendela mirror juga bisa mengirimnya ke HP.</T>
-          </Card>
-          <Card>
-            <T style={{ fontWeight: '700' }}>Clipboard bersama</T>
-            <Chips options={[['off', 'Manual'], ['on', 'Otomatis dua arah']]} value={settings.seamlessClipboard ? 'on' : 'off'}
-              onChange={(v) => setSetting('seamlessClipboard', v === 'on', v === 'on' ? 'Clipboard otomatis menyala' : 'Clipboard otomatis dimatikan')} />
-            {settings.seamlessClipboard ? (
-              <>
-                <T style={{ color: color.mist }}>
-                  Teks dan gambar yang disalin di komputer langsung ada di HP, jadi Ctrl+V di jendela mirror langsung menempel, gambar juga. Teks yang disalin di HP langsung ada di komputer. Berlaku selama oneLink terbuka.
-                </T>
-                <T style={{ color: color.mist }}>
-                  Gambar dari HP ke komputer: di HP tekan Bagikan pada gambar, lalu pilih oneLink. Android tidak mengizinkan app lain membaca gambar di clipboard HP.
-                </T>
-              </>
-            ) : (
-              <>
-                <View style={row}>
-                  <Button kind="dark" title="Kirim clipboard ke HP" onPress={() => act(() => link.sendClipboard(serial), 'Clipboard komputer sudah ada di HP')} />
-                  <Button kind="ghost" title="Kirim gambar ke HP" onPress={() => act(() => link.sendImageToPhone(serial), 'Gambar dari komputer sudah ada di clipboard HP. Tempel di HP lewat tahan lalu Tempel.')} />
-                </View>
-                <T style={{ color: color.mist }}>Dari HP ke komputer: buka app oneLink di HP lalu tekan Kirim clipboard, atau Bagikan gambar ke oneLink. Nyalakan Otomatis supaya Ctrl+V di jendela mirror juga bisa menempel gambar.</T>
-              </>
-            )}
-          </Card>
-          </div>
-        </>
+          </View>
+        </View>
       )}
     </View>
   );
