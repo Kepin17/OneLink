@@ -27,7 +27,7 @@ class NotifyService : NotificationListenerService() {
     val isCall = sbn.notification.category == Notification.CATEGORY_CALL
     if (sbn.packageName == packageName || (sbn.isOngoing && !isCall)) return
     // Ringkasan grup (mis. "2 pesan baru" dari WhatsApp) menggandakan pesan yang sudah dikirim terpisah
-    if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+    if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
     if (removed) replies.remove(sbn.key)
     val action = if (removed || isCall) null else replyAction(sbn.notification)
     if (action != null) replies[sbn.key] = action else replies.remove(sbn.key)
@@ -40,6 +40,7 @@ class NotifyService : NotificationListenerService() {
     val body = JSONObject()
       .put("key", sbn.key)
       .put("app", appName)
+      .put("pkg", sbn.packageName)
       .put("title", extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "")
       .put("text", extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "")
       .put("removed", removed)

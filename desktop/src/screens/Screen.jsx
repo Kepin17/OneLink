@@ -31,6 +31,11 @@ export default function Screen({ device, sessions, act }) {
   const recording = sessions.record.includes(serial);
   const mirroring = sessions.mirror.includes(serial);
   const [audio, setAudioState] = useState(() => localStorage.getItem('onelink.audio') ?? 'desktop');
+  const [screenOff, setScreenOffState] = useState(() => localStorage.getItem('onelink.screenOff') === '1');
+  const setScreenOff = (v) => {
+    localStorage.setItem('onelink.screenOff', v ? '1' : '0');
+    setScreenOffState(v);
+  };
   const setAudio = (m) => {
     localStorage.setItem('onelink.audio', m);
     setAudioState(m);
@@ -43,7 +48,7 @@ export default function Screen({ device, sessions, act }) {
           <Card>
             <View style={row}>
               <Button title={mirroring ? 'Sedang berjalan' : 'Mulai mirroring'}
-                disabled={mirroring} onPress={() => act(() => link.mirror(serial, audio))} />
+                disabled={mirroring} onPress={() => act(() => link.mirror(serial, audio, screenOff))} />
               <Button kind="dark" title="Screenshot" onPress={() => act(() => link.screenshot(serial), (f) => `Disimpan: ${f}`)} />
               <Button kind={recording ? 'primary' : 'ghost'} title={recording ? 'Berhenti merekam' : 'Rekam layar'}
                 onPress={() => act(() => link.record(serial, !recording, audio), recording ? 'Rekaman disimpan' : null)} />
@@ -53,6 +58,16 @@ export default function Screen({ device, sessions, act }) {
             <T style={{ fontWeight: '700' }}>Suara HP</T>
             <Chips options={AUDIO} value={audio} onChange={setAudio} />
             <T style={{ color: color.mist }}>{audioHint(device.sdk, audio)}{mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}</T>
+          </Card>
+          <Card>
+            <T style={{ fontWeight: '700' }}>Layar HP saat mirroring</T>
+            <Chips options={[['on', 'Tetap menyala'], ['off', 'Matikan layar HP']]} value={screenOff ? 'off' : 'on'} onChange={(v) => setScreenOff(v === 'off')} />
+            <T style={{ color: color.mist }}>
+              {screenOff
+                ? 'Layar HP gelap selama mirroring, tapi tetap bisa dikendalikan dari komputer. Hemat baterai. Tekan tombol power HP untuk menyalakannya lagi.'
+                : 'Layar HP ikut menampilkan isinya selama mirroring.'}
+              {mirroring ? ' Perubahan berlaku saat mirroring dimulai ulang.' : ''}
+            </T>
           </Card>
           <Card>
             <View style={row}>

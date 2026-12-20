@@ -1,12 +1,16 @@
 // Notifikasi HP. Hanya di memori, tidak disimpan ke disk. Bisa dibalas jika app pengirim mendukung.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Input, T, TextButton, Title, color } from '../ui.jsx';
+import { Button, Card, Chips, Input, SearchBar, T, TextButton, Title, color, space, useDebounced } from '../ui.jsx';
+import { smartSearch } from '../search.js';
+import { appId, appsFrom } from '../notes.js';
+import { formatDate } from '../format.js';
 import { Locked } from './Screen.jsx';
 
 const link = window.oneLink;
 const clock = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
-const ago = (ms) => (Date.now() - ms < 60_000 ? 'baru saja' : clock.format(ms));
+const ago = (ms) => (Date.now() - ms < 60_000 ? 'baru saja' : Date.now() - ms < 864e5 ? clock.format(ms) : `${formatDate(ms)} ${clock.format(ms)}`);
+const TABS = [['now', 'Terbaru'], ['history', 'Riwayat'], ['apps', 'Atur app']];
 
 /** Kotak balasan yang muncul di bawah notifikasi setelah BALAS ditekan. */
 function Reply({ note, act, close }) {
@@ -33,20 +37,86 @@ function Reply({ note, act, close }) {
   );
 }
 
-export default function Notifications({ device, notes, clearNotes, dismissNote, act }) {
+/** Riwayat yang bisa dicari: nama app, judul, isi, tanggal ("des"), dengan filter app. */
+function History({ history }) {
+  const [query, setQuery] = useState('');
+  const [app, setApp] = useState('all');
+  const q = useDebounced(query, 250);
+  const apps = useMemo(() => [...new Map(history.map((n) => [appId(n), n.app || appId(n)])).entries()].slice(0, 8), [history]);
+  const results = useMemo(() => {
+    const items = history.filter((n) => app === 'all' || appId(n) === app).map((n) => ({ ...n, name: `${n.app} ${n.title} ${n.text}`, mtime: n.at }));
+    return smartSearch(items, q);
+  }, [history, q, app]);
+  return (
+    <>
+      <Card>
+        <SearchBar value={query} onChange={setQuery} placeholder="Cari di riwayat: app, pengirim, isi, atau tanggal" />
+        {apps.length > 1 && <Chips options={[['all', 'Semua app'], ...apps]} value={app} onChange={setApp} />}
+        <T style={{ color: color.mist, fontSize: 12 }}>Riwayat hanya disimpan selama oneLink terbuka, paling banyak 500 notifikasi.</T>
+      </Card>
+      {results.length === 0 && <Card><T style={{ color: color.mist }}>{history.length ? 'Tidak ada yang cocok.' : 'Riwayat masih kosong.'}</T></Card>}
+      {results.slice(0, 200).map((n) => (
+        <View key={n.key} dataSet={{ item: 1 }} style={{ paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderColor: color.line, gap: 2 }}>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <T style={{ color: color.torii, fontSize: 12, flex: 1 }}>
+              {n.app}{n.muted ? ' · dibisukan' : ''}{n.removed ? ' · sudah dibaca di HP' : ''}
+            </T>
+            <T style={{ color: color.mist, fontSize: 11 }}>{ago(n.at)}</T>
+          </View>
+          {n.title ? <T style={{ fontWeight: '700' }}>{n.title}</T> : null}
+          {n.text ? <T numberOfLines={2}>{n.text}</T> : null}
+        </View>
+      ))}
+    </>
+  );
+}
+
+/** Bisukan atau nyalakan notifikasi per app. */
+function AppSettings({ history, muted, setMuted }) {
+  const [query, setQuery] = useState('');
+  const q = useDebounced(query, 250);
+  const apps = useMemo(() => smartSearch(appsFrom(history, muted).map((a) => ({ ...a, label: a.name, name: `${a.name} ${a.id}` })), q), [history, muted, q]);
+  return (
+    <>
+      <Card>
+        <SearchBar value={query} onChange={setQuery} placeholder="Cari app" />
+        <T style={{ color: color.mist, fontSize: 12 }}>App yang dibisukan tidak memunculkan notifikasi di komputer, tapi tetap tercatat di Riwayat. App muncul di sini setelah mengirim notifikasi.</T>
+      </Card>
+      {apps.length === 0 && <Card><T style={{ color: color.mist }}>{query ? 'Tidak ada yang cocok.' : 'Belum ada app yang mengirim notifikasi.'}</T></Card>}
+      {apps.length > 0 && (
+        <Card style={{ gap: 0, paddingVertical: space.s }}>
+          {apps.map((a) => (
+            <View key={a.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: a.muted ? '400' : '700', color: a.muted ? color.mist : color.sumi }}>{a.label}</T>
+                <T style={{ color: color.mist, fontSize: 12 }}>{a.muted ? 'Dibisukan' : 'Aktif'}{a.count ? ` · ${a.count} notifikasi` : ''}</T>
+              </View>
+              <TextButton title={a.muted ? 'Nyalakan' : 'Bisukan'} onPress={() => setMuted(a.id, !a.muted)} />
+            </View>
+          ))}
+        </Card>
+      )}
+    </>
+  );
+}
+
+export default function Notifications({ device, notes, clearNotes, dismissNote, history = [], muted = [], setMuted, act }) {
   const [replying, setReplying] = useState(null); // key notifikasi yang sedang dibalas
+  const [tab, setTab] = useState('now');
 
   return (
     <View>
       <Title kanji="通知" hint="Aktifkan akses notifikasi di app oneLink pada HP.">Notifikasi</Title>
-      {!device ? <Locked /> : notes.length === 0 ? (
-        <Card><T style={{ color: color.mist }}>Belum ada notifikasi.</T></Card>
-      ) : (
+      {!device ? <Locked /> : (
         <>
-          <View style={{ alignItems: 'flex-end', marginBottom: 12 }}>
-            <Button kind="ghost" title="Bersihkan" onPress={clearNotes} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+            <View style={{ flex: 1 }}><Chips options={TABS} value={tab} onChange={setTab} /></View>
+            {tab === 'now' && notes.length > 0 && <Button kind="ghost" title="Bersihkan" onPress={clearNotes} />}
           </View>
-          {notes.map((n) => (
+          {tab === 'history' && <History history={history} />}
+          {tab === 'apps' && <AppSettings history={history} muted={muted} setMuted={setMuted} />}
+          {tab === 'now' && notes.length === 0 && <Card><T style={{ color: color.mist }}>Belum ada notifikasi.</T></Card>}
+          {tab === 'now' && notes.map((n) => (
             <Card key={n.key} style={{ gap: 2, paddingBottom: 12 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <T style={{ color: color.torii, fontSize: 12, flex: 1 }}>{n.app}</T>
@@ -58,6 +128,7 @@ export default function Notifications({ device, notes, clearNotes, dismissNote, 
                 {n.canReply && replying !== n.key && <TextButton title="Balas" onPress={() => setReplying(n.key)} />}
                 {replying === n.key && <TextButton title="Batal" onPress={() => setReplying(null)} />}
                 <TextButton title="Hapus" onPress={() => dismissNote(n.key)} />
+                <TextButton title="Bisukan app" onPress={() => setMuted(appId(n), true)} />
               </View>
               {replying === n.key && <Reply note={n} act={act} close={() => setReplying(null)} />}
             </Card>

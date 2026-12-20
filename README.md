@@ -20,6 +20,10 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 14. Panggilan masuk tampil sebagai pop-up di desktop, dengan tombol Tolak dan Bisukan.
 15. Kontrol media di bilah samping: lagu yang diputar, putar/jeda, berikutnya, sebelumnya, dan volume.
 16. Cari HP: bunyikan nada alarm dengan volume penuh selama 30 detik, tetap terdengar di mode senyap.
+17. Aplikasi: buka app HP di jendela sendiri seperti Phone Link (Android 10+ memakai layar virtual terpisah), dengan pencarian cerdas.
+18. Kelola app: ukuran (app, data, cache), info app di HP, paksa berhenti, hapus app (dengan konfirmasi), dan bersihkan cache semua app.
+19. Pilihan matikan layar HP selama mirroring (hemat baterai).
+20. Notifikasi: bisukan per app, dan riwayat notifikasi yang bisa dicari (hanya di memori, paling banyak 500).
 
 ## Isi project
 

@@ -1,5 +1,6 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
 import { app, BrowserWindow, clipboard, ipcMain, Notification, shell } from 'electron';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
@@ -8,6 +9,30 @@ import { startNotifyServer } from './notify.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 let window;
 const send = (channel, data) => window?.webContents.send(channel, data);
+
+// ---------- Pengaturan (disimpan di folder data aplikasi) ----------
+// mutedApps: paket app (atau nama app jika paket tidak dikirim HP lama) yang notifikasinya dibisukan
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = null;
+function loadSettings() {
+  if (settings) return settings;
+  try {
+    const s = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+    settings = { mutedApps: Array.isArray(s.mutedApps) ? s.mutedApps.filter((x) => typeof x === 'string').slice(0, 500) : [] };
+  } catch {
+    settings = { mutedApps: [] };
+  }
+  return settings;
+}
+function setMuted(id, muted) {
+  if (typeof id !== 'string' || !id || id.length > 200) throw new Error('App tidak valid');
+  const s = loadSettings();
+  s.mutedApps = s.mutedApps.filter((x) => x !== id);
+  if (muted === true) s.mutedApps.push(id);
+  writeFileSync(settingsFile(), JSON.stringify(s), { mode: 0o600 });
+  return s;
+}
+const isMuted = (n) => loadSettings().mutedApps.some((x) => x === n.pkg || x === n.app);
 
 // Hanya fungsi di daftar ini yang bisa dipanggil antarmuka
 const api = {
@@ -25,6 +50,14 @@ const api = {
   pushFiles: dev.pushFiles,
   pullFile: dev.pullFile,
   scan: dev.scan,
+  getSettings: () => loadSettings(),
+  setMuted,
+  listApps: dev.listApps,
+  appIcon: dev.appIcon,
+  openApp: dev.openApp,
+  closeApp: dev.closeApp,
+  appAction: dev.appAction,
+  trimCaches: dev.trimCaches,
   replyNotification: dev.replyNotification,
   smsList: dev.smsList,
   smsSend: dev.smsSend,
@@ -114,8 +147,10 @@ else {
       tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
       onNotification: (n) => {
         if (n.call) return void handleCall(n);
-        send('notification', n);
-        if (!n.removed) new Notification({ title: n.title || n.app, body: n.text }).show();
+        const muted = isMuted(n);
+        send('notification', { ...n, muted });
+        // App yang dibisukan tetap masuk riwayat, tapi tidak memunculkan notifikasi sistem
+        if (!n.removed && !muted) new Notification({ title: n.title || n.app, body: n.text }).show();
       },
       onClipboard: ({ text }) => {
         clipboard.writeText(text);
