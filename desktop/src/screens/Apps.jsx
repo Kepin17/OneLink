@@ -1,7 +1,7 @@
 // Aplikasi HP: buka app di jendela sendiri (seperti Phone Link) dan kelola app (ukuran, info, hapus).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Button, Card, Chips, ConfirmDialog, SearchBar, T, TextButton, Title, color, radius, space, useDebounced } from '../ui.jsx';
+import { Card, Chips, ConfirmDialog, SearchBar, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { formatSize, smartSearch } from '../search.js';
 
@@ -56,6 +56,53 @@ function Icon({ serial, app, size = 44 }) {
   );
 }
 
+const PART = [['appSize', 'App', color.ai], ['dataSize', 'Data', color.torii], ['cacheSize', 'Cache', color.matcha]];
+
+/** Kartu kelola: ikon, nama, total ukuran dengan bar komposisi, Buka, dan menu Lainnya. */
+function ManageCard({ serial, app: a, menuOpen, setMenu, open, info, stop, remove }) {
+  const sum = total(a);
+  return (
+    <View dataSet={{ item: 1 }} style={{ backgroundColor: color.paper, borderWidth: 1, borderColor: color.line, borderRadius: radius.l, padding: space.m, gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Icon serial={serial} app={a} size={40} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T numberOfLines={1} style={{ fontWeight: '700' }}>{a.label}</T>
+          <T numberOfLines={1} style={{ color: color.mist, fontSize: 11 }}>{a.version ? `v${a.version}` : a.pkg}{a.system ? ' · bawaan' : ''}</T>
+        </View>
+      </View>
+      {sum > 0 ? (
+        <View style={{ gap: 6 }}>
+          <T style={{ fontFamily: serif, fontSize: 20 }}>{formatSize(sum)}</T>
+          <View style={{ flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: color.line }}>
+            {PART.map(([k, , c]) => (a[k] ? <View key={k} style={{ width: `${(a[k] / sum) * 100}%`, backgroundColor: c }} /> : null))}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10 }}>
+            {PART.map(([k, label, c]) => (
+              <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c }} />
+                <T style={{ fontSize: 11, color: color.mist }}>{label} {formatSize(a[k] ?? 0)}</T>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : (
+        <T style={{ color: color.mist, fontSize: 12 }}>Ukuran belum tersedia</T>
+      )}
+      <View style={{ flexDirection: 'row', marginLeft: -8, marginBottom: -6 }}>
+        <TextButton title="Buka" onPress={open} />
+        <TextButton title={menuOpen ? 'Tutup' : 'Lainnya'} onPress={() => setMenu(!menuOpen)} />
+      </View>
+      {menuOpen && (
+        <View dataSet={{ item: 1 }} style={{ borderTopWidth: 1, borderColor: color.line, paddingTop: 6, marginLeft: -8, gap: 0, alignItems: 'flex-start' }}>
+          <TextButton title="Info di HP" onPress={info} />
+          <TextButton title="Paksa berhenti" onPress={stop} />
+          {remove && <TextButton title="Hapus app" onPress={remove} />}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export default function Apps({ device, sessions, act }) {
   const serial = device?.serial;
   const [apps, setApps] = useState(null);
@@ -64,6 +111,7 @@ export default function Apps({ device, sessions, act }) {
   const [sort, setSort] = useState('name');
   const [query, setQuery] = useState('');
   const [confirm, setConfirm] = useState(null); // {title, message, confirm, run}
+  const [menu, setMenu] = useState(null); // paket yang menu Lainnya-nya terbuka
   const q = useDebounced(query, 250);
 
   const load = async () => {
@@ -127,38 +175,25 @@ export default function Apps({ device, sessions, act }) {
           </T>
         </>
       ) : (
-        <Card style={{ gap: 0, paddingVertical: space.s }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 }}>
+        <>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: space.s }}>
             <T style={{ color: color.mist }}>{results.length} app · {formatSize(results.reduce((s, a) => s + total(a), 0))}</T>
             <TextButton title="Bersihkan cache semua app" onPress={() => ask('Bersihkan cache semua app?',
               'Android menghapus file sementara milik semua app untuk mengosongkan ruang. Data, akun, dan chat tidak terhapus. Hapus cache per app tersedia di Info di HP.',
               'Bersihkan', () => act(() => link.trimCaches(serial), 'Cache app dibersihkan').then(load))} />
           </View>
-          {results.map((a) => (
-            <View key={a.pkg} dataSet={{ item: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderColor: color.line }}>
-              <Icon serial={serial} app={a} size={40} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T numberOfLines={1} style={{ fontWeight: '700' }}>{a.label}</T>
-                <T numberOfLines={1} style={{ color: color.mist, fontSize: 12 }}>
-                  {a.pkg}{a.version ? ` · v${a.version}` : ''}
-                </T>
-                {total(a) > 0 && (
-                  <T style={{ color: color.mist, fontSize: 12 }}>
-                    {formatSize(total(a))} (app {formatSize(a.appSize)}, data {formatSize(a.dataSize)}, cache {formatSize(a.cacheSize)})
-                  </T>
-                )}
-              </View>
-              <TextButton title="Buka" onPress={() => open(a)} />
-              <TextButton title="Info di HP" onPress={() => act(() => link.appAction(serial, a.pkg, 'info'), 'Halaman info app dibuka di HP')} />
-              <TextButton title="Paksa berhenti" onPress={() => act(() => link.appAction(serial, a.pkg, 'stop'), `${a.label} dihentikan`)} />
-              {!a.system && (
-                <TextButton title="Hapus" onPress={() => ask(`Hapus ${a.label}?`,
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: space.s, alignItems: 'start' }}>
+            {results.map((a) => (
+              <ManageCard key={a.pkg} serial={serial} app={a} menuOpen={menu === a.pkg} setMenu={(v) => setMenu(v ? a.pkg : null)}
+                open={() => open(a)}
+                info={() => act(() => link.appAction(serial, a.pkg, 'info'), 'Halaman info app dibuka di HP')}
+                stop={() => act(() => link.appAction(serial, a.pkg, 'stop'), `${a.label} dihentikan`)}
+                remove={a.system ? null : () => ask(`Hapus ${a.label}?`,
                   `${a.label} dan semua datanya akan dihapus dari HP. Ini tidak bisa dibatalkan.`,
                   'Hapus app', () => act(() => link.appAction(serial, a.pkg, 'uninstall'), `${a.label} dihapus dari HP`).then(load))} />
-              )}
-            </View>
-          ))}
-        </Card>
+            ))}
+          </div>
+        </>
       )}
 
       {confirm && (
