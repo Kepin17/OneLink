@@ -114,8 +114,15 @@ export default function App() {
 
           <Rise delay={120} style={s.card}>
             <Text style={s.bold}>Cara menyambung</Text>
-            <Text style={s.hint}>1. Aktifkan Opsi Pengembang (ketuk Nomor Versi tujuh kali).</Text>
-            <Text style={s.hint}>2. Nyalakan USB debugging, atau Proses debug nirkabel untuk WiFi.</Text>
+            {/* Panduan menyesuaikan status USB debugging yang sebenarnya */}
+            {state.usbDebug ? (
+              <Text style={s.hint}>USB debugging sudah aktif. Colok kabel ke komputer, atau pakai Proses debug nirkabel untuk WiFi.</Text>
+            ) : (
+              <>
+                <Text style={s.hint}>1. Aktifkan Opsi Pengembang (ketuk Nomor Versi tujuh kali).</Text>
+                <Text style={s.hint}>2. Nyalakan USB debugging, atau Proses debug nirkabel untuk WiFi.</Text>
+              </>
+            )}
             <Button ghost title="Buka Opsi Pengembang" onPress={() => OneLink.openSettings('developer')} />
           </Rise>
 

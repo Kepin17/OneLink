@@ -23,6 +23,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     val listeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: ""
     promise.resolve(Arguments.createMap().apply {
       putString("code", store.pendingCode)
+      putBoolean("usbDebug", Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1)
       putBoolean("paired", store.token != null)
       putBoolean("notifications", listeners.contains("${context.packageName}/"))
       putBoolean("sms", Sms.granted(context, android.Manifest.permission.READ_SMS) && Sms.granted(context, android.Manifest.permission.SEND_SMS))
