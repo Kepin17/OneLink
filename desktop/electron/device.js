@@ -77,6 +77,17 @@ export const watchDevices = (fn) => {
 };
 const emit = () => onChange([...devices.values()]);
 
+// Galat adb terakhir (null jika adb berjalan), supaya antarmuka bisa memberi tahu penyebabnya
+export let adbError = null;
+let onAdb = () => {};
+export const watchAdb = (fn) => (onAdb = fn);
+function setAdbError(e) {
+  const msg = !e ? null : e.code === 'ENOENT' ? 'adb tidak ditemukan. Jalankan "npm run scrcpy" atau pasang Android platform-tools.' : e.message;
+  if (msg === adbError) return;
+  adbError = msg;
+  onAdb(msg);
+}
+
 async function broadcast(serial, action, extras = {}) {
   const args = ['shell', 'am', 'broadcast', '--include-stopped-packages', '-n', `${PKG}/.PairReceiver`, '-a', `${PKG}.${action}`];
   for (const [k, v] of Object.entries(extras)) args.push('--es', k, v);
@@ -107,6 +118,7 @@ async function identify(d) {
 async function poll() {
   try {
     const list = A.parseDevices(await adb(['devices', '-l']));
+    setAdbError(null);
     let changed = false;
     for (const serial of devices.keys()) {
       if (!list.some((l) => l.serial === serial)) {
@@ -127,7 +139,8 @@ async function poll() {
     }
     if (changed) emit();
   } catch (e) {
-    console.error('adb:', e.message);
+    if (adbError === null) console.error('adb:', e.message);
+    setAdbError(e);
   }
   setTimeout(poll, 2000);
 }
@@ -155,7 +168,7 @@ export async function pair(serial, show) {
   if (!d || !['new', 'ready'].includes(d.status) || pairing) throw new Error('Perangkat belum siap dicocokkan');
   const session = (pairing = { serial, desktopAnswer: null });
   try {
-    const installed = (await on(serial, ['shell', 'pm', 'list', 'packages', PKG])).includes(`package:${PKG}`);
+    const installed = A.hasPackage(await on(serial, ['shell', 'pm', 'list', 'packages', PKG]), PKG);
     if (!installed) {
       if (!existsSync(apkPath())) throw new Error('APK oneLink belum dibangun (lihat README)');
       await on(serial, ['install', apkPath()], { timeout: 120_000 });

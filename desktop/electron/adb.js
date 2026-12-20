@@ -21,6 +21,9 @@ export const parseBroadcast = (out) => out.match(/data="([^"]*)"/)?.[1] ?? '';
 /** Ambil IPv4 WiFi dari `ip -f inet addr show wlan0`. */
 export const parseIp = (out) => out.match(/inet (\d+\.\d+\.\d+\.\d+)/)?.[1] ?? null;
 
+/** Apakah `pm list packages` memuat paket ini persis (bukan sekadar awalan nama). */
+export const hasPackage = (out, pkg) => out.split('\n').some((l) => l.trim() === `package:${pkg}`);
+
 /** Daftar file (tanpa folder) dari `ls -1Ap`. */
 export const parseFiles = (out) =>
   out.split('\n').map((n) => n.replace(/\r$/, '')).filter((n) => n && !n.endsWith('/'));

@@ -13,7 +13,7 @@ const STATUS = {
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
 
-export default function Connect({ devices, device, act, pair, select }) {
+export default function Connect({ devices, device, adbError, act, pair, select }) {
   const [busy, setBusy] = useState(false);
   const [pairAddr, setPairAddr] = useState('');
   const [code, setCode] = useState('');
@@ -28,7 +28,14 @@ export default function Connect({ devices, device, act, pair, select }) {
     <View>
       <Title kanji="接続" hint="Colok kabel USB atau sambungkan lewat WiFi yang sama.">Sambungkan HP</Title>
 
-      {devices.length === 0 && (
+      {adbError && (
+        <Card style={{ borderColor: color.torii }}>
+          <T style={{ fontWeight: '700', color: color.torii }}>adb belum berjalan</T>
+          <T style={{ color: color.mist }}>{adbError}</T>
+        </Card>
+      )}
+
+      {devices.length === 0 && !adbError && (
         <Card>
           <T>Belum ada HP terdeteksi.</T>
           <T style={{ color: color.mist }}>Aktifkan Opsi Pengembang di HP, nyalakan USB debugging, lalu colok kabel.</T>

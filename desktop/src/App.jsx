@@ -26,14 +26,17 @@ export default function App() {
   const [code, setCode] = useState(null);
   const [agreed, setAgreed] = useState(false);
   const [toast, setToast] = useState(null);
+  const [adbError, setAdbError] = useState(null);
 
   useEffect(() => {
     link.state().then((s) => {
       setDevices(s.devices);
       setSessions(s.sessions);
+      setAdbError(s.adbError);
     });
     const off = [
       link.on('devices', setDevices),
+      link.on('adb', setAdbError),
       link.on('sessions', ({ sessions, error }) => {
         setSessions(sessions);
         if (error) setToast(error);
@@ -113,7 +116,7 @@ export default function App() {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: 760, width: '100%' }}>
         <View dataSet={{ page: 1 }}>
-          <Page devices={devices} device={active} sessions={sessions} notes={notes} act={act}
+          <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
             pair={pair} select={setSelected} clearNotes={() => setNotes([])} />
         </View>
       </ScrollView>

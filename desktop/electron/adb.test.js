@@ -17,6 +17,13 @@ test('parser lain', () => {
   assert.deepEqual(a.parseFiles('a b.pdf\nfolder/\n.x\n'), ['a b.pdf', '.x']);
 });
 
+test('hasPackage hanya cocok dengan nama paket persis', () => {
+  assert.ok(a.hasPackage('package:com.onelink\r\n', 'com.onelink'));
+  assert.ok(a.hasPackage('package:com.onelinkpro\npackage:com.onelink\n', 'com.onelink'));
+  assert.ok(!a.hasPackage('package:com.onelinkpro\n', 'com.onelink'));
+  assert.ok(!a.hasPackage('', 'com.onelink'));
+});
+
 test('validasi menolak input berbahaya', () => {
   assert.ok(a.isAddress('192.168.1.5:37123'));
   assert.ok(!a.isAddress('1.2.3.4:5; rm -rf /'));
