@@ -45,7 +45,7 @@ test('HP terpercaya bisa mengirim notifikasi', () =>
   withServer(async (base, got) => {
     const r = await phoneSend(base, { key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false });
     assert.deepEqual(r, { stage: 'notify', status: 204 });
-    assert.deepEqual(got, [{ deviceId: ID, key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false, canReply: false }]);
+    assert.deepEqual(got, [{ deviceId: ID, key: 'k1', app: 'WhatsApp', title: 'Rina', text: 'Halo', removed: false, canReply: false, call: false }]);
     await phoneSend(base, { key: 'k2', app: 'WhatsApp', title: 'Rina', text: 'Halo', canReply: true });
     assert.equal(got[1].canReply, true);
   }));
@@ -116,4 +116,10 @@ test('clipboard dari HP diterima, dibatasi, dan tidak bisa memakai MAC notifikas
     const r = await fetch(`${base}/clip`, { method: 'POST', headers: { 'x-id': ID, 'x-mac': hmac(TOKEN, body) }, body });
     assert.equal(r.status, 403);
     assert.equal(got.length, 2);
+  }));
+
+test('notifikasi panggilan ditandai call', () =>
+  withServer(async (base, got) => {
+    await phoneSend(base, { key: 'c', app: 'Telepon', title: 'Ibu', text: 'Panggilan masuk', call: true });
+    assert.equal(got[0].call, true);
   }));

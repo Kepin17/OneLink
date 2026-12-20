@@ -25,6 +25,11 @@ const api = {
   pushFiles: dev.pushFiles,
   pullFile: dev.pullFile,
   replyNotification: dev.replyNotification,
+  smsList: dev.smsList,
+  smsSend: dev.smsSend,
+  mediaControl: dev.mediaControl,
+  callAction: dev.callAction,
+  ring: dev.ring,
   sendClipboard: dev.sendClipboard,
   albums: dev.albums,
   listGallery: dev.listGallery,
@@ -62,6 +67,29 @@ function createWindow() {
   else window.loadFile(path.join(here, '../dist/index.html'));
 }
 
+// ---------- Panggilan masuk ----------
+// HP meneruskan notifikasi panggilan; desktop memastikan HP memang berdering lewat adb,
+// lalu memantau sampai dering berhenti (diangkat, ditolak, atau tidak terjawab).
+const calls = new Map(); // key -> interval
+
+function endCall(key) {
+  clearInterval(calls.get(key));
+  calls.delete(key);
+  send('call-end', key);
+}
+
+async function handleCall(n) {
+  if (n.removed) return calls.has(n.key) && endCall(n.key);
+  const serial = dev.serialById(n.deviceId);
+  if (!serial || calls.has(n.key)) return;
+  if ((await dev.callState(serial).catch(() => 0)) !== 1) return;
+  calls.set(n.key, setInterval(async () => {
+    if ((await dev.callState(serial).catch(() => 0)) !== 1) endCall(n.key);
+  }, 1500));
+  send('call', { key: n.key, serial, title: n.title, text: n.text, app: n.app });
+  new Notification({ title: `Panggilan masuk: ${n.title || 'Tidak dikenal'}`, body: 'Buka oneLink untuk menolak atau membisukan' }).show();
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(() => {
@@ -83,6 +111,7 @@ else {
       port: dev.PORT,
       tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
       onNotification: (n) => {
+        if (n.call) return void handleCall(n);
         send('notification', n);
         if (!n.removed) new Notification({ title: n.title || n.app, body: n.text }).show();
       },

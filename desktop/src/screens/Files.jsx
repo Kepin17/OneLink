@@ -48,14 +48,14 @@ export default function Files({ device, act }) {
           <div
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}
             onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); send(e.dataTransfer.files); }}>
+            onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); send(e.dataTransfer.files); }}>
             <View style={{
               borderWidth: 2, borderStyle: 'dashed', borderRadius: radius.l, padding: space.xl, alignItems: 'center', marginBottom: space.m,
               borderColor: over ? color.torii : color.line, transform: [{ scale: over ? 1.02 : 1 }],
               transitionProperty: 'transform', transitionDuration: '300ms',
             }}>
               <T style={{ fontWeight: '700' }}>{busy ? 'Mengirim…' : 'Seret file ke sini'}</T>
-              <T style={{ color: color.mist }}>File dikirim ke folder Download HP.</T>
+              <T style={{ color: color.mist }}>File dikirim ke folder Download HP. Bisa juga diseret ke mana saja di jendela oneLink.</T>
             </View>
           </div>
           <Card>

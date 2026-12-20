@@ -15,6 +15,11 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 9. Baterai HP tampil di bilah samping.
 10. Galeri: lihat foto dan video (Kamera, Screenshot, Download) dengan pratinjau, lalu simpan ke komputer.
 11. Pencarian cerdas dan filter di Galeri dan File: tahan salah ketik, paham tanggal ("des 2026") dan jenis file ("video", "pdf").
+12. Seret file ke mana saja di jendela oneLink untuk mengirimnya ke folder Download HP.
+13. SMS: baca dan kirim SMS dari desktop (izin SMS di app HP; bisa dikenai tarif operator).
+14. Panggilan masuk tampil sebagai pop-up di desktop, dengan tombol Tolak dan Bisukan.
+15. Kontrol media di bilah samping: lagu yang diputar, putar/jeda, berikutnya, sebelumnya, dan volume.
+16. Cari HP: bunyikan nada alarm dengan volume penuh selama 30 detik, tetap terdengar di mode senyap.
 
 ## Isi project
 
@@ -68,7 +73,10 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 3. Server notifikasi hanya mendengar di `127.0.0.1` dan notifikasi tidak disimpan ke disk.
 4. Perintah pencocokan di HP hanya bisa dikirim oleh adb.
 5. Balasan notifikasi dan clipboard ke HP juga harus membawa HMAC dari token, jadi program adb lain tanpa token ditolak. Teks dikirim dalam base64 agar aman melewati shell HP.
-6. Pratinjau galeri hanya disimpan di memori. Nama file tidak pernah disisipkan ke perintah shell HP.
+6. SMS, tolak/bisukan panggilan, dan Cari HP juga memakai HMAC token. SMS hanya dibaca saat diminta dan tidak disimpan ke disk komputer.
+7. Pratinjau galeri hanya disimpan di memori. Nama file tidak pernah disisipkan ke perintah shell HP.
+
+Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm.
 
 Batasan Android: app hanya boleh membaca clipboard saat tampil di depan, jadi clipboard dari HP ke komputer dikirim lewat tombol di app oneLink (atau otomatis selama mirroring).
 

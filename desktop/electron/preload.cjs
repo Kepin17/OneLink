@@ -3,8 +3,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const methods = ['state', 'pair', 'answerPairing', 'forget', 'wifiPair', 'wifiConnect', 'usbToWifi',
   'mirror', 'record', 'screenshot', 'listFiles', 'pushFiles', 'pullFile', 'openFolder',
-  'replyNotification', 'sendClipboard', 'albums', 'listGallery', 'galleryThumb', 'saveMedia', 'openSaved'];
-const events = ['devices', 'sessions', 'code', 'notification', 'adb', 'clipboard'];
+  'replyNotification', 'sendClipboard', 'smsList', 'smsSend', 'mediaControl', 'callAction', 'ring', 'albums', 'listGallery', 'galleryThumb', 'saveMedia', 'openSaved'];
+const events = ['devices', 'sessions', 'code', 'notification', 'adb', 'clipboard', 'call', 'call-end'];
 
 const api = Object.fromEntries(
   methods.map((m) => [m, async (...args) => {

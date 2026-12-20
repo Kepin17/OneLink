@@ -15,6 +15,7 @@ const row = { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wr
 
 export default function Connect({ devices, device, adbError, act, pair, select }) {
   const [busy, setBusy] = useState(false);
+  const [ringing, setRinging] = useState(null); // serial yang sedang dibunyikan
   const [pairAddr, setPairAddr] = useState('');
   const [code, setCode] = useState('');
   const [addr, setAddr] = useState('');
@@ -57,6 +58,16 @@ export default function Connect({ devices, device, adbError, act, pair, select }
                 {!d.serial.includes(':') && !d.serial.includes('_adb') && (
                   <Button kind="dark" title="Pindah ke WiFi" disabled={busy} onPress={() => run(() => link.usbToWifi(d.serial), 'Tersambung lewat WiFi, kabel boleh dicabut')} />
                 )}
+                <Button kind="ghost" title={ringing === d.serial ? 'Hentikan bunyi' : 'Cari HP'} onPress={async () => {
+                  const start = ringing !== d.serial;
+                  const ok = await act(async () => {
+                    await link.ring(d.serial, start);
+                    return true;
+                  }, start ? 'HP berbunyi selama 30 detik' : null);
+                  if (!ok) return;
+                  setRinging(start ? d.serial : null);
+                  if (start) setTimeout(() => setRinging((s) => (s === d.serial ? null : s)), 30_000);
+                }} />
                 <Button kind="ghost" title="Lupakan perangkat" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />
               </>
             )}

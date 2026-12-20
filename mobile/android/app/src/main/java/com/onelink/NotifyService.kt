@@ -23,9 +23,11 @@ class NotifyService : NotificationListenerService() {
   }
 
   private fun forward(sbn: StatusBarNotification, removed: Boolean) {
-    if (sbn.packageName == packageName || sbn.isOngoing) return
+    // Notifikasi berjalan dilewati, kecuali panggilan masuk (desktop memastikan HP berdering lewat adb)
+    val isCall = sbn.notification.category == Notification.CATEGORY_CALL
+    if (sbn.packageName == packageName || (sbn.isOngoing && !isCall)) return
     if (removed) replies.remove(sbn.key)
-    val action = if (removed) null else replyAction(sbn.notification)
+    val action = if (removed || isCall) null else replyAction(sbn.notification)
     if (action != null) replies[sbn.key] = action else replies.remove(sbn.key)
     if (Store(this).token == null) return
 
@@ -40,6 +42,7 @@ class NotifyService : NotificationListenerService() {
       .put("text", extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "")
       .put("removed", removed)
       .put("canReply", action != null)
+      .put("call", isCall)
       .toString().toByteArray()
 
     // Desktop tidak tersambung: abaikan diam diam

@@ -25,12 +25,16 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putString("code", store.pendingCode)
       putBoolean("paired", store.token != null)
       putBoolean("notifications", listeners.contains("${context.packageName}/"))
+      putBoolean("sms", Sms.granted(context, android.Manifest.permission.READ_SMS) && Sms.granted(context, android.Manifest.permission.SEND_SMS))
+      putBoolean("ringing", Ringer.ringing)
     })
   }
 
   @ReactMethod fun answer(match: Boolean) = Store(context).answer(match)
 
   @ReactMethod fun forget() = Store(context).clear(all = true)
+
+  @ReactMethod fun stopRing() = Ringer.stop(context)
 
   /**
    * Kirim isi clipboard HP ke komputer. Android 10+ hanya mengizinkan membaca clipboard
