@@ -259,3 +259,8 @@ test('clipboardArgs mematikan sinkron scrcpy saat oneLink yang menyamakan', () =
   assert.deepEqual(a.clipboardArgs(true), ['--no-clipboard-autosync']);
   assert.deepEqual(a.clipboardArgs(false), []);
 });
+
+test('reconnectTargets melewati HP yang memilih mode Kabel', () => {
+  const trust = { A: { address: '192.168.1.5:5555', mode: 'kabel' }, B: { address: '192.168.1.6:5555', mode: 'turbo' }, C: { address: '192.168.1.7:5555' } };
+  assert.deepEqual(a.reconnectTargets(trust, []), ['192.168.1.6:5555', '192.168.1.7:5555']);
+});

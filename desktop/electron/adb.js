@@ -77,8 +77,17 @@ export const MAX_SHARED_TEXT = 4000;
 /** Alamat WiFi perangkat tepercaya yang perlu disambung ulang (belum tersambung). */
 export function reconnectTargets(trust, connectedSerials) {
   const connected = new Set(connectedSerials);
-  return [...new Set(Object.values(trust).map((e) => e?.address).filter((a) => isAddress(a) && !connected.has(a)))];
+  return [...new Set(Object.values(trust).filter((e) => e?.mode !== 'kabel').map((e) => e?.address)
+    .filter((a) => isAddress(a) && !connected.has(a)))];
 }
+
+/**
+ * Mode koneksi per HP:
+ * - turbo : kabel dan WiFi sekaligus. Perintah, mirroring dan file lewat kabel; WiFi cadangan saat kabel dicabut.
+ * - kabel : hanya kabel; WiFi diputus dan tidak disambung ulang otomatis.
+ * - wifi  : lewat WiFi walau kabel tercolok (kabel cukup untuk mengecas).
+ */
+export const CONN_MODES = ['turbo', 'kabel', 'wifi'];
 
 // Galeri: hanya folder ini yang boleh dibuka
 export const ALBUMS = {

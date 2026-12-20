@@ -110,6 +110,14 @@ export function ConfirmDialog({ title, message, confirm = 'Hapus', onConfirm, on
 
 export const Input = (p) => <TextInput placeholderTextColor={color.mist} style={s.input} {...p} />;
 
+/** Logo oneLink "Enso terbuka": lingkaran yang belum tertutup, titik merah menutup celahnya. */
+export const Logo = ({ size = 26 }) => (
+  <svg width={size} height={size} viewBox="20 20 60 60" aria-hidden="true">
+    <path d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" style={{ fill: 'none', stroke: color.sumi, strokeWidth: 7.5, strokeLinecap: 'round' }} />
+    <circle cx="50" cy="24" r="5" style={{ fill: color.torii }} />
+  </svg>
+);
+
 /** Enso: lingkaran kuas sebagai penanda status. */
 export const Enso = ({ active, size = 44 }) => (
   <svg key={String(active)} className="enso" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
@@ -141,23 +149,23 @@ export function Chip({ label, active, onPress }) {
 
 /**
  * Pilihan bersegmen: satu jalur tipis, pilihan aktif terangkat seperti kertas di atas meja.
- * Untuk pengaturan yang pilihannya sedikit dan saling meniadakan.
+ * Untuk pengaturan yang pilihannya sedikit dan saling meniadakan. Pilihan ketiga di tiap opsi: true = tidak bisa dipilih.
  */
 export function Segmented({ options, value, onChange, label }) {
   return (
     <View role="radiogroup" aria-label={label}
       style={{ flexDirection: 'row', alignSelf: 'flex-start', flexWrap: 'wrap', padding: 3, gap: 2, borderRadius: 12,
         backgroundColor: color.washi, borderWidth: 1, borderColor: color.line }}>
-      {options.map(([v, text]) => {
+      {options.map(([v, text, off]) => {
         const on = v === value;
         return (
-          <Pressable key={v} role="radio" aria-checked={on} onPress={() => onChange(v)}
+          <Pressable key={v} role="radio" aria-checked={on} aria-disabled={off} disabled={off} onPress={() => onChange(v)}
             style={({ hovered, pressed }) => ({
               paddingVertical: 6, paddingHorizontal: 14, borderRadius: 9,
               backgroundColor: on ? color.paper : hovered ? color.hover : 'transparent',
               borderWidth: 1, borderColor: on ? color.line : 'transparent',
               boxShadow: on ? '0 1px 2px rgba(31,29,27,0.08)' : 'none',
-              transform: [{ scale: pressed ? 0.97 : 1 }],
+              transform: [{ scale: pressed ? 0.97 : 1 }], opacity: off ? 0.4 : 1, cursor: off ? 'not-allowed' : 'pointer',
               transitionProperty: 'background-color, transform', transitionDuration: '180ms',
             })}>
             <T style={{ fontSize: 13, fontWeight: on ? '700' : '400', color: on ? color.sumi : color.mist }}>{text}</T>

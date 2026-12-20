@@ -1,8 +1,8 @@
 // Sambungkan HP lewat kabel atau WiFi.
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Enso, Input, T, TextButton, Title, color, space } from '../ui.jsx';
-import { linksLabel, mergeDevices } from '../devices.js';
+import { Button, Card, Enso, Input, Segmented, T, TextButton, Title, color, space } from '../ui.jsx';
+import { availableModes, connectionMode, linksLabel, mergeDevices } from '../devices.js';
 import ConnectPanels from './ConnectPanels.jsx';
 
 const link = window.oneLink;
@@ -12,6 +12,12 @@ const STATUS = {
   verifying: 'Memeriksa…',
   new: 'Perangkat baru, perlu dicocokkan',
   ready: 'Terpercaya',
+};
+const MODES = [['turbo', 'Turbo'], ['kabel', 'Kabel'], ['wifi', 'WiFi']];
+const MODE_HINT = {
+  turbo: 'Kabel dan WiFi sekaligus. Mirroring dan kirim file lewat kabel yang lebih cepat; kalau kabel dicabut, oneLink tetap tersambung lewat WiFi.',
+  kabel: 'Hanya lewat kabel. WiFi HP tidak dipakai dan tidak disambung ulang otomatis.',
+  wifi: 'Tanpa kabel. Kalau kabel tetap tercolok, kabel hanya mengecas.',
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
 
@@ -24,6 +30,14 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
   const [scanning, setScanning] = useState(false);
   const [found, setFound] = useState(null); // hasil Cari perangkat (HP WiFi di jaringan)
   const codeInput = useRef(null);
+  const [switching, setSwitching] = useState(null); // serial yang sedang berganti mode koneksi
+  const switchMode = async (d, mode) => {
+    setSwitching(d.serial);
+    await act(() => link.setConnectionMode(d.serial, mode), (r) => (
+      mode === 'kabel' ? 'Mode Kabel: WiFi HP tidak dipakai'
+        : `${mode === 'wifi' ? 'Mode WiFi' : 'Mode Turbo'} aktif${r?.restarted ? '. WiFi di HP dinyalakan; tidak perlu lagi lain kali.' : ''}`));
+    setSwitching(null);
+  };
   const run = async (fn, done) => {
     setBusy(true);
     await act(fn, done);
@@ -101,7 +115,11 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
         </Card>
       )}
 
-      {list.map((d) => (
+      {list.map((d) => {
+        const mode = connectionMode(d);
+        const can = availableModes(d);
+        const missing = !can.turbo && (can.kabel ? 'WiFi' : 'kabel');
+        return (
         <Card key={d.id ?? d.serial}>
           <View style={row}>
             <Enso active={d.status === 'ready'} />
@@ -111,12 +129,9 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
             </View>
             {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
             {d.status === 'ready' && (
-              <>
-                {device?.serial !== d.serial && <Button kind="ghost" title="Pakai" onPress={() => select(d.serial)} />}
-                {d.links.every((l) => l.kind === 'usb') && (
-                  <Button kind="dark" title="Pindah ke WiFi" disabled={busy} onPress={() => run(() => link.usbToWifi(d.serial), 'Tersambung lewat WiFi, kabel boleh dicabut')} />
-                )}
-                <Button kind="ghost" title={ringing === d.serial ? 'Hentikan bunyi' : 'Cari HP'} onPress={async () => {
+              <View style={{ flexDirection: 'row', gap: 2, flexWrap: 'wrap' }}>
+                {device?.serial !== d.serial && <TextButton title="Pakai" onPress={() => select(d.serial)} />}
+                <TextButton title={ringing === d.serial ? 'Hentikan bunyi' : 'Cari HP'} onPress={async () => {
                   const start = ringing !== d.serial;
                   const ok = await act(async () => {
                     await link.ring(d.serial, start);
@@ -126,12 +141,32 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
                   setRinging(start ? d.serial : null);
                   if (start) setTimeout(() => setRinging((s) => (s === d.serial ? null : s)), 30_000);
                 }} />
-                <Button kind="ghost" title="Lupakan perangkat" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />
-              </>
+                <TextButton title="Lupakan" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />
+              </View>
             )}
           </View>
+          {d.status === 'ready' && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, rowGap: 8, paddingTop: space.m, borderTopWidth: 1, borderColor: color.line }}>
+              <T style={{ fontWeight: '700', width: 80, paddingTop: 7 }}>Koneksi</T>
+              <View style={{ flex: 1, minWidth: 240, gap: 6 }}>
+                <View dataSet={switching === d.serial ? { scanning: 1 } : undefined} style={{ alignSelf: 'flex-start' }}>
+                  <Segmented label={`Mode koneksi ${d.model}`} options={MODES.map(([v, t]) => [v, t, !can[v]])} value={mode}
+                    onChange={(m) => m !== mode && !switching && switchMode(d, m)} />
+                </View>
+                <T style={{ color: color.mist, fontSize: 13, lineHeight: 20 }}>
+                  {switching === d.serial ? 'Mengganti mode… HP bisa menghilang sebentar lalu kembali sendiri.' : MODE_HINT[mode]}
+                </T>
+                {missing && switching !== d.serial && (
+                  <T style={{ color: color.mist, fontSize: 12 }}>
+                    Turbo butuh kabel dan WiFi tersambung bersamaan; sekarang {missing} belum tersambung.{can.kabel ? ' Pilih WiFi untuk menyambungkannya lewat kabel ini.' : ''}
+                  </T>
+                )}
+              </View>
+            </View>
+          )}
         </Card>
-      ))}
+        );
+      })}
 
       <Card>
         <T style={{ fontWeight: '700' }}>Tanpa kabel (Android 11 ke atas)</T>

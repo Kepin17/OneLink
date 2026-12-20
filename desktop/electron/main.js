@@ -128,6 +128,7 @@ const api = {
   wifiPair: dev.wifiPair,
   wifiConnect: dev.wifiConnect,
   usbToWifi: dev.usbToWifi,
+  setConnectionMode: dev.setConnectionMode,
   mirror: (serial, audio, screenOff) => dev.mirror(serial, audio, screenOff, loadSettings().quality, loadSettings().seamlessClipboard),
   openApp: (serial, pkg, label, audio) => dev.openApp(serial, pkg, label, audio, loadSettings().seamlessClipboard),
   sendImageToPhone: (serial) => dev.sendImageToPhone(serial),
@@ -190,6 +191,7 @@ function createWindow() {
     minHeight: 560,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#151413' : '#F5F0E6',
     title: 'oneLink',
+    icon: path.join(here, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });

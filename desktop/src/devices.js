@@ -3,7 +3,8 @@
 
 export const linkKind = (serial) => (serial.includes(':') || serial.includes('_adb') ? 'wifi' : 'usb');
 
-const rank = (d) => (d.status === 'ready' ? 0 : 2) + (linkKind(d.serial) === 'usb' ? 0 : 1);
+// Siap lebih dulu; lalu jalur yang diutamakan mode: WiFi untuk mode wifi, kabel untuk lainnya
+const rank = (d) => (d.status === 'ready' ? 0 : 2) + ((linkKind(d.serial) === 'wifi') === (d.mode === 'wifi') ? 0 : 1);
 
 /**
  * Kelompokkan perangkat per HP. Tiap hasil adalah perangkat utama (siap dulu, lalu kabel)
@@ -26,3 +27,21 @@ export function mergeDevices(devices) {
 
 /** "Kabel", "WiFi" atau "Kabel + WiFi". */
 export const linksLabel = (links) => [...new Set(links.map((l) => l.kind))].map((k) => (k === 'usb' ? 'Kabel' : 'WiFi')).join(' + ');
+
+const readyKinds = (device) => new Set(device.links.filter((l) => l.status === 'ready').map((l) => l.kind));
+
+/**
+ * Mode yang bisa dipilih sekarang. Turbo hanya jika kabel dan WiFi sama-sama tersambung;
+ * Kabel hanya jika kabel tercolok; WiFi jika sudah lewat WiFi, atau kabel tercolok (WiFi bisa dinyalakan lewat kabel).
+ */
+export function availableModes(device) {
+  const k = readyKinds(device);
+  return { turbo: k.has('usb') && k.has('wifi'), kabel: k.has('usb'), wifi: k.has('wifi') || k.has('usb') };
+}
+
+/** Mode yang tampil: pilihan tersimpan jika masih mungkin, selain itu ditebak dari jalur yang ada. */
+export function connectionMode(device) {
+  const k = readyKinds(device);
+  if (device.mode && availableModes(device)[device.mode] && (device.mode !== 'wifi' || k.has('wifi'))) return device.mode;
+  return k.has('usb') && k.has('wifi') ? 'turbo' : k.has('wifi') ? 'wifi' : 'kabel';
+}
