@@ -11,6 +11,7 @@ import * as A from './adb.js';
 import { readExif, shellQuote } from './exif.js';
 import * as C from './clipsync.js';
 import * as H from './health.js';
+import * as R from './remote.js';
 import net from 'node:net';
 
 const run = promisify(execFile);
@@ -284,9 +285,38 @@ export async function callState(serial) {
  * Hanya dikirim saat HP memang berdering, supaya tombol volume tidak mengubah volume biasa.
  */
 export async function callAction(serial, action) {
-  if (!['mute', 'reject'].includes(action)) throw new Error('Aksi tidak dikenal');
+  const d = trusted(serial);
+  if (!['mute', 'reject', 'answer', 'listen', 'stop-listen', 'end'].includes(action)) throw new Error('Aksi tidak dikenal');
+  if (action === 'stop-listen') return stop('call', serial);
+  if (action === 'listen') return listenCall(d);
+  if (action === 'end') {
+    stop('call', serial);
+    return void (await on(serial, ['shell', 'input', 'keyevent', String(A.KEY.endCall)]));
+  }
   if ((await callState(serial)) !== 1) throw new Error('Panggilan sudah tidak berdering');
+  if (action === 'answer') {
+    // App oneLink mengangkat lewat TelecomManager (izin Angkat panggilan); jika belum diizinkan, tombol keras CALL
+    const r = await sendText(d, 'CALL', 'call', { action: 'answer' }).catch(() => '');
+    if (r === 'ok') return { via: 'app' };
+    await on(serial, ['shell', 'input', 'keyevent', String(A.KEY.call)]);
+    await sleep(800);
+    if ((await callState(serial)) === 1) {
+      throw new Error('HP tidak mau mengangkat dari komputer. Buka app oneLink di HP dan izinkan Angkat panggilan.');
+    }
+    return { via: 'key' };
+  }
   await on(serial, ['shell', 'input', 'keyevent', String(action === 'mute' ? A.KEY.volumeDown : A.KEY.endCall)]);
+}
+
+/**
+ * Dengarkan suara panggilan di komputer (scrcpy, sumber voice-call, tanpa video).
+ * Hanya mendengar: mikrofon yang dipakai tetap mikrofon HP, karena Android tidak mengizinkan
+ * app atau adb mengirim suara ke dalam panggilan. Sebagian HP juga menolak merekam panggilan.
+ */
+function listenCall(d) {
+  start('call', d.serial, ['--no-video', '--no-window', '--no-control', '--audio-source=voice-call', '--audio-buffer=60'], d.serial,
+    { model: d.model, sdk: d.sdk, audio: 'call' });
+  return { listening: true };
 }
 
 export const serialById = (id) => readyById(id)?.serial ?? null;
@@ -526,10 +556,10 @@ export const usbToWifi = (serial) => setConnectionMode(serial, 'wifi');
 // ---------- Mirror dan rekam ----------
 
 // mirror dan record dikunci per serial; apps per `${serial}|${paket}` (satu jendela per app)
-const running = { mirror: new Map(), record: new Map(), apps: new Map() };
+const running = { mirror: new Map(), record: new Map(), apps: new Map(), call: new Map() };
 let onSession = () => {};
 export const watchSessions = (fn) => (onSession = fn);
-export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()], apps: [...running.apps.keys()] });
+export const sessions = () => ({ mirror: [...running.mirror.keys()], record: [...running.record.keys()], apps: [...running.apps.keys()], call: [...running.call.keys()] });
 
 const logDir = () => path.join(app.getPath('userData'), 'logs');
 const logFile = (kind) => path.join(logDir(), `scrcpy-${kind}.log`);
@@ -598,13 +628,13 @@ function start(kind, key, args, serial = key, meta = {}) {
 
 /** Isi log scrcpy terakhir (mirror, record atau apps), atau '' jika belum ada. */
 export function lastLog(kind = 'mirror') {
-  if (!['mirror', 'record', 'apps'].includes(kind)) throw new Error('Jenis log tidak dikenal');
+  if (!['mirror', 'record', 'apps', 'call'].includes(kind)) throw new Error('Jenis log tidak dikenal');
   try { return readFileSync(logFile(kind), 'utf8'); } catch { return ''; }
 }
 
 /** Salin semua log terakhir (mirroring, jendela app, rekam, kontrol media) ke clipboard, untuk dikirim ke pengembang. */
 export function copyLog() {
-  const parts = ['mirror', 'apps', 'record'].map((k) => [k, lastLog(k)]).filter(([, t]) => t);
+  const parts = ['mirror', 'apps', 'record', 'call'].map((k) => [k, lastLog(k)]).filter(([, t]) => t);
   const media = (() => { try { return readFileSync(path.join(logDir(), 'media.log'), 'utf8'); } catch { return ''; } })();
   if (media) parts.push(['media', media]);
   if (!parts.length) throw new Error('Belum ada log. Mulai mirroring dulu.');
@@ -621,6 +651,7 @@ const stop = (kind, key) => running[kind].get(key)?.kill('SIGINT');
 export const stopAll = (serial) => {
   stop('mirror', serial);
   stop('record', serial);
+  stop('call', serial);
   stopClipWatch(serial);
   for (const key of running.apps.keys()) if (key.startsWith(`${serial}|`)) stop('apps', key);
 };
@@ -1298,4 +1329,71 @@ export async function testConnection(serial) {
   }
   const best = [...results].sort((a, b) => b.mbps - a.mbps)[0];
   return { results, verdict: H.verdict(best), at: Date.now() };
+}
+
+
+// ---------- Hotspot satu klik ----------
+
+/**
+ * Nyalakan internet HP untuk laptop.
+ * - 'usb' : USB tethering (`svc usb setFunctions rndis`), hanya lewat kabel; laptop otomatis dapat jaringan.
+ * - 'wifi': hotspot HP dengan nama dan sandi oneLink (`cmd wifi start-softap`), lalu laptop disambungkan.
+ *   Jika HP menolak perintah itu (sebagian HP/Android), halaman Hotspot di HP dibuka untuk dinyalakan sendiri.
+ * App biasa tidak boleh menyalakan hotspot sendiri; lewat adb ini bisa di banyak HP, tapi tidak semua.
+ */
+export async function hotspot(serial, mode, creds) {
+  const d = trusted(serial);
+  if (mode === 'usb') {
+    if (isWifiSerial(serial) && ![...devices.values()].some((x) => x.id === d.id && !isWifiSerial(x.serial) && x.status === 'ready')) {
+      throw new Error('USB tethering butuh kabel USB.');
+    }
+    const usb = [...devices.values()].find((x) => x.id === d.id && !isWifiSerial(x.serial) && x.status === 'ready');
+    await on(usb.serial, ['shell', 'svc', 'usb', 'setFunctions', 'rndis']);
+    return { mode: 'usb' };
+  }
+  if (mode === 'off') {
+    await on(serial, ['shell', 'cmd', 'wifi', 'stop-softap']).catch(() => {});
+    return { mode: 'off' };
+  }
+  if (!creds?.ssid || !creds?.pass) throw new Error('Nama dan sandi hotspot belum dibuat');
+  const out = await on(serial, ['shell', 'cmd', 'wifi', 'start-softap', creds.ssid, 'wpa2', creds.pass, '-b', '2']).catch((e) => `GAGAL ${e.message}`);
+  if (/GAGAL|Exception|Error|not allowed|permission|Unknown/i.test(out)) {
+    await on(serial, ['shell', 'am', 'start', '-a', 'android.settings.TETHER_SETTINGS']).catch(() => {});
+    return { mode: 'manual' };
+  }
+  return { mode: 'wifi' };
+}
+
+// ---------- Kunci layar (Linux) ----------
+
+/** Kunci atau buka kunci sesi Linux lewat logind. */
+export async function sessionLock(lock) {
+  if (process.platform !== 'linux') throw new Error('Kunci otomatis hanya untuk Linux');
+  await run('loginctl', [lock ? 'lock-session' : 'unlock-session', ...(process.env.XDG_SESSION_ID ? [process.env.XDG_SESSION_ID] : [])]);
+}
+
+/** Apakah ada HP terpercaya yang tersambung (lewat jalur mana pun)? Dipakai kunci otomatis. */
+export const trustedPresent = () => [...devices.values()].some((d) => d.status === 'ready');
+
+// ---------- Tombol slide ----------
+
+let winKeys = null; // satu PowerShell yang tetap hidup: menekan tombol tanpa jeda memulai proses
+export async function pressKey(key) {
+  if (process.platform === 'win32') {
+    if (!['next', 'prev'].includes(key)) throw new Error('Tombol tidak dikenal');
+    if (!winKeys || winKeys.exitCode !== null) {
+      winKeys = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+      winKeys.stdin.write('Add-Type -AssemblyName System.Windows.Forms\n');
+    }
+    winKeys.stdin.write(`[System.Windows.Forms.SendKeys]::SendWait('${key === 'next' ? '{RIGHT}' : '{LEFT}'}')\n`);
+    return;
+  }
+  const cmd = R.keyCommand(process.platform, process.env, key);
+  if (!cmd) throw new Error('Sistem ini belum didukung');
+  try {
+    await run(cmd[0], cmd[1], { timeout: 3000 });
+  } catch (e) {
+    if (e.code === 'ENOENT') throw new Error(`Pasang ${cmd[0]} supaya HP bisa mengganti slide (${cmd[0] === 'ydotool' ? 'Wayland: ydotool dan ydotoold' : 'X11: xdotool'}).`);
+    throw e;
+  }
 }

@@ -18,17 +18,23 @@ object DesktopLink {
 
   enum class Result { SENT, NOT_PAIRED, UNREACHABLE, REJECTED }
 
-  fun post(context: Context, path: String, body: ByteArray, macPrefix: String = "", timeoutMs: Int = 1500): Result {
+  /**
+   * `verifyDesktop` false melewati GET /hello. Hanya untuk perintah tanpa isi rahasia (ganti slide, posisi laser),
+   * supaya tiap gerakan laser cukup satu permintaan. MAC tetap membuktikan HP ke desktop.
+   */
+  fun post(context: Context, path: String, body: ByteArray, macPrefix: String = "", timeoutMs: Int = 1500, verifyDesktop: Boolean = true): Result {
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
     val id = store.deviceId ?: return Result.NOT_PAIRED
     return runCatching {
-      val nonce = UUID.randomUUID().toString()
-      val hello = open("$BASE/hello?id=${URLEncoder.encode(id, "UTF-8")}&nonce=$nonce")
-      if (hello.responseCode != 200) return Result.REJECTED
-      val proof = hello.inputStream.bufferedReader().readText()
-      val expected = Store.hmac(token, "desktop:$nonce".toByteArray())
-      if (!MessageDigest.isEqual(proof.toByteArray(), expected.toByteArray())) return Result.REJECTED
+      if (verifyDesktop) {
+        val nonce = UUID.randomUUID().toString()
+        val hello = open("$BASE/hello?id=${URLEncoder.encode(id, "UTF-8")}&nonce=$nonce")
+        if (hello.responseCode != 200) return Result.REJECTED
+        val proof = hello.inputStream.bufferedReader().readText()
+        val expected = Store.hmac(token, "desktop:$nonce".toByteArray())
+        if (!MessageDigest.isEqual(proof.toByteArray(), expected.toByteArray())) return Result.REJECTED
+      }
 
       val post = open("$BASE$path", timeoutMs)
       post.requestMethod = "POST"

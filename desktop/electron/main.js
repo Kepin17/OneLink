@@ -1,7 +1,12 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, ipcMain, nativeImage, Notification, shell, nativeTheme } from 'electron';
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, Notification, powerMonitor, screen, shell, nativeTheme } from 'electron';
+import { createHash, randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
+import * as R from './remote.js';
+import { extractOtp, maskCode } from './otp.js';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
@@ -23,9 +28,13 @@ function loadSettings() {
       mutedApps: Array.isArray(s.mutedApps) ? s.mutedApps.filter((x) => typeof x === 'string').slice(0, 500) : [],
       seamlessClipboard: s.seamlessClipboard === true,
       quality: QUALITIES.includes(s.quality) ? s.quality : 'seimbang',
+      otpAuto: s.otpAuto === true,
+      autolock: s.autolock === true,
+      autounlock: s.autounlock === true,
+      hotspot: s.hotspot?.ssid && s.hotspot?.pass ? { ssid: String(s.hotspot.ssid), pass: String(s.hotspot.pass) } : null,
     };
   } catch {
-    settings = { mutedApps: [], seamlessClipboard: false, quality: 'seimbang' };
+    settings = { mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null };
   }
   return settings;
 }
@@ -37,6 +46,13 @@ function setSetting(key, value) {
   const s = loadSettings();
   if (key === 'seamlessClipboard' && typeof value === 'boolean') s.seamlessClipboard = value;
   else if (key === 'quality' && QUALITIES.includes(value)) s.quality = value;
+  // Fitur peka keamanan: semuanya mati secara bawaan dan hanya menyala atas pilihan pengguna
+  else if (['otpAuto', 'autolock', 'autounlock'].includes(key) && typeof value === 'boolean') {
+    if (key !== 'otpAuto' && process.platform !== 'linux') throw new Error('Kunci otomatis hanya untuk Linux');
+    s[key] = value;
+    if (key === 'autolock' && !value) s.autounlock = false;
+    if (key === 'autounlock' && value && !s.autolock) throw new Error('Nyalakan Kunci otomatis dulu');
+  }
   else throw new Error('Pengaturan tidak dikenal');
   saveSettings();
   if (key === 'seamlessClipboard') syncClipboard();
@@ -142,6 +158,17 @@ const api = {
   sendImageToPhone: (serial) => dev.sendImageToPhone(serial),
   record: dev.record,
   copyLog: dev.copyLog,
+  hotspot: async (serial, mode) => {
+    const set = loadSettings();
+    if (mode === 'wifi' && !set.hotspot) {
+      set.hotspot = R.hotspotCredentials(randomBytes);
+      saveSettings();
+    }
+    const r = await dev.hotspot(serial, mode, set.hotspot);
+    if (r.mode === 'wifi') r.joined = await joinWifi(set.hotspot).then(() => true, (e) => e.message);
+    return { ...r, ssid: set.hotspot?.ssid, pass: r.mode === 'manual' ? set.hotspot?.pass : undefined };
+  },
+  pressKey: dev.pressKey,
   health: dev.health,
   connection: dev.connection,
   testConnection: dev.testConnection,
@@ -230,11 +257,20 @@ async function handleCall(n) {
   const serial = dev.serialById(n.deviceId);
   if (!serial || calls.has(n.key)) return;
   if ((await dev.callState(serial).catch(() => 0)) !== 1) return;
+  let active = false;
   calls.set(n.key, setInterval(async () => {
-    if ((await dev.callState(serial).catch(() => 0)) !== 1) endCall(n.key);
+    const state = await dev.callState(serial).catch(() => 0);
+    // 2 = sedang menelepon (diangkat): jendela tetap ada untuk Dengarkan dan Akhiri
+    if (state === 2 && !active) {
+      active = true;
+      send('call', { key: n.key, serial, title: n.title, text: n.text, app: n.app, active: true });
+    } else if (state === 0) {
+      dev.callAction(serial, 'stop-listen').catch(() => {});
+      endCall(n.key);
+    }
   }, 1500));
   send('call', { key: n.key, serial, title: n.title, text: n.text, app: n.app });
-  new Notification({ title: `Panggilan masuk: ${n.title || 'Tidak dikenal'}`, body: 'Buka oneLink untuk menolak atau membisukan' }).show();
+  new Notification({ title: `Panggilan masuk: ${n.title || 'Tidak dikenal'}`, body: 'Buka oneLink untuk mengangkat, menolak atau membisukan' }).show();
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -262,6 +298,7 @@ else {
       tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
       onNotification: (n) => {
         if (n.call) return void handleCall(n);
+        if (!n.removed) maybeOtp(n);
         const muted = isMuted(n);
         send('notification', { ...n, muted });
         // App yang dibisukan tetap masuk riwayat, tapi tidak memunculkan notifikasi sistem
@@ -281,6 +318,14 @@ else {
         send('clipboard', { image: true });
       },
       takeImage: dev.takeImage,
+      onRemote: handleRemote,
+      onOpen: ({ url, position }) => {
+        // Bagikan > Buka di laptop: hanya http/https, posisi video YouTube ikut dibawa
+        const u = R.firstUrl(url);
+        if (!u) return;
+        shell.openExternal(R.withTimestamp(u.toString(), position));
+        new Notification({ title: 'Dibuka dari HP', body: u.hostname }).show();
+      },
     });
   });
   app.on('window-all-closed', () => {
@@ -313,3 +358,89 @@ function smokeCheck(win) {
   });
   setTimeout(() => fail('waktu habis'), 25_000);
 }
+
+// ---------- OTP otomatis ----------
+// Kode dari notifikasi HP disalin ke clipboard (tanpa izin SMS), notifikasi komputer hanya
+// memperlihatkan dua angka terakhir, dan clipboard dikosongkan setelah 30 detik.
+// Tidak berjalan saat layar komputer terkunci. Mati secara bawaan.
+let otpTimer = null;
+function maybeOtp(n) {
+  if (!loadSettings().otpAuto) return;
+  if (powerMonitor.getSystemIdleState(1) === 'locked') return;
+  const otp = extractOtp(n);
+  if (!otp) return;
+  lastClip = otp.code; // jangan dikirim balik ke HP lewat clipboard otomatis
+  clipboard.writeText(otp.code);
+  new Notification({ title: `OTP dari ${otp.from} disalin`, body: `${maskCode(otp.code)} · terhapus dari clipboard dalam 30 detik`, silent: true }).show();
+  send('otp', { from: otp.from, masked: maskCode(otp.code) });
+  clearTimeout(otpTimer);
+  otpTimer = setTimeout(() => {
+    if (clipboard.readText() === otp.code) clipboard.writeText('');
+  }, 30_000);
+}
+
+// ---------- Mode presentasi: slide dan laser ----------
+let laser = null;
+let laserHide = null;
+function laserWindow() {
+  if (laser && !laser.isDestroyed()) return laser;
+  const { bounds } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  laser = new BrowserWindow({
+    ...bounds, transparent: true, frame: false, focusable: false, skipTaskbar: true, resizable: false, hasShadow: false,
+    alwaysOnTop: true, show: false, webPreferences: { sandbox: true, contextIsolation: true },
+  });
+  laser.setIgnoreMouseEvents(true);
+  laser.setAlwaysOnTop(true, 'screen-saver');
+  laser.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  laser.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><html><body style="margin:0;background:transparent;overflow:hidden">
+<div id="d" style="position:fixed;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#ff2a1a;
+box-shadow:0 0 12px 6px rgba(255,42,26,.65),0 0 40px 18px rgba(255,42,26,.25);left:50%;top:50%;transition:left 40ms linear,top 40ms linear"></div>
+</body></html>`));
+  return laser;
+}
+
+async function handleRemote({ action, x, y }) {
+  if (action === 'next' || action === 'prev') {
+    return dev.pressKey(action).catch((e) => send('sessions', { sessions: dev.sessions(), error: e.message }));
+  }
+  const w = laserWindow();
+  clearTimeout(laserHide);
+  if (action === 'laser-end') {
+    laserHide = setTimeout(() => w.hide(), 300);
+    return;
+  }
+  const px = (R.clamp01(x) * 100).toFixed(2);
+  const py = (R.clamp01(y) * 100).toFixed(2);
+  w.webContents.executeJavaScript(`document.getElementById('d').style.left='${px}%';document.getElementById('d').style.top='${py}%'`).catch(() => {});
+  if (!w.isVisible()) w.showInactive();
+  laserHide = setTimeout(() => w.hide(), 3000); // HP hilang di tengah jalan: laser tidak tertinggal
+}
+
+// ---------- Hotspot: sambungkan laptop ----------
+const exec = promisify(execFile);
+async function joinWifi({ ssid, pass }) {
+  await new Promise((r) => setTimeout(r, 4000)); // tunggu hotspot HP menyiarkan nama
+  if (process.platform === 'linux') {
+    const [cmd, args] = R.nmcliConnect(ssid, pass);
+    await exec(cmd, args, { timeout: 40_000 });
+  } else if (process.platform === 'win32') {
+    const file = path.join(tmpdir(), `onelink-wifi-${randomBytes(4).toString('hex')}.xml`);
+    writeFileSync(file, R.wlanProfile(ssid, pass), { mode: 0o600 });
+    try {
+      await exec('netsh', ['wlan', 'add', 'profile', `filename=${file}`, 'user=current'], { timeout: 15_000 });
+      await exec('netsh', ['wlan', 'connect', `name=${ssid}`], { timeout: 15_000 });
+    } finally {
+      rmSync(file, { force: true });
+    }
+  } else throw new Error('Sambungkan laptop ke hotspot secara manual');
+}
+
+// ---------- Kunci otomatis (Linux) ----------
+let lockState = {};
+setInterval(() => {
+  const set = loadSettings();
+  if (process.platform !== 'linux' || !app.isReady()) return;
+  const r = R.autolockStep(lockState, { present: dev.trustedPresent(), now: Date.now(), enabled: set.autolock, unlockEnabled: set.autounlock });
+  lockState = r.state;
+  if (r.action) dev.sessionLock(r.action === 'lock').catch((e) => send('sessions', { sessions: dev.sessions(), error: `Kunci otomatis: ${e.message}` }));
+}, 2000).unref?.();

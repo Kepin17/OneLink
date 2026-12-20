@@ -15,6 +15,8 @@ async function withServer(fn) {
     onNotification: (n) => got.push(n),
     onClipboard: (c) => got.push({ clip: c }),
     onImage: (i) => got.push({ image: i }),
+    onRemote: (r) => got.push({ remote: r }),
+    onOpen: (o) => got.push({ open: o }),
     takeImage: (id) => (id === 'sekali' && !got.some((g) => g.taken) ? (got.push({ taken: true }), Buffer.from('png')) : null),
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -152,4 +154,22 @@ test('gambar untuk HP diambil sekali dengan id', () =>
     assert.equal(r.status, 200);
     assert.equal(await r.text(), 'png');
     assert.equal((await fetch(`${base}/clip-image?id=sekali`)).status, 404);
+  }));
+
+async function sendJson(base, path, prefix, payload, token = TOKEN) {
+  const body = Buffer.from(JSON.stringify(payload));
+  const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'x-id': ID, 'x-mac': hmac(token, Buffer.concat([Buffer.from(prefix), body])) }, body });
+  return res.status;
+}
+
+test('remote presentasi dan buka di laptop hanya dengan MAC yang benar', () =>
+  withServer(async (base, got) => {
+    assert.equal(await sendJson(base, '/remote', 'remote:', { action: 'next' }), 204);
+    assert.equal(await sendJson(base, '/remote', 'remote:', { action: 'laser', x: 0.4, y: 0.6 }), 204);
+    assert.equal(await sendJson(base, '/remote', 'remote:', { action: 'shutdown' }), 400);
+    assert.equal(await sendJson(base, '/remote', 'clip:', { action: 'next' }), 403);
+    assert.equal(await sendJson(base, '/open', 'open:', { url: 'https://youtu.be/x', position: 61 }), 204);
+    assert.equal(await sendJson(base, '/open', 'open:', { url: 'https://youtu.be/x' }, 'salah'), 403);
+    assert.deepEqual(got.map((g) => g.remote?.action ?? g.open?.url), ['next', 'laser', 'https://youtu.be/x']);
+    assert.equal(got[2].open.position, 61);
   }));

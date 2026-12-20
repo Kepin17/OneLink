@@ -226,7 +226,7 @@ export function groupSms(messages) {
 }
 
 // Tombol keras yang dikirim lewat `input keyevent`
-export const KEY = { playPause: 85, next: 87, previous: 88, volumeUp: 24, volumeDown: 25, endCall: 6 };
+export const KEY = { playPause: 85, next: 87, previous: 88, volumeUp: 24, volumeDown: 25, endCall: 6, call: 5 };
 
 /**
  * HP yang mengumumkan debug nirkabel, dari `adb mdns services`:

@@ -25,8 +25,21 @@ class ShareToPc : Activity() {
     val text = intent.getStringExtra(Intent.EXTRA_TEXT)
     if (intent.action != Intent.ACTION_SEND || (stream == null && text.isNullOrEmpty())) return finish()
 
+    // Alias "Buka di laptop": tautan dibuka di browser laptop, video YouTube lanjut dari detik yang sama
+    val open = intent.component?.className?.endsWith("OpenOnPc") == true
+    if (open && text.isNullOrEmpty()) return finish()
+
     Thread {
       val message = runCatching {
+        if (open) {
+          val body = JSONObject().put("url", text!!.take(2000)).put("position", Media.videoPosition(app)).toString().toByteArray()
+          return@runCatching when (DesktopLink.post(app, "/open", body, macPrefix = "open:")) {
+            DesktopLink.Result.SENT -> "Dibuka di laptop"
+            DesktopLink.Result.NOT_PAIRED -> "HP belum dicocokkan dengan oneLink di komputer"
+            DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan oneLink terbuka dan HP tersambung."
+            DesktopLink.Result.REJECTED -> "Laptop menolak. Cocokkan ulang HP di oneLink."
+          }
+        }
         val result = if (stream != null) {
           val bytes = readImage(stream) ?: return@runCatching "Gambar tidak bisa dibaca atau terlalu besar (maks 25 MB)"
           DesktopLink.post(app, "/clip-image", bytes, macPrefix = "clipimg:", timeoutMs = 20_000)
