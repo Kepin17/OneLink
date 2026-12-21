@@ -21,6 +21,11 @@ class Store(context: Context) {
   val lanId: String
     get() = prefs.getString("lanId", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("lanId", it).apply() }
 
+  /** Screenshot otomatis ke laptop (mati secara bawaan). */
+  var autoShot: Boolean
+    get() = prefs.getBoolean("autoShot", false)
+    set(v) = prefs.edit().putBoolean("autoShot", v).apply()
+
   val lanHost: String? get() = prefs.getString("lanHost", null)
   val lanPort: Int get() = prefs.getInt("lanPort", 47801)
   val lanName: String? get() = prefs.getString("lanName", null)
@@ -60,6 +65,7 @@ class Store(context: Context) {
       val mode = mode
       val lanId = lanId
       prefs.edit().clear().putString("mode", mode).putString("lanId", lanId).apply()
+      // autoShot ikut terhapus: laptop baru harus dipilih lagi sebelum screenshot dikirim otomatis
     }
     else prefs.edit().remove("code").remove("newToken").remove("newId").remove("rejected").apply()
   }

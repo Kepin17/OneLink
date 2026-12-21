@@ -150,6 +150,115 @@ const Point = ({ kanji, title, children }) => (
   </View>
 );
 
+const BATTERY_LOW = [10, 15, 20, 30];
+const BATTERY_FULL = [80, 90, 100];
+const win = navigator.userAgent.includes('Windows');
+
+/** Satu baris keadaan: label kapital kecil di kiri, isi di kanan. */
+const Row = ({ k, children }) => (
+  <View style={{ flexDirection: 'row', gap: 12, alignItems: 'baseline' }}>
+    <T style={{ width: 96, fontSize: 12, fontWeight: '700', letterSpacing: 1.1, textTransform: 'uppercase', color: color.mist }}>{k}</T>
+    <T style={{ flex: 1, fontSize: 13.5, lineHeight: 20 }}>{children}</T>
+  </View>
+);
+
+/** Perintah yang perlu dijalankan di terminal: huruf rata, bisa dipilih untuk disalin. */
+const Cmd = ({ children }) => (
+  <View style={{ backgroundColor: color.washi, borderWidth: 1, borderColor: color.line, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 }}>
+    <T selectable style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5, lineHeight: 19, userSelect: 'text' }}>{children}</T>
+  </View>
+);
+
+/**
+ * Touchpad, peringatan baterai, screenshot otomatis, mikrofon dan webcam dari HP.
+ * Keadaan dibaca dari proses utama (featureState) dan diperbarui lewat kejadian 'features'.
+ */
+function PhoneTools({ settings, setSetting, act }) {
+  const [f, setF] = useState(null);
+  useEffect(() => {
+    link.featureState?.().then(setF).catch(() => {});
+    return link.on?.('features', setF);
+  }, []);
+  const battery = settings.batteryAlerts ?? { enabled: true, low: 20, full: 100 };
+  const setBattery = (patch) => setSetting('batteryAlerts', { ...battery, ...patch });
+  const mic = f?.mic ?? {};
+  const cam = f?.cam ?? {};
+  const input = f?.input ?? {};
+  const shot = f?.shots?.last;
+
+  return (
+    <div style={twoCols}>
+      <Sheet title="Touchpad dari HP" aside={<State on={Boolean(input.phone)} text={input.phone ? `Dipakai ${input.phone}` : settings.phoneInput ? 'Diizinkan' : 'Mati'} />}>
+        <Setting label="Izinkan HP menggerakkan mouse dan mengetik" value={settings.phoneInput} onChange={(v) => setSetting('phoneInput', v)}
+          disabled={!input.tool}>
+          Di app oneLink HP, buka Remote lalu Touchpad. Mati secara bawaan, karena HP bisa mengetik di laptop ini.
+        </Setting>
+        <Rule />
+        <View style={{ gap: 8 }}>
+          <Row k="1 jari">geser untuk menggerakkan, ketuk untuk klik, ketuk dua kali lalu tahan untuk menyeret</Row>
+          <Row k="2 jari">geser untuk menggulir, ketuk untuk klik kanan</Row>
+          <Row k="Keyboard">ketik di HP, plus Enter, hapus, panah, salin, tempel</Row>
+        </View>
+        <View style={{ flex: 1 }} />
+        {input.error ? <Hint style={{ color: color.torii }}>{input.error}</Hint>
+          : !input.tool ? <Hint>Belum didukung di sistem ini; tersedia untuk Linux dan Windows.</Hint>
+            : input.tool !== 'powershell' && <Hint style={{ fontSize: 12.5 }}>Linux memakai {input.tool === 'ydotool' ? 'ydotool dengan ydotoold berjalan (Wayland)' : 'xdotool (X11)'}.</Hint>}
+      </Sheet>
+
+      <Sheet title="Peringatan baterai HP" aside={<State on={battery.enabled} text={battery.enabled ? 'Nyala' : 'Mati'} />}>
+        <Setting label="Kabari saat hampir habis atau penuh" value={battery.enabled} onChange={(v) => setBattery({ enabled: v })}>
+          Notifikasi di laptop sekali per kejadian, juga saat jendela oneLink diperkecil.
+        </Setting>
+        <Rule />
+        <View style={{ gap: 10, opacity: battery.enabled ? 1 : 0.5 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m, flexWrap: 'wrap' }}>
+            <T style={{ fontWeight: '700', fontSize: 14 }}>Hampir habis</T>
+            <Segmented label="Batas hampir habis" options={BATTERY_LOW.map((n) => [String(n), `${n}%`, !battery.enabled])} value={String(battery.low)} onChange={(v) => setBattery({ low: Number(v) })} />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m, flexWrap: 'wrap' }}>
+            <T style={{ fontWeight: '700', fontSize: 14 }}>Penuh saat diisi</T>
+            <Segmented label="Batas penuh" options={BATTERY_FULL.map((n) => [String(n), `${n}%`, !battery.enabled])} value={String(battery.full)} onChange={(v) => setBattery({ full: Number(v) })} />
+          </View>
+        </View>
+      </Sheet>
+
+      <Sheet title="Screenshot dari HP">
+        <Hint>Setiap screenshot di HP langsung masuk ke clipboard laptop, siap di-paste ke chat atau dokumen. Nyalakan di app oneLink HP: Atur, Screenshot otomatis.</Hint>
+        <View style={{ gap: 8 }}>
+          <Row k="Folder">{f?.shots?.dir ?? 'Gambar/oneLink Screenshot'}</Row>
+          <Row k="24 jam">file di folder itu terhapus otomatis; hanya folder itu yang disentuh</Row>
+          {shot && <Row k="Terakhir">{shot.name}, dari {shot.from}</Row>}
+        </View>
+        <View style={{ flex: 1 }} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button kind="ghost" title="Buka folder" onPress={() => act(() => link.openShots())} />
+        </View>
+      </Sheet>
+
+      <Sheet title="Mikrofon dan webcam HP" aside={<State on={Boolean(mic.phone || cam.phone)} text={mic.phone && cam.phone ? 'Keduanya aktif' : mic.phone ? 'Mikrofon aktif' : cam.phone ? 'Webcam aktif' : 'Tidak dipakai'} />}>
+        <Hint>Nyalakan dari app oneLink HP: Remote, lalu Mikrofon atau Webcam. Bisa lewat kabel maupun WiFi.</Hint>
+        <View style={{ gap: 8 }}>
+          <Row k="Mikrofon">
+            {mic.error ? mic.error
+              : mic.phone ? (mic.ready ? `Pilih "${mic.device}" sebagai mikrofon di Zoom atau Meet.` : 'Menyiapkan mikrofon virtual…')
+                : win ? 'Butuh VB-Audio Virtual Cable. Di Zoom atau Meet pilih mikrofon "CABLE Output".'
+                  : linux ? 'Muncul sebagai mikrofon "oneLink-Mikrofon-HP" (PulseAudio atau PipeWire).' : 'Baru untuk Linux dan Windows.'}
+          </Row>
+          <Row k="Webcam">
+            {cam.error ? cam.error
+              : cam.virtual ? `Kamera virtual ${cam.virtual} aktif. Pilih "oneLink" di Zoom atau Meet.`
+                : linux ? 'Tampil di jendela Kamera HP. Supaya muncul sebagai kamera di Zoom/Meet, pasang v4l2loopback dan ffmpeg sekali:'
+                  : 'Tampil di jendela Kamera HP. Untuk Zoom/Meet, tangkap jendela itu dengan OBS lalu Start Virtual Camera.'}
+          </Row>
+        </View>
+        {linux && !cam.virtual && cam.setup && <Cmd>{cam.setup}</Cmd>}
+        <View style={{ flex: 1 }} />
+        {cam.phone && <View style={{ flexDirection: 'row' }}><Button kind="ghost" title="Tampilkan jendela kamera" onPress={() => act(() => link.showCamera())} /></View>}
+      </Sheet>
+    </div>
+  );
+}
+
 export default function Shortcuts({ device, act, settings = {}, setSetting }) {
   const [hot, setHot] = useState(null);
   if (!device) return (<View><Title kanji="便利" hint="Pintasan antara HP dan laptop.">Pintasan</Title><Locked /></View>);
@@ -259,6 +368,10 @@ export default function Shortcuts({ device, act, settings = {}, setSetting }) {
           </View>
         </Sheet>
       </div>
+
+      {/* HP ke laptop: alat yang dijalankan dari app oneLink di HP */}
+      <Mark kanji="道具" label="HP ke laptop" />
+      <PhoneTools settings={settings} setSetting={setSetting} act={act} />
 
       {/* Suara laptop */}
       <Mark kanji="音響" label="Suara laptop" />

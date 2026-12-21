@@ -36,6 +36,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     })
     context.addActivityEventListener(object : BaseActivityEventListener() {
       override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == Scan.REQ) return scanned(resultCode, data)
         if (requestCode != PICK) return
         val promise = pickPromise ?: return
         pickPromise = null
@@ -59,6 +60,95 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
     activity.startActivityForResult(intent, PICK)
   }
+
+  // ---------- Scan dokumen ke PDF ----------
+
+  private var scanPromise: Promise? = null
+
+  /** Buka pemindai dokumen; PDF hasilnya dikirim ke laptop. Hasil: kalimat ringkas, atau null jika batal. */
+  @ReactMethod
+  fun scanDocument(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
+    scanPromise?.resolve(null)
+    scanPromise = promise
+    activity.runOnUiThread {
+      Scan.start(activity) { message ->
+        scanPromise = null
+        promise.resolve(message)
+      }
+    }
+  }
+
+  private fun scanned(resultCode: Int, data: Intent?) {
+    val promise = scanPromise ?: return
+    scanPromise = null
+    val (uri, pages) = Scan.result(resultCode, data) ?: return promise.resolve(null)
+    Thread {
+      val name = Scan.fileName()
+      val r = DesktopLink.upload(context, uri, "file", name)
+      promise.resolve(when (r) {
+        DesktopLink.Result.SENT -> "$name ($pages halaman) terkirim ke Unduhan/oneLink di laptop."
+        DesktopLink.Result.NOT_PAIRED -> "Cocokkan dulu dengan laptop."
+        DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan oneLink terbuka."
+        DesktopLink.Result.REJECTED -> "Laptop menolak file. Coba cocokkan ulang."
+      })
+    }.start()
+  }
+
+  // ---------- Screenshot otomatis, touchpad, mikrofon, webcam ----------
+
+  /** Nyalakan atau matikan screenshot otomatis ke laptop (izin membaca foto diminta antarmuka lebih dulu). */
+  @ReactMethod
+  fun setAutoShot(on: Boolean) {
+    Store(context).autoShot = on
+    ShotWatch.sync(context)
+  }
+
+  /** Mulai touchpad. Hasil: null jika siap, selain itu alasan (mis. belum diizinkan di laptop). */
+  @ReactMethod
+  fun inputStart(promise: Promise) {
+    Thread { promise.resolve(InputLink.start(context)) }.start()
+  }
+
+  @ReactMethod fun inputSend(json: String) = InputLink.send(json)
+  @ReactMethod fun inputStop() = InputLink.stop()
+
+  /** Mulai mikrofon. Hasil: null jika dimulai, selain itu alasan. Izin RECORD_AUDIO diminta antarmuka lebih dulu. */
+  @ReactMethod
+  fun micStart(promise: Promise) {
+    if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+      return promise.resolve("Izinkan mikrofon untuk oneLink dulu.")
+    Thread {
+      val why = LinkStream.check(context, "mic")
+      if (why == null) MicService.start(context)
+      promise.resolve(why)
+    }.start()
+  }
+
+  @ReactMethod fun micStop() { MicService.stop(context) }
+  @ReactMethod fun micMute(on: Boolean) { MicService.muted = on }
+
+  /** Mulai webcam (front: kamera depan). Hasil: null jika dimulai, selain itu alasan. */
+  @ReactMethod
+  fun camStart(front: Boolean, promise: Promise) {
+    if (context.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+      return promise.resolve("Izinkan kamera untuk oneLink dulu.")
+    Thread {
+      val why = LinkStream.check(context, "cam")
+      if (why == null) {
+        // Ganti kamera: tunggu layanan lama benar-benar berhenti, supaya permintaan baru tidak diabaikan
+        if (CamService.running) {
+          CamService.stop(context)
+          var waited = 0
+          while (CamService.running && waited < 2000) { Thread.sleep(50); waited += 50 }
+        }
+        CamService.start(context, front)
+      }
+      promise.resolve(why)
+    }.start()
+  }
+
+  @ReactMethod fun camStop() { CamService.stop(context) }
 
   // ---------- Mode Tanpa debug ----------
 
@@ -155,6 +245,18 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putString("lanPairName", LanLink.pairing?.laptop?.name)
       putBoolean("touch", TouchService.enabled())
       putBoolean("casting", CastService.running)
+      // Fitur dari HP ke laptop
+      putBoolean("autoShot", store.autoShot)
+      putBoolean("shotAllowed", ShotWatch.allowed(context))
+      putString("shotResult", ShotWatch.lastResult)
+      putBoolean("inputActive", InputLink.active)
+      putString("inputError", InputLink.error)
+      putBoolean("mic", MicService.running)
+      putBoolean("micMuted", MicService.muted)
+      putString("micError", MicService.error)
+      putBoolean("cam", CamService.running)
+      putBoolean("camFront", CamService.front)
+      putString("camError", CamService.error)
       LanService.ensure(context)
     })
   }

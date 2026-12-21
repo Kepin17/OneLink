@@ -18,6 +18,15 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Screenshot otomatis ke laptop: membaca screenshot baru dari galeri -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- HP sebagai mikrofon dan webcam laptop (hanya saat dinyalakan dari app) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Daftar app di desktop: hanya app yang punya ikon di peluncur -->
     <queries>
@@ -85,6 +94,8 @@
       </receiver>
       <service android:name=".LanService" android:exported="false" android:foregroundServiceType="connectedDevice" />
       <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+      <service android:name=".MicService" android:exported="false" android:foregroundServiceType="microphone" />
+      <service android:name=".CamService" android:exported="false" android:foregroundServiceType="camera" />
       <activity
         android:name=".CastActivity"
         android:exported="false"

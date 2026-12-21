@@ -13,6 +13,7 @@ import dgram from 'node:dgram';
 import http from 'node:http';
 import { hostname } from 'node:os';
 import { hmac, sameMac } from './adb.js';
+import { serveStream } from './stream.js';
 
 export const LAN_PORT = 47801;
 export const DISCOVERY_PORT = 47802;
@@ -75,6 +76,7 @@ export function parsePub(b64) {
  *  - onSeen({phoneId, address}): HP tepercaya menghubungi lewat WiFi (untuk status Tersambung)
  *  - onState({phoneId, state}): baterai dan keadaan lain dari HP
  *  - onScreen({phoneId, packet}): satu paket video mirroring (sudah dibuka)
+ *  - onStream({phoneId, kind, packet}) dan acceptStream(phoneId, kind): aliran touchpad, mikrofon, kamera (stream.js)
  *  - fetchFile(id): isi file yang sedang dikirim laptop ke HP (Buffer), atau null
  *  - localPort: port server lokal (notify.js) tempat isi dari HP diteruskan
  */
@@ -123,7 +125,7 @@ export function startLan(deps) {
     req.on('error', () => resolve({ status: 502, body: Buffer.alloc(0) }));
     req.end(body);
   });
-  const PREFIX = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:' };
+  const PREFIX = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/stream-ok': 'stream:' };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -199,6 +201,15 @@ export function startLan(deps) {
         return;
       }
 
+      // 4b. Touchpad, mikrofon dan kamera dari HP (lihat stream.js)
+      if (req.method === 'POST' && url.pathname === '/lan/stream') {
+        return serveStream(req, res, {
+          token, kind: url.searchParams.get('kind') ?? '',
+          onPacket: ({ kind, packet }) => deps.onStream?.({ phoneId: id, kind, packet }),
+          accept: (kind) => deps.acceptStream?.(id, kind) ?? null,
+        });
+      }
+
       // 5. Semua lainnya: amplop terenkripsi berisi {path, body(base64), name?}
       if (req.method === 'POST' && url.pathname === '/lan/x') {
         const env = JSON.parse(open(key, await readBody(req, MAX_ENVELOPE), 'up'));
@@ -218,10 +229,11 @@ export function startLan(deps) {
           out = data ? { status: 200, body: data } : { status: 404, body: Buffer.alloc(0) };
         } else if (env.path === '/hello') {
           out = { status: 200, body: Buffer.from(hmac(token, `desktop:${String(env.nonce ?? '').slice(0, 64)}`)) };
-        } else if (env.path === '/file') {
+        } else if (env.path === '/file' || env.path === '/shot') {
           const nameB64 = String(env.name ?? '');
-          out = await forward(id, token, '/file', body, { 'x-name': nameB64 }, `file:${nameB64}:`);
-        } else if (['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq'].includes(env.path)) {
+          const prefix = env.path === '/file' ? 'file' : 'shot';
+          out = await forward(id, token, env.path, body, { 'x-name': nameB64 }, `${prefix}:${nameB64}:`);
+        } else if (['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/stream-ok'].includes(env.path)) {
           out = await forward(id, token, env.path, body, {}, PREFIX[env.path] ?? '');
         }
         const reply = JSON.stringify({ status: out.status, body: out.body.toString('base64') });

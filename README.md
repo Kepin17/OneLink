@@ -42,6 +42,14 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
     - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.
     - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi; bisa juga membuka kunci saat HP kembali.
     - **OTP otomatis** (pilihan, mati secara bawaan): kode OTP dari notifikasi HP langsung disalin ke clipboard laptop dan dihapus setelah 30 detik.
+34. **Touchpad dan keyboard dari HP** (mati secara bawaan, nyalakan di Pintasan): di app HP buka Remote, Touchpad. Satu jari menggerakkan penunjuk (makin cepat makin jauh), ketuk untuk klik, ketuk lalu ketuk-tahan untuk menyeret; dua jari menggulir, ketuk dua jari untuk klik kanan. Ada keyboard dan tombol Esc, Tab, panah, Salin, Tempel, Batal, Alt+Tab. Linux lewat `xdotool` (X11) atau `ydotool` dengan ydotoold (Wayland), Windows lewat SendInput tanpa pasang apa pun.
+35. **Peringatan baterai HP** di laptop: hampir habis (10, 15, 20 atau 30%) dan penuh saat diisi (80, 90 atau 100%), sekali per kejadian, juga saat jendela oneLink diperkecil.
+36. **Screenshot otomatis ke laptop** (mati secara bawaan, nyalakan di app HP: Atur): setiap screenshot HP langsung ada di clipboard laptop, siap di-paste. Disimpan sementara di Gambar/oneLink Screenshot dan dihapus otomatis setelah 24 jam; hanya file di folder itu yang dihapus.
+37. **Scan dokumen ke PDF** (tab Kirim di app HP): pemindai dokumen Google memotong dan meluruskan halaman otomatis, bisa beberapa halaman, lalu PDF-nya masuk ke Unduhan/oneLink di laptop. Butuh Layanan Google Play.
+38. **HP sebagai mikrofon laptop** (tab Remote di app HP): suara 48 kHz dengan peredam gema dan derau HP. Linux: muncul sebagai mikrofon `oneLink-Mikrofon-HP` (PulseAudio atau PipeWire, butuh `pactl`). Windows: butuh VB-Audio Virtual Cable, lalu pilih mikrofon "CABLE Output".
+39. **HP sebagai webcam laptop** (tab Remote di app HP): 720p H.264, kamera belakang atau depan, tampil di jendela Kamera HP. Linux: dengan v4l2loopback dan ffmpeg juga muncul sebagai kamera "oneLink" di Zoom/Meet (`sudo apt install v4l2loopback-dkms ffmpeg && sudo modprobe v4l2loopback exclusive_caps=1 card_label=oneLink`). Windows: tangkap jendela Kamera HP dengan OBS lalu Start Virtual Camera.
+
+Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofon dan webcam harus dinyalakan dari app HP yang sedang terbuka, karena Android melarang mikrofon dan kamera dimulai dari latar.
 
 ## Dua mode sambungan
 
@@ -110,6 +118,8 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 8. Perintah presentasi, laser, dan Buka di laptop dari HP juga membawa HMAC token; Buka di laptop hanya menerima alamat http/https.
 9. OTP otomatis tidak berjalan saat laptop terkunci, notifikasinya hanya menampilkan dua angka terakhir, dan clipboard dikosongkan setelah 30 detik (jika isinya masih kode itu).
 10. Buka kunci otomatis hanya membuka kunci yang dibuat oneLink. Siapa pun yang membawa HP-mu ke dekat laptop bisa membukanya, jadi pakai hanya di tempat yang kamu percaya.
+11. Touchpad, mikrofon dan webcam dari HP memakai satu aliran per fitur yang setiap paketnya dienkripsi AES-256-GCM dengan token HP dan diikat ke jenisnya, di kedua mode. Laptop hanya menerima aliran dari HP yang sudah dicocokkan, dan touchpad hanya jika diizinkan di Pintasan. Teks yang diketik dikirim ke PowerShell sebagai base64, tidak pernah sebagai perintah.
+12. Screenshot otomatis hanya disimpan di folder oneLink Screenshot; pembersihan tiap jam hanya menghapus file biasa di folder itu yang lebih tua dari 24 jam, tanpa masuk subfolder atau mengikuti tautan.
 
 Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm. Tombol **Angkat** butuh izin Angkat panggilan di app HP; tanpa izin itu oneLink mencoba tombol keras Android. Dengarkan di laptop memakai sumber suara panggilan scrcpy, yang ditolak oleh sebagian HP. Menyalakan hotspot bisa memutus sambungan WiFi adb HP, dan USB tethering bisa memutus adb kabel sebentar.
 
