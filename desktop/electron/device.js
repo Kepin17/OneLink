@@ -89,6 +89,7 @@ export function lanState({ phoneId, state }) {
     d.battery = { level, charging: state.charging === true, full: state.charging === true && level >= 100 };
     const key = d.id;
     batteryHistory.set(key, H.pushHistory(batteryHistory.get(key) ?? [], { t: Date.now(), level }));
+    batteryRead(d);
   }
   if (typeof state.sdk === 'number') d.sdk = state.sdk;
   emit();
@@ -224,6 +225,11 @@ let tick = 0;
 /** Riwayat baterai per HP (id), hanya di memori selama oneLink terbuka. */
 const batteryHistory = new Map();
 
+/** Dipanggil tiap kali baterai HP dibaca (untuk peringatan hampir habis atau penuh di main.js). */
+let batteryHook = null;
+export const onBattery = (fn) => { batteryHook = fn; };
+const batteryRead = (d) => { try { batteryHook?.(d); } catch { /* peringatan tidak boleh mengganggu pembacaan */ } };
+
 async function refreshBattery(d) {
   if (d.status !== 'ready') return;
   try {
@@ -231,6 +237,7 @@ async function refreshBattery(d) {
     if (d.battery) {
       const key = d.id ?? d.serial;
       batteryHistory.set(key, H.pushHistory(batteryHistory.get(key) ?? [], { t: Date.now(), level: d.battery.level, temp: d.battery.temp }));
+      batteryRead(d);
     }
   } catch {
     // HP sibuk atau terputus: pakai nilai lama
@@ -468,7 +475,7 @@ async function refreshDevices() {
 }
 
 // Saat jendela diperkecil atau disembunyikan: daftar perangkat dicek lebih jarang,
-// media dan baterai tidak dibaca sama sekali.
+// media tidak dibaca, baterai dibaca tiap menit (untuk peringatan hampir habis atau penuh).
 let idle = false;
 export const setIdle = (v) => {
   const wake = idle && !v;
@@ -483,7 +490,7 @@ async function poll() {
     if (!idle) {
       if (tick % 15 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap 30 detik
       if (tick % 3 === 0) Promise.all([...devices.values()].map(refreshMedia)).then((c) => c.some(Boolean) && emit()); // tiap 6 detik
-    }
+    } else if (tick % 12 === 0) Promise.all([...devices.values()].map(refreshBattery)).then(emit); // tiap menit
     if (tick % 5 === 0) reconnect(list.map((l) => l.serial)); // tiap 10 detik
   } catch (e) {
     if (adbError === null) console.error('adb:', e.message);

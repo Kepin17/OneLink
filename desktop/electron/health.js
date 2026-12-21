@@ -95,3 +95,38 @@ export function verdict(result) {
 
 /** Jenis jalur dari serial adb: kabel atau WiFi (alamat IP, atau nama mDNS _adb-tls-connect). */
 export const linkKind = (serial) => (serial.includes(':') || serial.includes('_adb') ? 'wifi' : 'usb');
+
+// ---------- Peringatan baterai ----------
+
+export const BATTERY_LOW = [10, 15, 20, 30];
+export const BATTERY_FULL = [80, 90, 100];
+
+/**
+ * Peringatan baterai HP di laptop, sekali per kejadian.
+ * memo: keadaan sebelumnya ({low, full}: sudah diperingatkan), battery: {level, charging}, cfg: {enabled, low, full}.
+ * Hasil: { memo, alert: 'low' | 'full' | null }.
+ * "Hampir habis" berbunyi saat level turun ke batas atau di bawahnya dan tidak sedang diisi; siap lagi setelah
+ * diisi atau naik 5% di atas batas. "Penuh" berbunyi saat diisi dan mencapai batas; siap lagi setelah dicabut
+ * atau turun 5% di bawah batas. Jarak 5% mencegah peringatan berulang saat level naik turun di sekitar batas.
+ */
+export function batteryAlert(memo = {}, battery, cfg = {}) {
+  const next = { low: memo.low === true, full: memo.full === true };
+  const level = Number(battery?.level);
+  if (!cfg.enabled || !Number.isFinite(level) || level < 0) return { memo: next, alert: null };
+  // Tercolok pengisi: sedang mengisi, atau sudah penuh tapi kabel masih tercolok (dumpsys melapor "penuh", bukan "mengisi")
+  const charging = battery.charging === true || battery.plugged === true || battery.full === true;
+  const low = BATTERY_LOW.includes(cfg.low) ? cfg.low : 20;
+  const full = BATTERY_FULL.includes(cfg.full) ? cfg.full : 100;
+  let alert = null;
+  if (charging || level >= low + 5) next.low = false;
+  else if (level <= low && !next.low) { next.low = true; alert = 'low'; }
+  if (!charging || level <= full - 5) next.full = false;
+  else if (level >= full && !next.full) { next.full = true; alert = 'full'; }
+  return { memo: next, alert };
+}
+
+/** Kalimat notifikasi untuk peringatan baterai. */
+export function batteryMessage(alert, model, level) {
+  if (alert === 'low') return { title: `Baterai ${model} tinggal ${level}%`, body: 'Sebaiknya isi daya sekarang supaya sambungan ke laptop tidak putus.' };
+  return { title: `Baterai ${model} sudah ${level}%`, body: level >= 100 ? 'Sudah penuh. Kabel pengisi bisa dicabut.' : 'Sudah cukup terisi. Kabel pengisi bisa dicabut.' };
+}

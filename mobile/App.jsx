@@ -331,6 +331,231 @@ function Presenter({ onClose, online, s, c }) {
   );
 }
 
+// ---------- Touchpad dan keyboard ----------
+
+const PAD_KEYS = [['esc', 'Esc'], ['tab', 'Tab'], ['left', '←'], ['up', '↑'], ['down', '↓'], ['right', '→'], ['copy', 'Salin'], ['paste', 'Tempel'], ['undo', 'Batal'], ['alttab', 'Alt+Tab']];
+
+/**
+ * HP sebagai touchpad dan keyboard laptop. Kejadian dikumpulkan dan dikirim tiap 16 md lewat satu aliran terbuka.
+ * Satu jari: geser = gerak (makin cepat makin jauh), ketuk = klik, ketuk lalu ketuk-tahan = seret.
+ * Dua jari: geser = gulir, ketuk = klik kanan. Laptop harus mengizinkan dulu (Pintasan, Touchpad dari HP).
+ */
+function Touchpad({ onClose, online, s, c }) {
+  const [msg, setMsg] = useState('Menyambungkan ke laptop…');
+  const [ready, setReady] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [typed, setTyped] = useState('');
+  const g = useRef({ out: [], mx: 0, my: 0, sy: 0, last: null, start: 0, maxTouches: 0, moved: 0, lastTap: 0, drag: false });
+
+  useEffect(() => {
+    let alive = true;
+    OneLink.keepAwake?.(true);
+    OneLink.inputStart?.().then((why) => {
+      if (!alive) return;
+      setReady(!why);
+      setMsg(why ?? null);
+    });
+    const flush = setInterval(() => {
+      const st = g.current;
+      const mx = Math.trunc(st.mx);
+      const my = Math.trunc(st.my);
+      if (mx || my) {
+        st.out.push({ t: 'm', x: mx, y: my });
+        st.mx -= mx;
+        st.my -= my;
+      }
+      if (st.out.length) OneLink.inputSend?.(JSON.stringify(st.out.splice(0)));
+    }, 16);
+    return () => {
+      alive = false;
+      clearInterval(flush);
+      if (g.current.drag) OneLink.inputSend?.(JSON.stringify([{ t: 'u', b: 'left' }]));
+      OneLink.inputStop?.();
+      OneLink.keepAwake?.(false);
+    };
+  }, []);
+
+  const push = (e) => g.current.out.push(e);
+  const center = (touches) => {
+    const n = touches.length || 1;
+    return { x: touches.reduce((a, t) => a + t.pageX, 0) / n, y: touches.reduce((a, t) => a + t.pageY, 0) / n, n: touches.length };
+  };
+  const grant = (e) => {
+    const st = g.current;
+    const p = center(e.nativeEvent.touches);
+    st.last = p;
+    st.start = Date.now();
+    st.maxTouches = p.n;
+    st.moved = 0;
+    st.sy = 0;
+    // Ketuk lalu segera sentuh lagi: tahan tombol kiri untuk menyeret
+    if (Date.now() - st.lastTap < 280 && p.n === 1) {
+      st.drag = true;
+      setDragging(true);
+      push({ t: 'd', b: 'left' });
+    }
+  };
+  const move = (e) => {
+    const st = g.current;
+    const p = center(e.nativeEvent.touches);
+    if (!st.last || p.n !== st.last.n) { st.last = p; st.maxTouches = Math.max(st.maxTouches, p.n); return; }
+    const dx = p.x - st.last.x;
+    const dy = p.y - st.last.y;
+    st.last = p;
+    st.moved += Math.hypot(dx, dy);
+    if (p.n >= 2) {
+      // Dua jari: gulir, satu langkah tiap 16 px, arah seperti layar sentuh (geser ke atas = turun)
+      st.sy -= dy;
+      const steps = Math.trunc(st.sy / 16);
+      if (steps) { push({ t: 's', x: 0, y: steps }); st.sy -= steps * 16; }
+      return;
+    }
+    const speed = Math.hypot(dx, dy);
+    const gain = 1.4 + Math.min(2.2, speed / 10); // percepatan: gerakan cepat menempuh jarak lebih jauh
+    st.mx += dx * gain;
+    st.my += dy * gain;
+  };
+  const release = () => {
+    const st = g.current;
+    const quick = Date.now() - st.start < 220 && st.moved < 12;
+    if (st.drag) {
+      push({ t: 'u', b: 'left' });
+      st.drag = false;
+      setDragging(false);
+    } else if (quick) {
+      push({ t: 'c', b: st.maxTouches >= 2 ? 'right' : 'left', n: 1 });
+      if (st.maxTouches < 2) st.lastTap = Date.now();
+    }
+    st.last = null;
+  };
+  const key = (k) => push({ t: 'k', k });
+  const type = (text) => {
+    if (text) push({ t: 'txt', s: text });
+    setTyped('');
+  };
+
+  return (
+    <View style={s.presenter}>
+      <View style={s.topBar}>
+        <Act title="‹ Selesai" onPress={onClose} s={s} arrow={false} />
+        <Text style={s.markLabel}>操作 · Touchpad</Text>
+      </View>
+      {(!online || msg) && (
+        <View style={s.lostBand}>
+          <View style={[s.statusDot, { backgroundColor: c.torii }]} />
+          <Text style={[s.note, s.flex]}>{!online ? 'Sambungan ke laptop terputus.' : msg}</Text>
+          {!ready && online ? <Act title="Coba lagi" onPress={() => OneLink.inputStart?.().then((why) => { setReady(!why); setMsg(why ?? null); })} s={s} arrow={false} /> : null}
+        </View>
+      )}
+      <View
+        style={[s.laserPad, s.pad, dragging && { borderColor: c.torii }]}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={grant}
+        onResponderMove={move}
+        onResponderRelease={release}
+        onResponderTerminate={release}
+        accessibilityLabel="Touchpad. Geser satu jari untuk menggerakkan penunjuk, ketuk untuk klik, geser dua jari untuk menggulir."
+      >
+        <View pointerEvents="none" style={s.laserHint}>
+          <Text style={s.laserTitle}>{dragging ? 'Menyeret…' : 'Touchpad'}</Text>
+          <Text style={[s.hintSmall, s.center]}>Satu jari menggerakkan, ketuk untuk klik.{'\n'}Dua jari menggulir, ketuk dua jari untuk klik kanan.</Text>
+        </View>
+      </View>
+      <View style={s.slideRow}>
+        <Pressable style={({ pressed }) => [s.clickBtn, pressed && { backgroundColor: c.line }]} onPress={() => push({ t: 'c', b: 'left', n: 1 })} accessibilityRole="button">
+          <Text style={s.rowTitle}>Klik</Text>
+        </Pressable>
+        <Pressable style={({ pressed }) => [s.clickBtn, pressed && { backgroundColor: c.line }]} onPress={() => push({ t: 'c', b: 'right', n: 1 })} accessibilityRole="button">
+          <Text style={s.rowTitle}>Klik kanan</Text>
+        </Pressable>
+      </View>
+      <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false} contentContainerStyle={s.keyRow} keyboardShouldPersistTaps="always">
+        {PAD_KEYS.map(([k, label]) => (
+          <Pressable key={k} onPress={() => key(k)} accessibilityRole="button" style={({ pressed }) => [s.keyCap, pressed && { backgroundColor: c.line }]}>
+            <Text style={s.keyText}>{label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      <TextInput
+        style={s.typeBox}
+        value={typed}
+        onChangeText={type}
+        onKeyPress={(e) => { if (e.nativeEvent.key === 'Backspace') key('backspace'); }}
+        onSubmitEditing={() => key('enter')}
+        blurOnSubmit={false}
+        autoCorrect={false}
+        autoCapitalize="none"
+        placeholder="Ketik di sini, langsung muncul di laptop"
+        placeholderTextColor={c.mist}
+        returnKeyType="send"
+      />
+    </View>
+  );
+}
+
+// ---------- Mikrofon dan webcam untuk laptop ----------
+
+/** Dua alat yang dinyalakan dari HP: mikrofon dan kamera dipakai laptop (Zoom, Meet). */
+function MicCam({ state, online, s, c }) {
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const P = PermissionsAndroid.PERMISSIONS;
+  const startMic = async () => {
+    if (await PermissionsAndroid.request(P.RECORD_AUDIO) !== 'granted') return setMsg('Izin mikrofon dibutuhkan.');
+    setBusy('mic');
+    setMsg(await OneLink.micStart());
+    setBusy(null);
+  };
+  const startCam = async (front) => {
+    if (await PermissionsAndroid.request(P.CAMERA) !== 'granted') return setMsg('Izin kamera dibutuhkan.');
+    setBusy('cam');
+    setMsg(await OneLink.camStart(front));
+    setBusy(null);
+  };
+  const micError = !state.mic && state.micError;
+  const camError = !state.cam && state.camError;
+  return (
+    <View>
+      <Mark kanji="会議" label="Untuk rapat di laptop" s={s} />
+      <View style={[s.item, s.rule]}>
+        <Text style={s.toolKanji}>音</Text>
+        <View style={s.flex}>
+          <Text style={s.rowTitle}>Mikrofon laptop{state.mic ? (state.micMuted ? ' · dibisukan' : ' · menyala') : ''}</Text>
+          <Text style={[s.hintSmall, micError && { color: c.torii }]}>
+            {micError || (state.mic ? 'Suara HP masuk ke laptop. Pilih mikrofon oneLink di Zoom atau Meet.' : 'Pakai HP sebagai mikrofon laptop.')}
+          </Text>
+          {state.mic ? (
+            <View style={s.acts}>
+              <Act title={state.micMuted ? 'Suarakan' : 'Bisukan'} arrow={false} onPress={() => OneLink.micMute(!state.micMuted)} s={s} />
+              <Act title="Matikan" arrow={false} color={c.mist} onPress={() => OneLink.micStop()} s={s} />
+            </View>
+          ) : null}
+        </View>
+        {!state.mic && online ? <Act title={busy === 'mic' ? '…' : 'Nyalakan'} onPress={startMic} s={s} /> : null}
+      </View>
+      <View style={s.item}>
+        <Text style={s.toolKanji}>写</Text>
+        <View style={s.flex}>
+          <Text style={s.rowTitle}>Webcam laptop{state.cam ? ` · kamera ${state.camFront ? 'depan' : 'belakang'}` : ''}</Text>
+          <Text style={[s.hintSmall, camError && { color: c.torii }]}>
+            {camError || (state.cam ? 'Letakkan HP mendatar. Gambar tampil di jendela Kamera HP di laptop.' : 'Kamera HP sebagai webcam, gambar 720p.')}
+          </Text>
+          {state.cam ? (
+            <View style={s.acts}>
+              <Act title={state.camFront ? 'Kamera belakang' : 'Kamera depan'} arrow={false} onPress={() => startCam(!state.camFront)} s={s} />
+              <Act title="Matikan" arrow={false} color={c.mist} onPress={() => OneLink.camStop()} s={s} />
+            </View>
+          ) : null}
+        </View>
+        {!state.cam && online ? <Act title={busy === 'cam' ? '…' : 'Nyalakan'} onPress={() => startCam(false)} s={s} /> : null}
+      </View>
+      {msg ? <Text style={[s.hintSmall, { color: c.torii }]}>{msg}</Text> : null}
+    </View>
+  );
+}
+
 const TABS = [['home', '家', 'Beranda'], ['send', '送', 'Kirim'], ['remote', '操', 'Remote'], ['setup', '設', 'Atur']];
 
 /** Kepala halaman tab: kanji merah, judul serif, keterangan. */
@@ -465,6 +690,9 @@ export default function App() {
   const [answered, setAnswered] = useState(null);
   const [clipMsg, setClipMsg] = useState(null);
   const [presenting, setPresenting] = useState(false);
+  const [padOpen, setPadOpen] = useState(false);
+  const [scanMsg, setScanMsg] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const [checking, setChecking] = useState(false);
   const [tab, setTab] = useState('home');
   const [sending, setSending] = useState(false);
@@ -479,6 +707,26 @@ export default function App() {
     if (r) setFileMsg(r);
   };
   const allowPost = () => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+
+  // Scan dokumen: pemindai Google memotong dan meluruskan halaman, PDF-nya dikirim ke laptop
+  const scanDocument = async () => {
+    setScanning(true);
+    setScanMsg(null);
+    const r = await OneLink.scanDocument?.();
+    setScanning(false);
+    if (r) setScanMsg(r);
+  };
+
+  // Screenshot otomatis: butuh izin membaca foto, lalu pemantau di HP menyala
+  const toggleAutoShot = async (on) => {
+    if (on) {
+      const P = PermissionsAndroid.PERMISSIONS;
+      const perm = Platform.Version >= 33 ? P.READ_MEDIA_IMAGES : P.READ_EXTERNAL_STORAGE;
+      if (await PermissionsAndroid.request(perm) !== 'granted') return;
+    }
+    OneLink.setAutoShot?.(on);
+    setState((st) => ({ ...st, autoShot: on }));
+  };
 
   // File dari laptop: dibaca saat tab Kirim dibuka dan tiap 3 detik selama terbuka
   useEffect(() => {
@@ -587,7 +835,8 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={c.washi} />
       <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
-        {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} s={s} c={c} /> : (
+        {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} s={s} c={c} />
+          : padOpen && paired ? <Touchpad onClose={() => setPadOpen(false)} online={online || link === 'unknown'} s={s} c={c} /> : (
         <>
         <ScrollView key={tab} contentContainerStyle={s.content}>
           {/* Kepala: logo, nama, status sebagai teks */}
@@ -734,6 +983,14 @@ export default function App() {
                   </View>
                   <Text style={s.leadArrow}>→</Text>
                 </Pressable>
+                <Pressable onPress={scanDocument} disabled={!online || scanning} accessibilityRole="button" style={({ pressed }) => [s.item, s.rule, (!online || scanning) && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}>
+                  <Text style={s.toolKanji}>紙</Text>
+                  <View style={s.flex}>
+                    <Text style={s.rowTitle}>{scanning ? 'Mengirim scan…' : 'Scan dokumen ke PDF'}</Text>
+                    <Text style={s.hintSmall}>{scanMsg ?? 'Foto kertas, tepi dipotong dan diluruskan otomatis, bisa beberapa halaman. PDF-nya masuk ke laptop.'}</Text>
+                  </View>
+                  <Text style={s.act}>→</Text>
+                </Pressable>
                 <View style={[s.item, s.rule]}>
                   <View style={s.flex}>
                     <Text style={s.rowTitle}>Clipboard</Text>
@@ -780,7 +1037,20 @@ export default function App() {
                   <Text style={s.leadArrow}>→</Text>
                 </Pressable>
               </Rise>
-              <Rise delay={90}>
+              <Rise delay={60}>
+                <Pressable onPress={() => setPadOpen(true)} disabled={!online} accessibilityRole="button" style={({ pressed }) => [s.item, s.rule, !online && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}>
+                  <Text style={s.toolKanji}>指</Text>
+                  <View style={s.flex}>
+                    <Text style={s.rowTitle}>Touchpad dan keyboard</Text>
+                    <Text style={s.hintSmall}>Gerakkan penunjuk, klik, gulir dan mengetik di laptop. Izinkan dulu di laptop: Pintasan, Touchpad dari HP.</Text>
+                  </View>
+                  <Text style={s.act}>→</Text>
+                </Pressable>
+              </Rise>
+              <Rise delay={80}>
+                <MicCam state={state} online={online} s={s} c={c} />
+              </Rise>
+              <Rise delay={100}>
                 <Equalizer online={online} s={s} c={c} />
               </Rise>
             </>
@@ -809,6 +1079,23 @@ export default function App() {
                   );
                 })}
                 <Text style={[s.hintSmall, { marginTop: 8 }]}>{paired ? 'Mengganti mode melupakan laptop yang sudah dicocokkan; cocokkan lagi di mode baru.' : `Dipakai: ${mode === 'lan' ? 'Tanpa debug' : 'Debug aktif'}.`}</Text>
+              </Rise>
+              <Rise delay={60}>
+                <Mark kanji="自動" label="Otomatis" s={s} />
+                <Pressable onPress={() => toggleAutoShot(!state.autoShot)} disabled={!paired} accessibilityRole="switch" accessibilityState={{ checked: Boolean(state.autoShot) }}
+                  style={({ pressed }) => [s.modeRow, state.autoShot && s.modeOn, !paired && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}>
+                  <View style={[s.permDot, state.autoShot ? { backgroundColor: c.torii, borderColor: c.torii } : { borderColor: c.mist }]} />
+                  <View style={s.flex}>
+                    <Text style={s.rowTitle}>Screenshot otomatis ke laptop</Text>
+                    <Text style={s.hintSmall}>
+                      {state.autoShot && !state.shotAllowed ? 'Izin foto dicabut. Ketuk untuk mengizinkan lagi.'
+                        : 'Setiap screenshot langsung ada di clipboard laptop. Di laptop disimpan sementara dan terhapus setelah 24 jam.'}
+                    </Text>
+                  </View>
+                </Pressable>
+                {mode === 'debug' && state.autoShot && !state.notifications ? (
+                  <Text style={[s.hintSmall, { marginTop: 8 }]}>Di mode Debug aktif, nyalakan juga Notifikasi ke laptop supaya pemantau screenshot tetap berjalan.</Text>
+                ) : null}
               </Rise>
           {/* Izin: lingkaran penuh berarti aktif */}
             <Rise delay={190}>
@@ -1050,6 +1337,14 @@ const makeStyles = (c) => StyleSheet.create({
   navLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, color: c.mist },
   navDot: { position: 'absolute', top: 8, right: '32%', width: 6, height: 6, borderRadius: 3, backgroundColor: c.torii },
 
+  pad: { minHeight: 220 },
+  clickBtn: { flex: 1, height: 54, borderWidth: 1, borderColor: c.line, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  keyRow: { gap: 8, paddingVertical: 2 },
+  keyCap: { minWidth: 48, height: 38, paddingHorizontal: 12, borderWidth: HAIR, borderColor: c.line, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: c.paper },
+  keyText: { color: c.sumi, fontSize: 13.5, fontWeight: '600' },
+  typeBox: { borderWidth: 1, borderColor: c.line, borderRadius: 10, paddingHorizontal: 14, height: 48, color: c.sumi, fontSize: 15, backgroundColor: c.paper },
+  toolKanji: { fontFamily: SERIF, fontSize: 22, color: c.torii, width: 28, textAlign: 'center' },
+  acts: { flexDirection: 'row', gap: 20, alignItems: 'center', marginTop: 10 },
   presenter: { flex: 1, backgroundColor: c.washi, paddingHorizontal: 24, paddingTop: space.m, paddingBottom: space.l, gap: 18 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   timerBlock: { paddingBottom: 14 },

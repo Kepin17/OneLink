@@ -1,5 +1,5 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerMonitor, screen, shell, nativeTheme } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerMonitor, screen, session, shell, nativeTheme } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -13,6 +13,8 @@ import * as dev from './device.js';
 import { startNotifyServer } from './notify.js';
 import * as EQ from './eq.js';
 import { startLan } from './lan.js';
+import { createFeatures } from './features.js';
+import { BATTERY_FULL, BATTERY_LOW } from './health.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let window;
@@ -36,14 +38,24 @@ function loadSettings() {
       hotspot: s.hotspot?.ssid && s.hotspot?.pass ? { ssid: String(s.hotspot.ssid), pass: String(s.hotspot.pass) } : null,
       lanEnabled: s.lanEnabled === true,
       eq: { enabled: s.eq?.enabled === true, gains: EQ.cleanGains(s.eq?.gains) ?? EQ.PRESETS.datar[1] },
+      batteryAlerts: cleanBatteryAlerts(s.batteryAlerts),
+      phoneInput: s.phoneInput === true,
     };
   } catch {
     settings = { lanEnabled: false, mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null,
-      eq: { enabled: false, gains: EQ.PRESETS.datar[1] } };
+      eq: { enabled: false, gains: EQ.PRESETS.datar[1] }, batteryAlerts: cleanBatteryAlerts(), phoneInput: false };
   }
   return settings;
 }
 const QUALITIES = ['hemat', 'seimbang', 'tajam'];
+/** Peringatan baterai HP: menyala secara bawaan, hampir habis di 20%, penuh di 100%. */
+function cleanBatteryAlerts(b = {}) {
+  return {
+    enabled: b?.enabled !== false,
+    low: BATTERY_LOW.includes(b?.low) ? b.low : 20,
+    full: BATTERY_FULL.includes(b?.full) ? b.full : 100,
+  };
+}
 const saveSettings = () => writeFileSync(settingsFile(), JSON.stringify(settings), { mode: 0o600 });
 
 // ---------- File dari HP ----------
@@ -81,6 +93,7 @@ async function pickAndPush(serial) {
 // Server WiFi (lan.js) hanya menyala jika dipilih di halaman Sambung. HP mencocokkan kode lewat WiFi.
 
 let lanServer = null;
+let features = null; // fitur dari HP: lihat features.js
 function setLanEnabled(on) {
   if (on && !lanServer) {
     lanServer = startLan({
@@ -96,6 +109,8 @@ function setLanEnabled(on) {
       onSeen: (p) => dev.lanSeen(p),
       onState: (p) => dev.lanState(p),
       onScreen: (p) => lanScreen(p),
+      onStream: ({ phoneId, kind, packet }) => features?.onStream({ deviceId: phoneId, kind, packet }),
+      acceptStream: (phoneId, kind) => (features ? features.acceptStream(phoneId, kind) : 'Laptop belum siap'),
       fetchFile: (id) => dev.lanFetch(id),
     });
     dev.setLan(lanServer);
@@ -204,6 +219,9 @@ function setSetting(key, value) {
   const s = loadSettings();
   if (key === 'seamlessClipboard' && typeof value === 'boolean') s.seamlessClipboard = value;
   else if (key === 'quality' && QUALITIES.includes(value)) s.quality = value;
+  else if (key === 'batteryAlerts' && value && typeof value === 'object') s.batteryAlerts = cleanBatteryAlerts({ ...s.batteryAlerts, ...value });
+  // Touchpad dari HP mengendalikan laptop: mati secara bawaan
+  else if (key === 'phoneInput' && typeof value === 'boolean') s.phoneInput = value;
   // Fitur peka keamanan: semuanya mati secara bawaan dan hanya menyala atas pilihan pengguna
   else if (key === 'lanEnabled' && typeof value === 'boolean') {
     s.lanEnabled = value;
@@ -353,6 +371,9 @@ const api = {
   pickAndPush: (serial) => pickAndPush(serial),
   showFile: (p) => { if (typeof p === 'string' && path.isAbsolute(p) && existsSync(p)) shell.showItemInFolder(p); },
   setEq: (patch) => setEq(patch),
+  featureState: () => features?.state(),
+  openShots: () => features?.openShots(),
+  showCamera: () => features?.showCamera(),
   screenshotToClipboard: dev.screenshotToClipboard,
   listApps: dev.listApps,
   appIcon: dev.appIcon,
@@ -455,6 +476,13 @@ else {
       });
     }
     createWindow();
+    features = createFeatures({
+      electron: { app, BrowserWindow, Notification, clipboard, nativeImage, shell, ipcMain, session },
+      here, send, loadSettings,
+      modelOf: (id) => [...dev.devices.values()].find((d) => d.id === id)?.model ?? 'HP',
+      focusMain: () => { window?.show(); window?.focus(); },
+    });
+    dev.onBattery((d) => features.onBattery(d));
     dev.watchAdb((error) => send('adb', error));
     dev.watchDevices((list) => {
       send('devices', list);
@@ -489,6 +517,9 @@ else {
       onRemote: handleRemote,
       onEq: ({ patch }) => setEq(patch),
       onFile: receiveFile,
+      onShot: (f) => features.onShot(f),
+      onStream: (p) => features.onStream(p),
+      acceptStream: (id, kind) => features.acceptStream(id, kind),
       onOpen: ({ url, position }) => {
         // Bagikan > Buka di laptop: hanya http/https, posisi video YouTube ikut dibawa
         const u = R.firstUrl(url);
@@ -501,7 +532,7 @@ else {
   });
   app.on('window-all-closed', () => {
     for (const serial of dev.devices.keys()) dev.stopAll(serial);
-    app.quit();
+    Promise.resolve(features?.close()).catch(() => {}).finally(() => app.quit());
   });
 }
 

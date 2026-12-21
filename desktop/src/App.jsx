@@ -112,6 +112,8 @@ export default function App() {
       link.on('call', setCall),
       link.on('otp', (o) => setToast(`OTP dari ${o.from} disalin (${o.masked}), terhapus dalam 30 detik`)),
       link.on('file', (f) => setToast(`File dari ${f.from}: ${f.name}, tersimpan di Unduhan/oneLink`)),
+      link.on('shot', (f) => setToast(`Screenshot dari ${f.from} sudah di clipboard, siap di-paste`)),
+      link.on('battery-alert', (b) => setToast(b.kind === 'low' ? `Baterai ${b.model} tinggal ${b.level}%` : `Baterai ${b.model} sudah ${b.level}%, kabel pengisi bisa dicabut`)),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {
         setSessions(sessions);

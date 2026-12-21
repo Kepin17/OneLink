@@ -7,6 +7,9 @@
 // POST /open            : {url}, MAC "open:": Bagikan > Buka di laptop dari HP
 // POST /eq            : {enabled?, preset?, gains?} atau {} untuk membaca, MAC "eq:"; jawaban JSON keadaan equalizer laptop
 // POST /file          : isi = byte file, x-name = base64(nama), MAC = HMAC(token, "file:" + x-name + ":" + isi); file dari HP
+// POST /shot          : sama seperti /file dengan MAC "shot:": screenshot HP otomatis (paling besar 25 MB, PNG/JPEG)
+// POST /stream-ok     : {kind}, MAC "stream:"; jawaban "ok" atau alasan (409) sebelum HP membuka aliran
+// POST /stream?kind   : aliran touchpad/mikrofon/kamera, x-id; paket terenkripsi dengan token (lihat stream.js)
 // GET  /clip-image?id   : HP mengambil gambar clipboard komputer; id acak sekali pakai yang dikirim lewat broadcast ber-HMAC
 // Tidak mengimpor electron supaya bisa diuji langsung (lihat notify.test.js).
 import http from 'node:http';
@@ -15,6 +18,7 @@ import { createWriteStream, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { hmac, sameMac } from './adb.js';
+import { serveStream } from './stream.js';
 
 const MAX_BODY = 16_384;
 export const MAX_FILE = 4 * 1024 * 1024 * 1024; // 4 GB per file
@@ -39,7 +43,8 @@ const MAX_CLIP = 4000;
  * Buat server tanpa langsung mendengar.
  * tokenFor(id) mengembalikan token jika perangkat itu terpercaya dan sedang tersambung, selain itu null.
  */
-export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onFile = null }) {
+export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
+  const onFileDep = onFile;
   const tokenOf = (id) => (typeof id === 'string' && id ? tokenFor(id) : null);
 
   return http.createServer((req, res) => {
@@ -61,8 +66,24 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       return;
     }
 
-    // File dari HP: ditulis langsung ke berkas sementara sambil MAC dihitung, baru diserahkan jika MAC cocok
-    if (req.method === 'POST' && url.pathname === '/file') {
+    // Aliran dari HP: paket terenkripsi dengan token HP itu sendiri
+    if (req.method === 'POST' && url.pathname === '/stream') {
+      const id = req.headers['x-id'];
+      const token = tokenOf(id);
+      if (!token || !onStream) return end(403);
+      return serveStream(req, res, {
+        token, kind: url.searchParams.get('kind') ?? '',
+        onPacket: ({ kind, packet }) => onStream({ deviceId: id, kind, packet }),
+        accept: (kind) => acceptStream(id, kind),
+      });
+    }
+
+    // File dari HP: ditulis langsung ke berkas sementara sambil MAC dihitung, baru diserahkan jika MAC cocok.
+    // /shot sama, untuk screenshot otomatis (lebih kecil, MAC berawalan lain supaya tidak tertukar dengan file biasa).
+    if (req.method === 'POST' && (url.pathname === '/file' || url.pathname === '/shot')) {
+      const shot = url.pathname === '/shot';
+      const onFile = shot ? onShot : onFileDep;
+      const limitFile = shot ? MAX_IMAGE : MAX_FILE;
       const id = req.headers['x-id'];
       const token = tokenOf(id);
       const nameB64 = String(req.headers['x-name'] ?? '');
@@ -70,7 +91,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const name = safeFileName(Buffer.from(nameB64, 'base64').toString('utf8'));
       const tmp = path.join(tmpdir(), `onelink-${randomBytes(8).toString('hex')}`);
       const out = createWriteStream(tmp, { mode: 0o600 });
-      const mac = createHmac('sha256', token).update(`file:${nameB64}:`);
+      const mac = createHmac('sha256', token).update(`${shot ? 'shot' : 'file'}:${nameB64}:`);
       let size = 0;
       let failed = false;
       const fail = (status) => {
@@ -82,7 +103,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       };
       req.on('data', (c) => {
         size += c.length;
-        if (size > MAX_FILE) { fail(413); req.destroy(); return; }
+        if (size > limitFile) { fail(413); req.destroy(); return; }
         mac.update(c);
         if (!out.write(c)) { req.pause(); out.once('drain', () => req.resume()); }
       });
@@ -91,7 +112,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
         if (failed) return;
         out.end(() => {
           if (!sameMac(req.headers['x-mac'], mac.digest('hex'))) return fail(403);
-          Promise.resolve(onFile({ deviceId: id, name, tmp, size }))
+          Promise.resolve().then(() => onFile({ deviceId: id, name, tmp, size }))
             .then(() => end(204))
             .catch(() => { rmSync(tmp, { force: true }); end(500); });
         });
@@ -99,7 +120,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       return;
     }
 
-    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq'].includes(url.pathname)) return end(404);
+    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/stream-ok'].includes(url.pathname)) return end(404);
     const limit = url.pathname === '/clip-image' ? MAX_IMAGE : MAX_BODY;
     const chunks = [];
     let size = 0;
@@ -115,7 +136,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const token = tokenOf(id);
       const body = Buffer.concat(chunks);
       // Path ikut di-MAC supaya notifikasi tidak bisa diputar ulang sebagai clipboard
-      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:' }[url.pathname];
+      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/stream-ok': 'stream:' }[url.pathname];
       const signed = prefix ? Buffer.concat([Buffer.from(prefix), body]) : body;
       if (!token || !sameMac(req.headers['x-mac'], hmac(token, signed))) return end(403);
       if (url.pathname === '/clip-image') {
@@ -136,6 +157,10 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
             .then((state) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state)); })
             .catch(() => end(500));
           return;
+        }
+        if (url.pathname === '/stream-ok') {
+          const why = onStream ? acceptStream(id, String(n.kind ?? '')) : 'Laptop belum mendukung aliran';
+          return why ? end(409, why) : end(200, 'ok');
         }
         if (url.pathname === '/remote') {
           if (!['next', 'prev', 'laser', 'laser-end'].includes(n.action)) return end(400);

@@ -17,6 +17,12 @@ class NotifyService : NotificationListenerService() {
   override fun onNotificationPosted(sbn: StatusBarNotification) = forward(sbn, removed = false)
   override fun onNotificationRemoved(sbn: StatusBarNotification) = forward(sbn, removed = true)
 
+  // Layanan ini selalu hidup selama izin notifikasi diberikan, jadi juga menjadi rumah pemantau screenshot
+  override fun onListenerConnected() {
+    super.onListenerConnected()
+    ShotWatch.sync(this)
+  }
+
   override fun onListenerDisconnected() {
     replies.clear()
     super.onListenerDisconnected()

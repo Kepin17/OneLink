@@ -23,6 +23,10 @@ object DesktopLink {
 
   enum class Result { SENT, NOT_PAIRED, UNREACHABLE, REJECTED }
 
+  /** Alasan penolakan terakhir dari laptop (isi jawaban 4xx exchange), jika ada. Hanya teks pendek untuk ditampilkan. */
+  @Volatile var lastError: String? = null
+    private set
+
   /**
    * `verifyDesktop` false melewati GET /hello. Hanya untuk perintah tanpa isi rahasia (ganti slide, posisi laser),
    * supaya tiap gerakan laser cukup satu permintaan. MAC tetap membuktikan HP ke desktop.
@@ -66,10 +70,13 @@ object DesktopLink {
    * Hasil: Pair(Result, isi jawaban atau null).
    */
   fun exchange(context: Context, path: String, body: ByteArray, macPrefix: String): Pair<Result, String?> {
+    lastError = null
     if (lan(context)) {
       if (Store(context).token == null) return Result.NOT_PAIRED to null
       val r = LanLink.send(context, path, body) ?: return Result.UNREACHABLE to null
-      return if (r.first in 200..299) Result.SENT to String(r.second) else Result.REJECTED to null
+      if (r.first in 200..299) return Result.SENT to String(r.second)
+      lastError = String(r.second).take(200).ifBlank { null }
+      return Result.REJECTED to null
     }
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED to null
@@ -83,7 +90,10 @@ object DesktopLink {
       post.setRequestProperty("x-mac", Store.hmac(token, macPrefix.toByteArray() + body))
       post.outputStream.use { it.write(body) }
       if (post.responseCode in 200..299) Result.SENT to post.inputStream.bufferedReader().readText()
-      else Result.REJECTED to null
+      else {
+        lastError = runCatching { post.errorStream?.bufferedReader()?.readText()?.take(200) }.getOrNull()?.ifBlank { null }
+        Result.REJECTED to null
+      }
     }.getOrDefault(Result.UNREACHABLE to null)
   }
 
@@ -105,20 +115,21 @@ object DesktopLink {
   /**
    * Kirim satu file ke laptop (POST /file), mengalir tanpa memuat seluruh file ke memori.
    * MAC dihitung dulu dengan membaca file sekali, lalu file dikirim pada bacaan kedua.
-   * Laptop menyimpannya di Unduhan/oneLink.
+   * Laptop menyimpannya di Unduhan/oneLink. target "shot": screenshot otomatis (folder sementara 24 jam di laptop).
    */
-  fun upload(context: Context, uri: Uri): Result {
-    if (lan(context)) return uploadLan(context, uri)
+  fun upload(context: Context, uri: Uri, target: String = "file", nameOverride: String? = null): Result {
+    if (lan(context)) return uploadLan(context, uri, target, nameOverride)
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
     val id = store.deviceId ?: return Result.NOT_PAIRED
     val resolver = context.contentResolver
     return runCatching {
       if (!desktopProves(token, id)) return Result.REJECTED
-      val (name, size) = describe(context, uri)
+      val (described, size) = describe(context, uri)
+      val name = nameOverride ?: described
       val nameB64 = Base64.encodeToString(name.toByteArray(), Base64.NO_WRAP)
       val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
-      mac.update("file:$nameB64:".toByteArray())
+      mac.update("$target:$nameB64:".toByteArray())
       val buf = ByteArray(256 * 1024)
       resolver.openInputStream(uri)?.use { input ->
         while (true) {
@@ -128,7 +139,7 @@ object DesktopLink {
         }
       } ?: return Result.REJECTED
       val signature = mac.doFinal().joinToString("") { "%02x".format(it) }
-      val post = open("$BASE/file", 120_000, 5_000)
+      val post = open("$BASE/$target", 120_000, 5_000)
       post.requestMethod = "POST"
       post.doOutput = true
       if (size >= 0) post.setFixedLengthStreamingMode(size) else post.setChunkedStreamingMode(256 * 1024)
@@ -188,8 +199,9 @@ object DesktopLink {
   /** Lewat WiFi file dikirim utuh dalam satu amplop, jadi dibatasi 100 MB. */
   const val LAN_FILE_MAX = 100L * 1024 * 1024
 
-  private fun uploadLan(context: Context, uri: Uri): Result {
-    val (name, size) = describe(context, uri)
+  private fun uploadLan(context: Context, uri: Uri, target: String, nameOverride: String?): Result {
+    val (described, size) = describe(context, uri)
+    val name = nameOverride ?: described
     if (size > LAN_FILE_MAX) return Result.REJECTED
     val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
       val out = java.io.ByteArrayOutputStream()
@@ -203,7 +215,7 @@ object DesktopLink {
       out.toByteArray()
     } ?: return Result.REJECTED
     val nameB64 = Base64.encodeToString(name.toByteArray(), Base64.NO_WRAP)
-    val r = LanLink.send(context, "/file", bytes, mapOf("name" to nameB64), timeoutMs = 120_000) ?: return Result.UNREACHABLE
+    val r = LanLink.send(context, "/$target", bytes, mapOf("name" to nameB64), timeoutMs = 120_000) ?: return Result.UNREACHABLE
     return if (r.first in 200..299) Result.SENT else Result.REJECTED
   }
 

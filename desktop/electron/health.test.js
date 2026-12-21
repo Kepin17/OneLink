@@ -75,3 +75,39 @@ test('median, verdict dan linkKind', () => {
   assert.equal(h.linkKind('192.168.1.9:5555'), 'wifi');
   assert.equal(h.linkKind('adb-R58N-xyz._adb-tls-connect._tcp'), 'wifi');
 });
+
+test('batteryAlert: sekali per kejadian, dengan jarak 5%', () => {
+  const cfg = { enabled: true, low: 20, full: 90 };
+  const step = (memo, level, charging) => h.batteryAlert(memo, { level, charging }, cfg);
+  let r = step({}, 25, false);
+  assert.equal(r.alert, null);
+  r = step(r.memo, 20, false);
+  assert.equal(r.alert, 'low');
+  r = step(r.memo, 19, false);
+  assert.equal(r.alert, null, 'tidak berulang');
+  r = step(r.memo, 22, false);
+  assert.equal(r.alert, null, 'naik sedikit belum menyiapkan ulang');
+  r = step(r.memo, 20, false);
+  assert.equal(r.alert, null);
+  r = step(r.memo, 20, true); // dicolok
+  r = step(r.memo, 18, false); // dicabut lagi dan turun
+  assert.equal(r.alert, 'low');
+  r = step({}, 89, true);
+  assert.equal(r.alert, null);
+  r = step(r.memo, 90, true);
+  assert.equal(r.alert, 'full');
+  r = step(r.memo, 91, true);
+  assert.equal(r.alert, null);
+  r = step(r.memo, 91, false);
+  r = step(r.memo, 91, true);
+  assert.equal(r.alert, 'full', 'dicabut lalu dicolok lagi');
+  assert.equal(h.batteryAlert({}, { level: 100, charging: false, full: true, plugged: true }, cfg).alert, 'full', 'penuh dan masih tercolok');
+  assert.equal(h.batteryAlert({}, { level: 5, charging: false }, { enabled: false }).alert, null);
+  assert.equal(h.batteryAlert({}, { level: -1 }, cfg).alert, null);
+  assert.equal(h.batteryAlert({}, { level: 18, charging: false }, { enabled: true, low: 7 }).alert, 'low', 'batas tak dikenal jadi 20');
+});
+
+test('batteryMessage', () => {
+  assert.match(h.batteryMessage('low', 'Pixel 8', 15).title, /Pixel 8 tinggal 15%/);
+  assert.match(h.batteryMessage('full', 'Pixel 8', 100).body, /penuh/);
+});

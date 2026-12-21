@@ -31,6 +31,7 @@ class LanService : Service() {
     val notification = notification(this, "Tersambung ke ${store.lanName ?: "laptop"} lewat WiFi (tanpa debug)")
     if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     else startForeground(NOTE_ID, notification)
+    ShotWatch.sync(this) // screenshot otomatis ikut hidup selama layanan ini berjalan
     if (!running) {
       running = true
       Thread(::loop, "oneLink-lan").start()
