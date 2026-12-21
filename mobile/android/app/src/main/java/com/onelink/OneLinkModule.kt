@@ -36,12 +36,27 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putInt("battery", battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
       putBoolean("charging", battery?.isCharging == true)
       putBoolean("answerCalls", Calls.canAnswer(context))
+      // Sambungan ke laptop, diperiksa di latar (LinkWatch): connected | offline | rejected | unpaired | unknown
+      LinkWatch.touch(context)
+      putString("link", if (store.token == null) "unpaired" else LinkWatch.state)
     })
   }
 
-  @ReactMethod fun answer(match: Boolean) = Store(context).answer(match)
+  /** Tombol Cek sekarang: periksa sambungan ke laptop saat itu juga. */
+  @ReactMethod
+  fun checkLink(promise: Promise) {
+    LinkWatch.checkAsync(context) { promise.resolve(it) }
+  }
 
-  @ReactMethod fun forget() = Store(context).clear(all = true)
+  @ReactMethod fun answer(match: Boolean) {
+    Store(context).answer(match)
+    LinkWatch.reset()
+  }
+
+  @ReactMethod fun forget() {
+    Store(context).clear(all = true)
+    LinkWatch.reset()
+  }
 
   @ReactMethod fun stopRing() = Ringer.stop(context)
 
