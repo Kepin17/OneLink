@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const methods = ['state', 'pair', 'answerPairing', 'forget', 'wifiPair', 'wifiConnect', 'usbToWifi',
   'mirror', 'record', 'screenshot', 'listFiles', 'pushFiles', 'pullFile', 'openFolder',
-  'scan', 'getSettings', 'setMuted', 'setSetting', 'screenshotToClipboard', 'copyLog', 'setTheme', 'hotspot', 'pressKey', 'setConnectionMode', 'sendImageToPhone', 'health', 'connection', 'testConnection', 'listApps', 'appIcon', 'openApp', 'closeApp', 'appAction', 'trimCaches', 'replyNotification', 'sendClipboard', 'smsList', 'smsSend', 'mediaControl', 'callAction', 'ring', 'albums', 'listGallery', 'galleryThumb', 'galleryPreview', 'saveMedia', 'openSaved', 'getEq', 'setEq', 'pickAndPush', 'showFile', 'lanAnswer', 'lanMirror', 'featureState', 'openShots', 'showCamera'];
+  'scan', 'getSettings', 'setMuted', 'setSetting', 'screenshotToClipboard', 'copyLog', 'setTheme', 'hotspot', 'pressKey', 'setConnectionMode', 'sendImageToPhone', 'health', 'connection', 'testConnection', 'listApps', 'appIcon', 'openApp', 'closeApp', 'appAction', 'trimCaches', 'replyNotification', 'sendClipboard', 'smsList', 'smsSend', 'mediaControl', 'callAction', 'ring', 'albums', 'listGallery', 'galleryThumb', 'galleryPreview', 'saveMedia', 'openSaved', 'getEq', 'setEq', 'pickAndPush', 'showFile', 'lanAnswer', 'lanMirror', 'featureState', 'openShots', 'showCamera', 'bluetooth'];
 const events = ['devices', 'sessions', 'code', 'notification', 'adb', 'clipboard', 'call', 'call-end', 'clip-sync', 'otp', 'eq', 'file', 'lan-code', 'lan-code-done', 'features', 'shot', 'battery-alert'];
 
 const api = Object.fromEntries(

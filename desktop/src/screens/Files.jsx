@@ -83,7 +83,7 @@ export default function Files({ device, act }) {
             </View>
             {files.length === 0 && <T style={{ color: color.mist }}>Folder kosong.</T>}
             {files.length > 0 && results.length === 0 && <T style={{ color: color.mist }}>Tidak ada yang cocok dengan pencarian atau filter.</T>}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))', columnGap: space.xl, rowGap: space.m }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(420px, 100%), 1fr))', columnGap: space.xl, rowGap: space.m }}>
             {results.map((f) => (
               <View key={f.name} dataSet={{ item: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1 }}>

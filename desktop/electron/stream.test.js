@@ -39,7 +39,7 @@ async function withServer(accept, fn) {
 /** Kirim aliran seperti LinkStream.kt: satu POST chunked berisi paket tersegel. */
 function stream(port, kind, packets, { id = ID, sealKind = kind } = {}) {
   return new Promise((resolve) => {
-    const req = http.request({ host: '127.0.0.1', port, path: `/stream?kind=${kind}`, method: 'POST', headers: { 'x-id': id } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: `/stream?kind=${kind}`, method: 'POST', headers: { 'x-id': id }, agent: false }, (res) => { // agent: false, server menutup sambungan setelah penolakan, jangan dipakai ulang
       res.resume();
       res.on('end', () => resolve(res.statusCode));
     });

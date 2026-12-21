@@ -1,7 +1,7 @@
 // Komponen dasar bertema washi.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import theme from '../../shared/theme.js';
 
 export const { space, radius, motion } = theme;
@@ -21,6 +21,11 @@ export function applyTheme(t) {
   document.documentElement.dataset.theme = theme_;
   window.oneLink?.setTheme?.(theme_);
   return theme_;
+}
+/** Ukuran jendela: compact (< 900 px) mengubah bilah samping jadi rel ikon, narrow (< 640 px) merapatkan jarak. */
+export function useBreakpoint() {
+  const { width } = useWindowDimensions();
+  return { width, compact: width < 900, narrow: width < 640 };
 }
 export const serif = '"Shippori Mincho", serif';
 export const sans = '"Zen Kaku Gothic New", sans-serif';
@@ -51,18 +56,21 @@ export function Waves({ width = 240, style }) {
 }
 
 /** Kepala halaman: kanji merah dan garis tipis, judul serif besar, keterangan; ombak garis di kanan atas. */
-export const Title = ({ kanji, children, hint, label }) => (
-  <View style={{ marginBottom: space.xl, position: 'relative' }}>
-    <Waves />
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10, paddingRight: 260 }}>
-      <T style={s.kanji}>{kanji}</T>
-      {label ? <T style={s.markLabel}>{label}</T> : null}
-      <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
+export function Title({ kanji, children, hint, label }) {
+  const { compact, narrow } = useBreakpoint();
+  return (
+    <View style={{ marginBottom: narrow ? space.l : space.xl, position: 'relative' }}>
+      {!compact && <Waves />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10, paddingRight: compact ? 0 : 260 }}>
+        <T style={s.kanji}>{kanji}</T>
+        {label ? <T style={s.markLabel}>{label}</T> : null}
+        <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
+      </View>
+      <T style={s.title}>{children}</T>
+      {hint ? <T style={s.hint}>{hint}</T> : null}
     </View>
-    <T style={s.title}>{children}</T>
-    {hint ? <T style={s.hint}>{hint}</T> : null}
-  </View>
-);
+  );
+}
 
 /** Tanda bagian: kanji merah, label kapital kecil, garis tipis sampai tepi, keterangan opsional di kanan. */
 export const Mark = ({ kanji, label, aside, style }) => (

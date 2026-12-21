@@ -334,6 +334,37 @@ function LanPanel({ device }) {
   );
 }
 
+/** Perangkat Bluetooth laptop yang sedang tersambung, dengan baterainya jika perangkat melaporkan. */
+export function BluetoothPanel() {
+  const data = usePoll(() => link.bluetooth(), 30_000, []);
+  if (!data?.supported) return null; // belum terbaca, atau Bluetooth/bluetoothctl tidak ada
+  return (
+    <View dataSet={{ item: 1 }} style={sheet}>
+      <Head kanji="無線" title="Bluetooth" aside={`diperbarui ${ago(data.at)}`} />
+      {data.devices.length === 0 && <T style={{ color: color.mist }}>Belum ada perangkat Bluetooth yang tersambung ke laptop ini.</T>}
+      {data.devices.map((d, i) => (
+        <View key={d.mac}>
+          {i > 0 && <Rule />}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T numberOfLines={1}>{d.name}</T>
+              <T style={{ color: color.mist, fontSize: 12 }}>{d.type}</T>
+            </View>
+            {d.battery == null ? (
+              <T style={{ color: color.mist, fontSize: 12 }}>Baterai tidak dilaporkan</T>
+            ) : (
+              <View style={{ width: 150, gap: 4 }}>
+                <T style={{ textAlign: 'right', fontFamily: serif, fontSize: 18, color: d.battery <= 20 ? color.torii : color.sumi }}>{d.battery}%</T>
+                <Meter value={d.battery / 100} tone={d.battery <= 20 ? color.torii : undefined} />
+              </View>
+            )}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function ConnectPanels({ device, settings, setSetting, act }) {
   if (isLanDevice(device)) return <View dataSet={{ item: 1 }} style={sheet}><LanPanel device={device} /></View>;
   return (

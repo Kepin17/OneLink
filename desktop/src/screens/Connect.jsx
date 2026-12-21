@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { Button, Card, Enso, Input, Segmented, T, TextButton, Waves, color, serif, space } from '../ui.jsx';
 import { LinkArt } from '../Art.jsx';
 import { availableModes, connectionMode, isLanDevice, linksLabel, mergeDevices } from '../devices.js';
-import ConnectPanels from './ConnectPanels.jsx';
+import ConnectPanels, { BluetoothPanel } from './ConnectPanels.jsx';
 
 const link = window.oneLink;
 const STATUS = {
@@ -284,6 +284,7 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
           <Button kind="ghost" title="Sambung saja" disabled={busy || !addr} onPress={() => run(() => link.wifiConnect(addr.trim()), 'Tersambung')} />
         </View>
       </Card>
+      <BluetoothPanel />
       </View>
       {device && (
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 440, maxWidth: 760 }}>

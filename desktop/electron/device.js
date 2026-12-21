@@ -688,7 +688,8 @@ function start(kind, key, args, serial = key, meta = {}) {
   if (running[kind].has(key)) return;
   const full = ['--serial', serial, ...args];
   const child = spawn(tool('scrcpy'), full, {
-    env: { ...process.env, ADB: tool('adb') },
+    // SDL_APP_ID: jendela mirror dikelompokkan dengan oneLink di dock, jadi ikonnya sama dan tidak jadi ikon kosong
+    env: { ...process.env, ADB: tool('adb'), SDL_APP_ID: 'onelink' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let tail = '';
@@ -1519,6 +1520,20 @@ export const trustedPresent = () => [...devices.values()].some((d) => d.status =
 // ---------- Tombol slide ----------
 
 let winKeys = null; // satu PowerShell yang tetap hidup: menekan tombol tanpa jeda memulai proses
+let uinput = null; // Wayland: proses keyboard virtual (lihat remote.js)
+function startUinput(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    const fail = () => {
+      uinput = null;
+      reject(new Error('Keyboard virtual gagal dibuat (butuh python3 dan izin /dev/uinput), jadi slide tidak bisa digerakkan.'));
+    };
+    child.once('error', fail);
+    child.once('exit', fail);
+    child.stdout.once('data', () => resolve(child));
+  });
+}
+
 export async function pressKey(key) {
   if (process.platform === 'win32') {
     if (!['next', 'prev'].includes(key)) throw new Error('Tombol tidak dikenal');
@@ -1531,10 +1546,15 @@ export async function pressKey(key) {
   }
   const cmd = R.keyCommand(process.platform, process.env, key);
   if (!cmd) throw new Error('Sistem ini belum didukung');
+  if (cmd[2]) {
+    uinput ??= startUinput(cmd[0], cmd[1]);
+    (await uinput).stdin.write(cmd[2]);
+    return;
+  }
   try {
     await run(cmd[0], cmd[1], { timeout: 3000 });
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Error(`Pasang ${cmd[0]} supaya HP bisa mengganti slide (${cmd[0] === 'ydotool' ? 'Wayland: ydotool dan ydotoold' : 'X11: xdotool'}).`);
+    if (e.code === 'ENOENT') throw new Error(`Pasang ${cmd[0]} supaya HP bisa mengganti slide (${cmd[0]}).`);
     throw e;
   }
 }

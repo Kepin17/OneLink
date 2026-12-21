@@ -2,7 +2,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Button, Enso, Logo, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space } from './ui.jsx';
+import { Button, Enso, Logo, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space, useBreakpoint } from './ui.jsx';
 import { Splash } from './Art.jsx';
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
@@ -78,6 +78,7 @@ function ThemeToggle({ onChange }) {
 }
 
 export default function App() {
+  const { compact, narrow } = useBreakpoint(); // jendela sempit: bilah samping jadi rel ikon
   const [page, setPage] = useState(0);
   const [devices, setDevices] = useState([]);
   const [sessions, setSessions] = useState({ mirror: [], record: [] });
@@ -211,14 +212,18 @@ export default function App() {
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
-      <View dataSet={{ pattern: 1 }} style={{ width: 210, borderRightWidth: 1, borderColor: color.line, padding: space.m }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: space.s, marginBottom: space.l }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Logo size={24} />
-            <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34 }}>oneLink</T>
+      <View dataSet={{ pattern: 1 }} style={{ width: compact ? 72 : 210, borderRightWidth: 1, borderColor: color.line, padding: compact ? space.s : space.m }}>
+        {compact ? (
+          <View style={{ alignItems: 'center', marginVertical: space.s, marginBottom: space.l }}><Logo size={26} /></View>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: space.s, marginBottom: space.l }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Logo size={24} />
+              <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34 }}>oneLink</T>
+            </View>
+            <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
           </View>
-          <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
-        </View>
+        )}
         <View>
           {/* Penanda meluncur mengikuti menu aktif */}
           <View
@@ -230,35 +235,38 @@ export default function App() {
             }}
           />
           {PAGES.map(([kanji, label], i) => (
-            <Pressable key={label} role="button" onPress={() => go(i)}
-              style={{ height: ITEM, paddingHorizontal: space.m, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable key={label} role="button" onPress={() => go(i)} aria-label={label}
+              style={{ height: ITEM, paddingHorizontal: compact ? 0 : space.m, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: compact ? 'center' : 'flex-start', gap: 12 }}>
               <T style={{ fontFamily: serif, color: page === i ? color.torii : color.mist }}>{kanji}</T>
-              <T style={{ fontWeight: page === i ? '700' : '400' }}>{label}</T>
+              {!compact && <T style={{ fontWeight: page === i ? '700' : '400' }}>{label}</T>}
             </Pressable>
           ))}
         </View>
         <View style={{ marginTop: 'auto' }} />
-        <MiniPlayer device={active} act={act} />
+        {!compact && <MiniPlayer device={active} act={act} />}
+        {compact && <View style={{ alignItems: 'center', marginBottom: space.m }}><ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} /></View>}
         {/* Satu HP: kartu status. Beberapa HP: daftar yang bisa diklik untuk berpindah */}
         {ready.length > 1 && <T style={{ color: color.mist, fontSize: 11, letterSpacing: 1, marginBottom: 4 }}>PERANGKAT</T>}
         {(ready.length ? ready : [null]).map((d) => (
           <Pressable key={d?.serial ?? 'none'} role="button" disabled={!d || ready.length < 2} onPress={() => setSelected(d.serial)}
             aria-label={d ? `Pakai ${d.model}` : 'Belum tersambung'}
-            style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: ready.length > 1 ? 6 : 0, borderRadius: radius.m,
+            style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: compact ? 'center' : 'flex-start', gap: 10, padding: ready.length > 1 ? 6 : 0, borderRadius: radius.m,
               backgroundColor: ready.length > 1 && d?.serial === active?.serial ? color.paper : hovered && ready.length > 1 ? color.hover : 'transparent',
               borderWidth: ready.length > 1 && d?.serial === active?.serial ? 1 : 0, borderColor: color.line })}>
             <Enso active={Boolean(d) && d.serial === active?.serial} size={ready.length > 1 ? 32 : 44} />
-            <View style={{ flex: 1 }}>
-              <T numberOfLines={1}>{d?.model ?? 'Belum tersambung'}</T>
-              <T numberOfLines={1} style={{ color: color.mist, fontSize: 12 }}>{d ? batteryLabel(d.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
-            </View>
+            {!compact && (
+              <View style={{ flex: 1 }}>
+                <T numberOfLines={1}>{d?.model ?? 'Belum tersambung'}</T>
+                <T numberOfLines={1} style={{ color: color.mist, fontSize: 12 }}>{d ? batteryLabel(d.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
+              </View>
+            )}
           </Pressable>
         ))}
       </View>
 
       {/* Halaman "penuh" (SMS) mengisi jendela dan menggulir di dalam panelnya sendiri */}
       {fill ? (
-        <View style={{ flex: 1, padding: space.xl, overflow: 'hidden' }}>
+        <View style={{ flex: 1, padding: narrow ? space.m : compact ? space.l : space.xl, overflow: 'hidden' }}>
           <View dataSet={{ page: 1 }} style={{ flex: 1 }}>
             <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
               <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
@@ -268,7 +276,7 @@ export default function App() {
           </View>
         </View>
       ) : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%' }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: narrow ? space.m : compact ? space.l : space.xl, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%' }}>
           <View dataSet={{ page: 1 }}>
             <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
               <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
@@ -282,7 +290,7 @@ export default function App() {
       {code && (
         <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
           <View dataSet={{ sheet: 1 }} role="dialog" aria-label="Cocokkan kode"
-            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 420 }}>
+            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 420, maxWidth: '92%' }}>
             <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>照合</T>
             <T style={{ fontFamily: serif, fontSize: 26, lineHeight: 34 }}>Cocokkan kode</T>
             <T style={{ textAlign: 'center', color: color.mist }}>
@@ -323,7 +331,7 @@ export default function App() {
       {call && (
         <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
           <View dataSet={{ sheet: 1 }} role="alertdialog" aria-label="Panggilan masuk"
-            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 380 }}>
+            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 380, maxWidth: '92%' }}>
             <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>着信</T>
             <T style={{ color: color.mist }}>{call.active ? 'Sedang menelepon' : 'Panggilan masuk'}</T>
             <T style={{ fontFamily: serif, fontSize: 26, textAlign: 'center' }}>{call.title || 'Tidak dikenal'}</T>

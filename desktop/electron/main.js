@@ -1,5 +1,5 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerMonitor, screen, session, shell, nativeTheme } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, session, shell, nativeTheme, Tray } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,12 +12,15 @@ import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
 import { startNotifyServer } from './notify.js';
 import * as EQ from './eq.js';
+import * as BT from './bluetooth.js';
 import { startLan } from './lan.js';
 import { createFeatures } from './features.js';
 import { BATTERY_FULL, BATTERY_LOW } from './health.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let window;
+let tray;
+let quitting = false; // true hanya saat pengguna memilih Keluar (atau sistem mematikan app)
 const send = (channel, data) => window?.webContents.send(channel, data);
 
 // ---------- Pengaturan (disimpan di folder data aplikasi) ----------
@@ -350,6 +353,7 @@ const api = {
   },
   pressKey: dev.pressKey,
   health: dev.health,
+  bluetooth: BT.connected,
   connection: dev.connection,
   testConnection: dev.testConnection,
   // Ikutkan dialog dan bingkai jendela sistem ke tema yang dipilih
@@ -411,8 +415,8 @@ function createWindow() {
   window = new BrowserWindow({
     width: 980,
     height: 680,
-    minWidth: 760,
-    minHeight: 560,
+    minWidth: 520, // di bawah 900 px bilah samping jadi rel ikon (lihat useBreakpoint di ui.jsx)
+    minHeight: 480,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#151413' : '#F5F0E6',
     title: 'oneLink',
     icon: path.join(here, '..', 'build', 'icon.png'),
@@ -420,6 +424,13 @@ function createWindow() {
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Menutup jendela hanya menyembunyikannya: sambungan HP, notifikasi, clipboard dan mirror tetap jalan di latar.
+  // Keluar sungguhan lewat menu ikon tray. (Uji jalan tetap menutup sungguhan.)
+  window.on('close', (e) => {
+    if (quitting || process.env.ONELINK_SMOKE) return;
+    e.preventDefault();
+    window.hide();
+  });
   // Saat jendela disembunyikan atau diperkecil, pemantauan media dan baterai dijeda supaya ringan
   for (const [ev, idle] of [['minimize', true], ['hide', true], ['restore', false], ['show', false], ['focus', false]]) {
     window.on(ev, () => dev.setIdle(idle));
@@ -428,6 +439,23 @@ function createWindow() {
   if (process.env.VITE_URL) window.loadURL(process.env.VITE_URL);
   else window.loadFile(path.join(here, '../dist/index.html'));
   if (process.env.ONELINK_SMOKE) smokeCheck(window);
+}
+
+const showWindow = () => {
+  if (!window || window.isDestroyed()) return createWindow();
+  window.show();
+  window.focus();
+};
+
+/** Ikon tray: klik membuka jendela, menu punya Buka dan Keluar. */
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(here, '..', 'build', 'icon.png')).resize({ width: 22, height: 22 }));
+  tray.setToolTip('oneLink');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Buka oneLink', click: showWindow },
+    { label: 'Keluar', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on('click', showWindow);
 }
 
 // ---------- Panggilan masuk ----------
@@ -476,6 +504,7 @@ else {
       });
     }
     createWindow();
+    if (!process.env.ONELINK_SMOKE) createTray();
     features = createFeatures({
       electron: { app, BrowserWindow, Notification, clipboard, nativeImage, shell, ipcMain, session },
       here, send, loadSettings,
@@ -530,6 +559,8 @@ else {
     });
     setLanEnabled(loadSettings().lanEnabled);
   });
+  app.on('second-instance', showWindow); // membuka oneLink lagi saat tersembunyi: tampilkan jendelanya
+  app.on('before-quit', () => { quitting = true; });
   app.on('window-all-closed', () => {
     for (const serial of dev.devices.keys()) dev.stopAll(serial);
     Promise.resolve(features?.close()).catch(() => {}).finally(() => app.quit());

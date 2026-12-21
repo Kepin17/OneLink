@@ -2,9 +2,32 @@
 
 // ---------- Tombol slide ----------
 
+// Wayland: satu keyboard virtual lewat /dev/uinput yang hidup selama aplikasi berjalan; kode tombol dibaca dari stdin.
+// Cukup python3 bawaan distro, tanpa paket tambahan; izinnya dari aturan udev "uaccess" untuk pengguna yang masuk.
+// Keyboard hilang sendiri saat proses ini selesai (stdin ditutup).
+const UINPUT = `
+import fcntl, os, struct, sys, time
+fd = os.open('/dev/uinput', os.O_WRONLY)
+fcntl.ioctl(fd, 0x40045564, 1)        # UI_SET_EVBIT EV_KEY
+for key in (105, 106):
+    fcntl.ioctl(fd, 0x40045565, key)  # UI_SET_KEYBIT panah kiri dan kanan
+os.write(fd, struct.pack('80s4HI256i', b'oneLink remote', 3, 1, 1, 1, 0, *[0] * 256))
+fcntl.ioctl(fd, 0x5501)               # UI_DEV_CREATE
+time.sleep(0.5)                       # tunggu compositor mengenali keyboard baru
+print('siap', flush=True)
+def send(kind, code, value):
+    os.write(fd, struct.pack('llHHi', 0, 0, kind, code, value))
+for line in sys.stdin:
+    key = int(line)
+    for value in (1, 0):
+        send(1, key, value)
+        send(0, 0, 0)
+        time.sleep(0.02)
+`;
+
 /**
  * Perintah sistem untuk menekan panah kanan/kiri di komputer, menurut OS.
- * Linux X11: xdotool. Linux Wayland: ydotool (butuh ydotoold berjalan). macOS: osascript.
+ * Linux X11: xdotool. Linux Wayland: uinput lewat python3. macOS: osascript.
  * Windows ditangani terpisah lewat satu proses PowerShell yang tetap hidup (lihat device.js).
  */
 export function keyCommand(platform, env, key) {
@@ -14,7 +37,8 @@ export function keyCommand(platform, env, key) {
   if (platform === 'linux') {
     const wayland = env.XDG_SESSION_TYPE === 'wayland' || (!!env.WAYLAND_DISPLAY && !env.DISPLAY);
     // Kode tombol Linux: 106 = panah kanan, 105 = panah kiri
-    return wayland ? ['ydotool', ['key', `${right ? 106 : 105}:1`, `${right ? 106 : 105}:0`]] : ['xdotool', ['key', right ? 'Right' : 'Left']];
+    // Elemen ketiga berarti perintah tetap hidup dan menerima baris itu lewat stdin
+    return wayland ? ['python3', ['-I', '-c', UINPUT], `${right ? 106 : 105}\n`] : ['xdotool', ['key', right ? 'Right' : 'Left']];
   }
   return null;
 }

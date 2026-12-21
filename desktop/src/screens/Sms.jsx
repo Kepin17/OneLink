@@ -1,7 +1,7 @@
 // SMS dari HP: daftar percakapan, pencarian, baca, dan kirim.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Button, Card, Input, SearchBar, T, Title, color, radius, space, useDebounced, Empty } from '../ui.jsx';
+import { Button, Card, Input, SearchBar, T, Title, color, radius, space, useBreakpoint, useDebounced, Empty } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { smartSearch } from '../search.js';
 import { formatDate } from '../format.js';
@@ -15,6 +15,7 @@ const PAGE = 30; // banyaknya percakapan atau pesan yang ditambah tiap kali digu
 const when = (ms) => (Date.now() - ms < 864e5 ? time.format(ms) : formatDate(ms));
 
 export default function Sms({ device, act }) {
+  const { narrow } = useBreakpoint();
   const serial = device?.serial;
   const [threads, setThreads] = useState(null);
   const [open, setOpen] = useState(null); // thread id, atau 'baru'
@@ -80,7 +81,7 @@ export default function Sms({ device, act }) {
     <View style={{ flex: 1 }}>
       <Title kanji="文" label="Pesan" hint="Baca dan kirim SMS lewat HP. Pesan dikirim dari nomor HP dan bisa dikenai tarif operator.">SMS</Title>
       <View style={{ flex: 1, flexDirection: 'row', gap: space.m }}>
-        <Card style={{ width: 300, gap: space.s, marginBottom: 0, overflow: 'hidden' }}>
+        <Card style={{ width: narrow ? 210 : 300, gap: space.s, marginBottom: 0, overflow: 'hidden' }}>
           <SearchBar value={query} onChange={setQuery} placeholder="Cari nama, nomor, isi" />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button title="Pesan baru" onPress={() => { setOpen('baru'); setText(''); }} />

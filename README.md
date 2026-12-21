@@ -37,7 +37,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 31. Pemutar musik di bilah samping: ikon app, posisi lagu yang bisa digeser, tombol putar/jeda yang langsung berganti, dan volume yang bisa diklik.
 32. Splash screen saat app dibuka (Enso tergambar, lalu nama oneLink), hilang sendiri dalam sekitar 1,7 detik.
 33. Halaman **Pintasan**:
-    - **Mode presentasi**: di app HP, tombol besar Sebelumnya/Berikutnya mengganti slide di laptop (tombol panah), dengan timer, catatan pembicara, dan layar HP tetap menyala. **Laser**: geser jari di kotak laser, titik merah bercahaya muncul di layar laptop (jendela transparan di atas semua jendela, klik tembus). Linux butuh `xdotool` (X11) atau `ydotool` (Wayland).
+    - **Mode presentasi**: di app HP, tombol besar Sebelumnya/Berikutnya mengganti slide di laptop (tombol panah), dengan timer, catatan pembicara, dan layar HP tetap menyala. **Laser**: geser jari di kotak laser, titik merah bercahaya muncul di layar laptop (jendela transparan di atas semua jendela, klik tembus). Linux butuh `xdotool` (X11), atau `python3` dengan izin `/dev/uinput` (Wayland).
     - **Hotspot satu klik**: USB tethering saat lewat kabel, atau nyalakan hotspot HP dan laptop langsung tersambung (nmcli di Linux, netsh di Windows). Jika HP menolak, halaman Hotspot di HP dibuka.
     - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.
     - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi; bisa juga membuka kunci saat HP kembali.
@@ -48,6 +48,9 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 37. **Scan dokumen ke PDF** (tab Kirim di app HP): pemindai dokumen Google memotong dan meluruskan halaman otomatis, bisa beberapa halaman, lalu PDF-nya masuk ke Unduhan/oneLink di laptop. Butuh Layanan Google Play.
 38. **HP sebagai mikrofon laptop** (tab Remote di app HP): suara 48 kHz dengan peredam gema dan derau HP. Linux: muncul sebagai mikrofon `oneLink-Mikrofon-HP` (PulseAudio atau PipeWire, butuh `pactl`). Windows: butuh VB-Audio Virtual Cable, lalu pilih mikrofon "CABLE Output".
 39. **HP sebagai webcam laptop** (tab Remote di app HP): 720p H.264, kamera belakang atau depan, tampil di jendela Kamera HP. Linux: dengan v4l2loopback dan ffmpeg juga muncul sebagai kamera "oneLink" di Zoom/Meet (`sudo apt install v4l2loopback-dkms ffmpeg && sudo modprobe v4l2loopback exclusive_caps=1 card_label=oneLink`). Windows: tangkap jendela Kamera HP dengan OBS lalu Start Virtual Camera.
+40. **Jalan di latar**: menutup jendela oneLink hanya menyembunyikannya, jadi sambungan HP, notifikasi, clipboard, mirror dan equalizer tetap jalan. Ikon oneLink di tray (dekat jam) membuka jendelanya lagi atau memilih **Keluar** untuk benar-benar menutup. Membuka oneLink lagi dari menu aplikasi juga menampilkan jendela yang tersembunyi.
+41. **Tampilan responsif**: di bawah 900 px lebar jendela, bilah samping menjadi rel ikon (kanji, pemutar musik disembunyikan, tombol tema di bawah); di bawah 640 px jarak dirapatkan. Jendela bisa diperkecil sampai 520 px.
+42. **Bluetooth laptop**: halaman Sambung menampilkan perangkat Bluetooth yang sedang tersambung ke laptop (headset, speaker, mouse, keyboard, HP) dengan persen baterainya jika perangkat melaporkan, diperbarui tiap 30 detik. Linux lewat `bluetoothctl` (BlueZ); Windows dan macOS belum.
 
 Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofon dan webcam harus dinyalakan dari app HP yang sedang terbuka, karena Android melarang mikrofon dan kamera dimulai dari latar.
 

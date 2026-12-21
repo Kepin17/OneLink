@@ -296,7 +296,7 @@ export default function Shortcuts({ device, act, settings = {}, setSetting }) {
               <Button kind="ghost" title="‹  Coba sebelumnya" onPress={() => act(() => link.pressKey('prev'))} />
               <Button kind="ghost" title="Coba berikutnya  ›" onPress={() => act(() => link.pressKey('next'))} />
             </View>
-            {linux && <Hint style={{ fontSize: 12.5 }}>Linux butuh xdotool (X11) atau ydotool dengan ydotoold (Wayland) untuk menekan tombol.</Hint>}
+            {linux && <Hint style={{ fontSize: 12.5 }}>Linux butuh xdotool (X11) atau python3 dengan izin /dev/uinput (Wayland) untuk menekan tombol.</Hint>}
           </View>
           <View style={{ flex: 5, minWidth: 320 }}><SlideArt /></View>
         </View>

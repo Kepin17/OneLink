@@ -1,8 +1,10 @@
 // Equalizer untuk suara laptop, diatur dari app oneLink di HP atau dari halaman Pintasan.
 // Windows: Equalizer APO (file config dibaca ulang otomatis oleh APO).
 // Linux: EasyEffects (PipeWire), lewat preset "oneLink" yang dimuat dengan `easyeffects -l`.
+// `-l` hanya menitip perintah ke EasyEffects yang sudah jalan; jika belum jalan, ia membuka jendela baru dan tidak selesai.
+// Jadi oneLink menyalakan EasyEffects dulu sebagai layanan latar (--service-mode), lalu memuat presetnya.
 // Tidak mengimpor electron supaya fungsi murninya bisa diuji (lihat eq.test.js).
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -21,6 +23,9 @@ export const PRESETS = {
   vokal: ['Vokal', [-2, -1, 2, 4, 4, 2, 0]],
   film: ['Film', [5, 3, 0, 1, 3, 3, 2]],
   malam: ['Malam', [-3, -1, 1, 2, 1, -2, -4]],
+  // Mendekati karakter Harman Kardon: bass hangat, vokal jelas, treble halus. Diturunkan dari kurva target Harman
+  // (bass naik, tengah rata, sedikit presence di 2,4 kHz, treble turun pelan); bukan salinan DSP aslinya, jadi setel selera lewat slider.
+  harman: ['Harman', [4.5, 2.5, -0.5, 0, 1.5, -1, -3]],
 };
 
 /** Penguatan yang aman: tepat 7 angka, dibulatkan ke 0,5 dB, dalam ±LIMIT. Selain itu null. */
@@ -85,12 +90,12 @@ async function easyEffects() {
   try {
     await run('easyeffects', ['--version'], { timeout: 4000 });
     const home = homedir();
-    return { cmd: ['easyeffects'], dirs: [path.join(home, '.config', 'easyeffects', 'output'), path.join(home, '.local', 'share', 'easyeffects', 'output')] };
+    return { cmd: ['easyeffects'], dirs: [path.join(home, '.local', 'share', 'easyeffects', 'output'), path.join(home, '.config', 'easyeffects', 'output')] };
   } catch { /* coba flatpak */ }
   try {
     await run('flatpak', ['info', FLATPAK], { timeout: 4000 });
     const base = path.join(homedir(), '.var', 'app', FLATPAK);
-    return { cmd: ['flatpak', 'run', FLATPAK], dirs: [path.join(base, 'config', 'easyeffects', 'output'), path.join(base, 'data', 'easyeffects', 'output')] };
+    return { cmd: ['flatpak', 'run', FLATPAK], dirs: [path.join(base, 'data', 'easyeffects', 'output'), path.join(base, 'config', 'easyeffects', 'output')] };
   } catch {
     return null;
   }
@@ -131,9 +136,15 @@ export async function apply(gains, enabled, platform = process.platform) {
     const ee = await easyEffects();
     if (!ee) throw new Error('EasyEffects belum terpasang');
     const json = JSON.stringify(easyEffectsPreset(gains, enabled), null, 2);
-    for (const dir of ee.dirs) {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'oneLink.json'), json);
+    // Tulis ke satu folder saja: yang induknya ada (versi baru memakai folder data). Menulis ke dua folder
+    // membuat EasyEffects "memigrasi" folder lama tiap kali.
+    const dir = ee.dirs.find((d) => existsSync(path.dirname(d))) ?? ee.dirs[0];
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'oneLink.json'), json);
+    const alive = await run('pgrep', ['-x', 'easyeffects']).then(() => true, () => false);
+    if (!alive) {
+      spawn(ee.cmd[0], [...ee.cmd.slice(1), '--service-mode'], { detached: true, stdio: 'ignore' }).unref();
+      await new Promise((r) => setTimeout(r, 4000)); // tunggu EasyEffects siap menerima perintah
     }
     await run(ee.cmd[0], [...ee.cmd.slice(1), '-l', 'oneLink'], { timeout: 8000 });
     return;

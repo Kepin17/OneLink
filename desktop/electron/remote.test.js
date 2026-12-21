@@ -4,7 +4,8 @@ import * as r from './remote.js';
 
 test('keyCommand per OS', () => {
   assert.deepEqual(r.keyCommand('linux', { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' }, 'next'), ['xdotool', ['key', 'Right']]);
-  assert.deepEqual(r.keyCommand('linux', { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }, 'prev'), ['ydotool', ['key', '105:1', '105:0']]);
+  const [cmd, , line] = r.keyCommand('linux', { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }, 'prev');
+  assert.deepEqual([cmd, line], ['python3', '105\n']);
   assert.equal(r.keyCommand('darwin', {}, 'next')[0], 'osascript');
   assert.equal(r.keyCommand('win32', {}, 'next'), null);
   assert.throws(() => r.keyCommand('linux', {}, 'rm -rf'));
