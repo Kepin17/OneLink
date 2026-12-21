@@ -1,7 +1,7 @@
 // Notifikasi HP. Hanya di memori, tidak disimpan ke disk. Bisa dibalas jika app pengirim mendukung.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, Input, SearchBar, T, TextButton, Title, color, space, useDebounced } from '../ui.jsx';
+import { Button, Card, Chips, Input, SearchBar, T, TextButton, Title, color, space, useDebounced, Empty } from '../ui.jsx';
 import { smartSearch } from '../search.js';
 import { appId, appsFrom } from '../notes.js';
 import { formatDate } from '../format.js';
@@ -108,7 +108,7 @@ export default function Notifications({ device, devices = [], multi, notes, clea
 
   return (
     <View>
-      <Title kanji="通知" hint="Aktifkan akses notifikasi di app oneLink pada HP.">Notifikasi</Title>
+      <Title kanji="通知" label="Dari HP" hint="Aktifkan akses notifikasi di app oneLink pada HP.">Notifikasi</Title>
       {!device ? <Locked /> : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
@@ -117,7 +117,7 @@ export default function Notifications({ device, devices = [], multi, notes, clea
           </View>
           {tab === 'history' && <History history={history} />}
           {tab === 'apps' && <AppSettings history={history} muted={muted} setMuted={setMuted} />}
-          {tab === 'now' && notes.length === 0 && <Card><T style={{ color: color.mist }}>Belum ada notifikasi.</T></Card>}
+          {tab === 'now' && notes.length === 0 && <Card><Empty kanji="知" title="Belum ada notifikasi" hint="Notifikasi baru dari HP tampil di sini dan bisa dibalas langsung." /></Card>}
           {tab === 'now' && notes.map((n) => (
             <Card key={n.key} style={{ gap: 2, paddingBottom: 12 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

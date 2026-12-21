@@ -1,7 +1,8 @@
 // Sambungkan HP lewat kabel atau WiFi.
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Enso, Input, Segmented, T, TextButton, Title, color, space } from '../ui.jsx';
+import { Button, Card, Enso, Input, Segmented, T, TextButton, Waves, color, serif, space } from '../ui.jsx';
+import { LinkArt } from '../Art.jsx';
 import { availableModes, connectionMode, linksLabel, mergeDevices } from '../devices.js';
 import ConnectPanels from './ConnectPanels.jsx';
 
@@ -20,6 +21,68 @@ const MODE_HINT = {
   wifi: 'Tanpa kabel. Kalau kabel tetap tercolok, kabel hanya mengecas.',
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
+const MODE_LABEL = { turbo: 'Turbo', kabel: 'Kabel', wifi: 'WiFi' };
+
+/** Satu fakta di baris bawah hero: label kapital kecil, nilai serif, garis pemisah di kiri. */
+const Fact = ({ label, value, first, children, tone }) => (
+  <View style={{ flex: 1, minWidth: 150, gap: 2, paddingLeft: first ? 0 : 20, borderLeftWidth: first ? 0 : 1, borderColor: color.line }}>
+    <T style={{ color: color.mist, fontSize: 11, fontWeight: '700', letterSpacing: 1.6, textTransform: 'uppercase' }}>{label}</T>
+    <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 32, color: tone ?? color.sumi }}>{value}</T>
+    {children}
+  </View>
+);
+
+/**
+ * Bagian utama halaman Sambung, sama dengan beranda app HP: judul serif besar, gambar garis HP dan laptop,
+ * lalu angka-angka HP aktif. Tanpa HP: langkah pertama.
+ */
+function Hero({ device, count, act }) {
+  const route = device ? linksLabel(device.links ?? []) : '';
+  const b = device?.battery;
+  const low = b && b.level <= 15;
+  return (
+    <View style={{ marginBottom: space.xl }}>
+      <View style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 48, rowGap: space.l }}>
+        <Waves style={{ top: -14, right: -8, opacity: 0.8 }} />
+        <View style={{ flexGrow: 1, flexBasis: 380, gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <T style={{ color: color.torii, fontFamily: serif, fontSize: 13, letterSpacing: 4 }}>接続</T>
+            <T style={{ color: color.mist, fontSize: 11, fontWeight: '700', letterSpacing: 1.8, textTransform: 'uppercase' }}>{device ? 'Terhubung' : 'Langkah pertama'}</T>
+          </View>
+          <T style={{ fontFamily: serif, fontSize: 46, lineHeight: 58 }}>
+            {device ? device.model : 'Hubungkan HP'}{'\n'}
+            <T style={{ fontFamily: serif, fontSize: 46, lineHeight: 58, color: color.mist }}>{device ? 'tersambung ke laptop ini.' : 'ke laptop ini.'}</T>
+          </T>
+          {device && (
+            <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 14 }}>
+              <Button title="Kirim file ke HP" onPress={() => act(() => window.oneLink.pickAndPush(device.serial), (k) => (k ? `${k} file terkirim ke folder Download HP` : null))} />
+              <TextButton title="File dari HP" onPress={() => act(() => window.oneLink.openFolder('downloads'))} />
+            </View>
+          )}
+          {!device && <T style={{ color: color.mist, maxWidth: 480, marginTop: 6 }}>Colok kabel USB, atau buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat.</T>}
+        </View>
+        <View style={{ flexGrow: 1, flexBasis: 360, maxWidth: 520, paddingTop: 40 }}>
+          <LinkArt connected={Boolean(device)} route={route} />
+        </View>
+      </View>
+      {device && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 16, marginTop: space.l, paddingVertical: 18, borderTopWidth: 1, borderBottomWidth: 1, borderColor: color.line }}>
+          <Fact first label="Baterai" value={b ? `${b.level}%` : '–'} tone={low ? color.torii : undefined}>
+            {b && (
+              <View style={{ height: 2, backgroundColor: color.line, marginTop: 6, marginRight: 24 }}>
+                <View style={{ height: 2, width: `${b.level}%`, backgroundColor: low ? color.torii : color.matcha }} />
+              </View>
+            )}
+          </Fact>
+          <Fact label="Daya" value={b?.full ? 'Penuh' : b?.charging ? 'Mengecas' : 'Baterai'} />
+          <Fact label="Jalur" value={route || '–'} />
+          <Fact label="Mode" value={MODE_LABEL[connectionMode(device)] ?? '–'} />
+          <Fact label="HP terpercaya" value={String(count)} />
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function Connect({ devices, device, adbError, act, pair, select, settings, setSetting }) {
   const [busy, setBusy] = useState(false);
@@ -63,7 +126,7 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
 
   return (
     <View>
-      <Title kanji="接続" hint="Colok kabel USB atau sambungkan lewat WiFi yang sama.">Sambungkan HP</Title>
+      <Hero device={device} act={act} count={list.filter((d) => d.status === 'ready').length} />
       {/* Dua kolom di jendela lebar: sambung di kiri, kondisi dan koneksi HP aktif di kanan */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 460, maxWidth: device ? 700 : 760 }}>

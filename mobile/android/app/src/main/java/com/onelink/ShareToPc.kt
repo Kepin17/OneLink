@@ -23,6 +23,10 @@ class ShareToPc : Activity() {
     val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
       else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
     val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+
+    // Alias "File ke laptop": satu atau beberapa file apa pun, disimpan di Unduhan/oneLink laptop
+    if (intent.component?.className?.endsWith("FileToPc") == true) return sendFiles()
+
     if (intent.action != Intent.ACTION_SEND || (stream == null && text.isNullOrEmpty())) return finish()
 
     // Alias "Buka di laptop": tautan dibuka di browser laptop, video YouTube lanjut dari detik yang sama
@@ -56,6 +60,28 @@ class ShareToPc : Activity() {
       }.getOrDefault("Gagal mengirim ke komputer")
       runOnUiThread {
         Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+        finish()
+      }
+    }.start()
+  }
+
+  private fun sendFiles() {
+    val uris: List<Uri> = when (intent.action) {
+      Intent.ACTION_SEND_MULTIPLE ->
+        (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+          else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList()
+      Intent.ACTION_SEND -> listOfNotNull(
+        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM))
+      else -> emptyList()
+    }
+    if (uris.isEmpty()) return finish()
+    val app = applicationContext
+    Toast.makeText(app, if (uris.size == 1) "Mengirim ke laptop…" else "Mengirim ${uris.size} file ke laptop…", Toast.LENGTH_SHORT).show()
+    Thread {
+      val message = FileSend.all(app, uris)
+      runOnUiThread {
+        Toast.makeText(app, message, Toast.LENGTH_LONG).show()
         finish()
       }
     }.start()

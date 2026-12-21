@@ -2,4 +2,5 @@
     <string name="app_name">oneLink</string>
     <string name="share_to_pc">Kirim ke PC</string>
     <string name="open_on_pc">Buka di laptop</string>
+    <string name="file_to_pc">File ke laptop</string>
 </resources>

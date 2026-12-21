@@ -1,5 +1,5 @@
 // Pintasan: mode presentasi, hotspot, kunci otomatis, OTP otomatis, Lanjut di laptop, dan panggilan.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Segmented, T, TextButton, Title, color, serif, space } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
@@ -85,6 +85,62 @@ function SlideArt() {
   );
 }
 
+const hz = (f) => (f >= 1000 ? `${f / 1000}k` : String(f));
+
+/**
+ * Equalizer suara laptop: preset, tujuh pita, nyala/mati. Bisa juga diatur dari app oneLink di HP;
+ * perubahan dari HP tampil di sini lewat peristiwa 'eq'.
+ */
+function EqCard({ act }) {
+  const [eq, setEq] = useState(null);
+  const [gains, setGains] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => {
+    link.getEq?.().then((e) => { setEq(e); setGains(e.gains); }).catch(() => {});
+    return link.on('eq', (e) => { setEq(e); setGains(e.gains); });
+  }, []);
+  if (!eq) return null;
+  const change = (patch) => act(() => link.setEq(patch), (e) => e.error);
+  const slide = (i, v) => {
+    const next = gains.map((g, k) => (k === i ? v : g));
+    setGains(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => change({ gains: next }), 160);
+  };
+  const off = !eq.ready;
+  return (
+    <Sheet fill={false} title="Equalizer laptop" aside={<State on={eq.ready && eq.enabled} text={!eq.ready ? 'Belum siap' : eq.enabled ? 'Nyala' : 'Mati'} />}>
+      <Hint>Atur warna suara speaker atau headset laptop, dari sini atau dari app oneLink di HP (Remote, lalu Equalizer). {eq.backend ? `Lewat ${eq.backend}.` : ''}</Hint>
+      {off ? <Hint style={{ color: color.torii }}>{eq.hint}</Hint> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 40, alignItems: 'flex-start', marginTop: 6, opacity: off ? 0.45 : 1 }}>
+        <View style={{ gap: 14, minWidth: 260, flex: 1 }}>
+          <Setting label="Equalizer" value={eq.enabled} disabled={off} onChange={(v) => change({ enabled: v })}>
+            Mati: suara laptop kembali seperti aslinya.
+          </Setting>
+          <View style={{ gap: 8 }}>
+            <T style={{ fontWeight: '700', fontSize: 14.5 }}>Preset</T>
+            <Segmented label="Preset equalizer" value={eq.preset}
+              options={[...eq.presets.map((p) => [p.id, p.label, off]), ...(eq.preset === 'custom' ? [['custom', 'Sendiri', true]] : [])]}
+              onChange={(id) => change({ preset: id })} />
+          </View>
+        </View>
+        <div style={{ display: 'flex', gap: 18, alignItems: 'flex-end', paddingBottom: 4 }}>
+          {eq.bands.map((f, i) => (
+            <div key={f} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <span style={{ font: '700 11px "Zen Kaku Gothic New", sans-serif', color: gains[i] ? 'var(--c-sumi)' : 'var(--c-mist)', fontVariantNumeric: 'tabular-nums', minWidth: 30, textAlign: 'center' }}>
+                {gains[i] > 0 ? '+' : ''}{gains[i]}
+              </span>
+              <input type="range" className="eq-band" min={-eq.limit} max={eq.limit} step={0.5} value={gains[i]} disabled={off}
+                aria-label={`${hz(f)} Hz`} onChange={(e) => slide(i, Number(e.target.value))} />
+              <span style={{ font: '400 12px "Shippori Mincho", serif', color: 'var(--c-mist)' }}>{hz(f)}</span>
+            </div>
+          ))}
+        </div>
+      </View>
+    </Sheet>
+  );
+}
+
 /** Kolom ringkas berkanji untuk kartu Panggilan. */
 const Point = ({ kanji, title, children }) => (
   <View style={{ flex: 1, minWidth: 220, gap: 4 }}>
@@ -110,7 +166,7 @@ export default function Shortcuts({ device, act, settings = {}, setSetting }) {
 
   return (
     <View>
-      <Title kanji="便利" hint="Pintasan antara HP dan laptop. Yang menyangkut keamanan mati secara bawaan.">Pintasan</Title>
+      <Title kanji="便利" label="HP dan laptop" hint="Pintasan antara HP dan laptop. Yang menyangkut keamanan mati secara bawaan.">Pintasan</Title>
 
       {/* Presentasi: satu kartu utama, teks di kiri dan gambar slide di kanan */}
       <Mark kanji="発表" label="Presentasi" />
@@ -203,6 +259,10 @@ export default function Shortcuts({ device, act, settings = {}, setSetting }) {
           </View>
         </Sheet>
       </div>
+
+      {/* Suara laptop */}
+      <Mark kanji="音響" label="Suara laptop" />
+      <EqCard act={act} />
 
       {/* Panggilan: tiga kolom ringkas */}
       <Mark kanji="通話" label="Panggilan" />

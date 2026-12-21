@@ -184,7 +184,7 @@ export default function Gallery({ device, act }) {
 
   return (
     <View>
-      <Title kanji="写真" hint="Foto dan video di HP. Klik foto untuk melihat lebih besar.">Galeri</Title>
+      <Title kanji="写真" label="Foto dan video" hint="Foto dan video di HP. Klik foto untuk melihat lebih besar.">Galeri</Title>
       <Card>
         <Chips options={albums.map((a) => [a.id, a.label])} value={album} onChange={setAlbum} />
         <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, tanggal (mis. des 2026), atau jenis" />

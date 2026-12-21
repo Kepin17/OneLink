@@ -196,6 +196,29 @@ export function parseMediaSessions(out) {
   return rest;
 }
 
+/**
+ * Keadaan pemutar dari app oneLink di HP (MediaSession): "ok:" + base64(JSON).
+ * Lebih tepat daripada dumpsys. null jika app tidak menjawab, tidak ada pemutar, atau isinya rusak.
+ */
+export function parseMediaState(reply, now = Date.now()) {
+  if (typeof reply !== 'string' || !reply.startsWith('ok:')) return null;
+  let j;
+  try {
+    j = JSON.parse(Buffer.from(reply.slice(3), 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!j || typeof j !== 'object' || typeof j.app !== 'string' || !j.app) return null;
+  const str = (v) => (typeof v === 'string' ? v.slice(0, 300) : '');
+  const ms = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+  if (!str(j.title) && !j.playing) return null;
+  return {
+    app: str(j.app), title: str(j.title), artist: str(j.artist), album: str(j.album), playing: j.playing === true,
+    position: ms(j.position), duration: ms(j.duration), at: now,
+    canSeek: j.canSeek === true, canNext: j.canNext !== false, canPrevious: j.canPrevious !== false,
+  };
+}
+
 /** Volume media dari `cmd media_session volume --get`: "volume is 7 in range [0..15]". */
 export function parseVolume(out) {
   const m = out.match(/volume is (\d+) in range \[(\d+)\.\.(\d+)\]/);

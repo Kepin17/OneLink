@@ -1,6 +1,11 @@
 package com.onelink
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -42,6 +47,96 @@ object DesktopLink {
       post.setRequestProperty("x-id", id)
       post.setRequestProperty("x-mac", Store.hmac(token, macPrefix.toByteArray() + body))
       post.outputStream.use { it.write(body) }
+      if (post.responseCode in 200..299) Result.SENT else Result.REJECTED
+    }.getOrDefault(Result.UNREACHABLE)
+  }
+
+  /** Buktikan bahwa laptop memegang token yang sama (GET /hello). */
+  private fun desktopProves(token: String, id: String, timeoutMs: Int = 1500): Boolean {
+    val nonce = UUID.randomUUID().toString()
+    val hello = open("$BASE/hello?id=${URLEncoder.encode(id, "UTF-8")}&nonce=$nonce", timeoutMs, timeoutMs)
+    if (hello.responseCode != 200) return false
+    val proof = hello.inputStream.bufferedReader().readText()
+    return MessageDigest.isEqual(proof.toByteArray(), Store.hmac(token, "desktop:$nonce".toByteArray()).toByteArray())
+  }
+
+  /**
+   * Kirim isi kecil dan baca jawabannya (mis. POST /eq yang menjawab keadaan equalizer laptop).
+   * Hasil: Pair(Result, isi jawaban atau null).
+   */
+  fun exchange(context: Context, path: String, body: ByteArray, macPrefix: String): Pair<Result, String?> {
+    val store = Store(context)
+    val token = store.token ?: return Result.NOT_PAIRED to null
+    val id = store.deviceId ?: return Result.NOT_PAIRED to null
+    return runCatching {
+      if (!desktopProves(token, id)) return Result.REJECTED to null
+      val post = open("$BASE$path", 15_000)
+      post.requestMethod = "POST"
+      post.doOutput = true
+      post.setRequestProperty("x-id", id)
+      post.setRequestProperty("x-mac", Store.hmac(token, macPrefix.toByteArray() + body))
+      post.outputStream.use { it.write(body) }
+      if (post.responseCode in 200..299) Result.SENT to post.inputStream.bufferedReader().readText()
+      else Result.REJECTED to null
+    }.getOrDefault(Result.UNREACHABLE to null)
+  }
+
+  /** Nama dan ukuran file dari URI (menu Bagikan atau pemilih file). */
+  fun describe(context: Context, uri: Uri): Pair<String, Long> {
+    var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    var size = -1L
+    runCatching {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+          c.getString(0)?.let { name = it }
+          if (!c.isNull(1)) size = c.getLong(1)
+        }
+      }
+    }
+    return name to size
+  }
+
+  /**
+   * Kirim satu file ke laptop (POST /file), mengalir tanpa memuat seluruh file ke memori.
+   * MAC dihitung dulu dengan membaca file sekali, lalu file dikirim pada bacaan kedua.
+   * Laptop menyimpannya di Unduhan/oneLink.
+   */
+  fun upload(context: Context, uri: Uri): Result {
+    val store = Store(context)
+    val token = store.token ?: return Result.NOT_PAIRED
+    val id = store.deviceId ?: return Result.NOT_PAIRED
+    val resolver = context.contentResolver
+    return runCatching {
+      if (!desktopProves(token, id)) return Result.REJECTED
+      val (name, size) = describe(context, uri)
+      val nameB64 = Base64.encodeToString(name.toByteArray(), Base64.NO_WRAP)
+      val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
+      mac.update("file:$nameB64:".toByteArray())
+      val buf = ByteArray(256 * 1024)
+      resolver.openInputStream(uri)?.use { input ->
+        while (true) {
+          val n = input.read(buf)
+          if (n < 0) break
+          mac.update(buf, 0, n)
+        }
+      } ?: return Result.REJECTED
+      val signature = mac.doFinal().joinToString("") { "%02x".format(it) }
+      val post = open("$BASE/file", 120_000, 5_000)
+      post.requestMethod = "POST"
+      post.doOutput = true
+      if (size >= 0) post.setFixedLengthStreamingMode(size) else post.setChunkedStreamingMode(256 * 1024)
+      post.setRequestProperty("x-id", id)
+      post.setRequestProperty("x-name", nameB64)
+      post.setRequestProperty("x-mac", signature)
+      post.outputStream.use { out ->
+        resolver.openInputStream(uri)?.use { input ->
+          while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+          }
+        }
+      }
       if (post.responseCode in 200..299) Result.SENT else Result.REJECTED
     }.getOrDefault(Result.UNREACHABLE)
   }

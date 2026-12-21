@@ -1,15 +1,14 @@
 // Mirror, screenshot, rekam, suara, dan clipboard.
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Segmented, T, TextButton, Title, color, radius, serif, space } from '../ui.jsx';
+import { Button, Card, Segmented, T, TextButton, Title, color, radius, serif, space, Empty } from '../ui.jsx';
 
 const link = window.oneLink;
 
 export function Locked() {
   return (
     <Card>
-      <T>Terkunci.</T>
-      <T style={{ color: color.mist }}>Sambungkan HP dan cocokkan kode di menu Sambung.</T>
+      <Empty kanji="鍵" title="Belum ada HP yang tersambung" hint="Sambungkan HP lewat kabel atau WiFi, lalu cocokkan kode di menu Sambung." />
     </Card>
   );
 }
@@ -118,7 +117,7 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
 
   return (
     <View>
-      <Title kanji="画面" hint="Layar HP tampil di jendela terpisah. Kendalikan dengan mouse dan keyboard.">Layar HP</Title>
+      <Title kanji="画面" label="Mirroring" hint="Layar HP tampil di jendela terpisah. Kendalikan dengan mouse dan keyboard.">Layar HP</Title>
       {!device ? <Locked /> : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
           {/* Kiri: satu aksi utama, lalu tangkap layar */}

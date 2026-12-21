@@ -1,6 +1,9 @@
 package com.onelink
 
+import android.app.Activity
 import android.content.ClipboardManager
+import android.net.Uri
+import com.facebook.react.bridge.BaseActivityEventListener
 import android.os.BatteryManager
 import android.view.WindowManager
 import java.util.concurrent.Executors
@@ -20,6 +23,54 @@ import org.json.JSONObject
 class OneLinkModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "OneLink"
 
+  // Pemilih file untuk tombol Kirim file: hasilnya diunggah ke laptop satu per satu
+  private var pickPromise: Promise? = null
+  private val PICK = 4702
+  init {
+    context.addActivityEventListener(object : BaseActivityEventListener() {
+      override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK) return
+        val promise = pickPromise ?: return
+        pickPromise = null
+        if (resultCode != Activity.RESULT_OK || data == null) return promise.resolve(null)
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+        if (uris.isEmpty()) data.data?.let { uris.add(it) }
+        if (uris.isEmpty()) return promise.resolve(null)
+        Thread { promise.resolve(FileSend.all(context, uris)) }.start()
+      }
+    })
+  }
+
+  /** Kirim file: buka pemilih file HP, lalu kirim yang dipilih ke Unduhan/oneLink di laptop. Hasil: kalimat ringkas, atau null jika batal. */
+  @ReactMethod
+  fun pickFiles(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
+    pickPromise?.resolve(null)
+    pickPromise = promise
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+    activity.startActivityForResult(intent, PICK)
+  }
+
+  /** File yang baru dikirim laptop ke HP (JSON [{name, at}]). */
+  @ReactMethod fun incomingFiles(promise: Promise) = promise.resolve(IncomingFiles.list(context))
+
+  @ReactMethod fun openDownloads() = IncomingFiles.openDownloads(context)
+
+  /**
+   * Equalizer laptop: kirim perubahan ({enabled?, preset?, gains?} sebagai JSON, atau "{}" untuk membaca)
+   * dan terima keadaannya. Hasil: JSON keadaan, atau "not_paired" / "unreachable" / "rejected".
+   */
+  @ReactMethod
+  fun eq(patch: String, promise: Promise) {
+    val body = runCatching { JSONObject(patch).toString() }.getOrDefault("{}").toByteArray()
+    remoteQueue.execute {
+      val (result, reply) = DesktopLink.exchange(context, "/eq", body, macPrefix = "eq:")
+      promise.resolve(if (result == DesktopLink.Result.SENT && reply != null) reply else result.name.lowercase())
+    }
+  }
+
   @ReactMethod
   fun getState(promise: Promise) {
     val store = Store(context)
@@ -36,6 +87,8 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putInt("battery", battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
       putBoolean("charging", battery?.isCharging == true)
       putBoolean("answerCalls", Calls.canAnswer(context))
+      putBoolean("postNotifications", android.os.Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
       // Sambungan ke laptop, diperiksa di latar (LinkWatch): connected | offline | rejected | unpaired | unknown
       LinkWatch.touch(context)
       putString("link", if (store.token == null) "unpaired" else LinkWatch.state)

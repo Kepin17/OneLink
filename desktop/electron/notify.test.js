@@ -173,3 +173,33 @@ test('remote presentasi dan buka di laptop hanya dengan MAC yang benar', () =>
     assert.deepEqual(got.map((g) => g.remote?.action ?? g.open?.url), ['next', 'laser', 'https://youtu.be/x']);
     assert.equal(got[2].open.position, 61);
   }));
+
+test('POST /file menyimpan file hanya jika MAC cocok, dan /eq menjawab JSON', async () => {
+  const { createNotifyServer, safeFileName } = await import('./notify.js');
+  const { hmac } = await import('./adb.js');
+  const { readFileSync, rmSync } = await import('node:fs');
+  assert.equal(safeFileName('../../etc/passwd'), 'passwd');
+  assert.equal(safeFileName('a:b?.pdf'), 'a_b_.pdf');
+  assert.equal(safeFileName('...'), 'file');
+  const got = [];
+  const server = createNotifyServer({
+    tokenFor: (id) => (id === 'hp' ? 'rahasia' : null), onNotification() {},
+    onFile: (f) => { got.push({ ...f, data: readFileSync(f.tmp, 'utf8') }); rmSync(f.tmp); },
+    onEq: async ({ patch }) => ({ ok: true, patch }),
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const name = Buffer.from('laporan.pdf').toString('base64');
+  const body = 'isi file';
+  const ok = await fetch(`${url}/file`, { method: 'POST', headers: { 'x-id': 'hp', 'x-name': name, 'x-mac': hmac('rahasia', `file:${name}:${body}`) }, body });
+  assert.equal(ok.status, 204);
+  assert.deepEqual(got.map((f) => [f.name, f.data, f.size]), [['laporan.pdf', 'isi file', 8]]);
+  const bad = await fetch(`${url}/file`, { method: 'POST', headers: { 'x-id': 'hp', 'x-name': name, 'x-mac': 'salah' }, body });
+  assert.equal(bad.status, 403);
+  assert.equal(got.length, 1);
+  const eqBody = JSON.stringify({ preset: 'bass' });
+  const eq = await fetch(`${url}/eq`, { method: 'POST', headers: { 'x-id': 'hp', 'x-mac': hmac('rahasia', `eq:${eqBody}`) }, body: eqBody });
+  assert.equal(eq.status, 200);
+  assert.deepEqual(await eq.json(), { ok: true, patch: { preset: 'bass' } });
+  server.close();
+});

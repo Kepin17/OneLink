@@ -5,12 +5,25 @@
 // POST /clip-image      : isi = byte gambar (PNG/JPEG), MAC = HMAC(token, "clipimg:" + isi): gambar dari menu Bagikan HP
 // POST /remote          : {action: next|prev|laser|laser-end, x, y}, MAC "remote:": mode presentasi di HP
 // POST /open            : {url}, MAC "open:": Bagikan > Buka di laptop dari HP
+// POST /eq            : {enabled?, preset?, gains?} atau {} untuk membaca, MAC "eq:"; jawaban JSON keadaan equalizer laptop
+// POST /file          : isi = byte file, x-name = base64(nama), MAC = HMAC(token, "file:" + x-name + ":" + isi); file dari HP
 // GET  /clip-image?id   : HP mengambil gambar clipboard komputer; id acak sekali pakai yang dikirim lewat broadcast ber-HMAC
 // Tidak mengimpor electron supaya bisa diuji langsung (lihat notify.test.js).
 import http from 'node:http';
+import { createHmac, randomBytes } from 'node:crypto';
+import { createWriteStream, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { hmac, sameMac } from './adb.js';
 
 const MAX_BODY = 16_384;
+export const MAX_FILE = 4 * 1024 * 1024 * 1024; // 4 GB per file
+
+/** Nama file yang aman untuk disimpan: tanpa folder, tanpa karakter terlarang, paling panjang 180. */
+export function safeFileName(name) {
+  const base = String(name ?? '').split(/[\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 180);
+  return base || 'file';
+}
 export const MAX_IMAGE = 25 * 1024 * 1024;
 
 /** Jenis gambar dari byte awal, atau null. Hanya PNG dan JPEG yang bisa ditaruh di clipboard komputer. */
@@ -26,7 +39,7 @@ const MAX_CLIP = 4000;
  * Buat server tanpa langsung mendengar.
  * tokenFor(id) mengembalikan token jika perangkat itu terpercaya dan sedang tersambung, selain itu null.
  */
-export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {} }) {
+export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onFile = null }) {
   const tokenOf = (id) => (typeof id === 'string' && id ? tokenFor(id) : null);
 
   return http.createServer((req, res) => {
@@ -48,7 +61,45 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       return;
     }
 
-    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open'].includes(url.pathname)) return end(404);
+    // File dari HP: ditulis langsung ke berkas sementara sambil MAC dihitung, baru diserahkan jika MAC cocok
+    if (req.method === 'POST' && url.pathname === '/file') {
+      const id = req.headers['x-id'];
+      const token = tokenOf(id);
+      const nameB64 = String(req.headers['x-name'] ?? '');
+      if (!token || !onFile || !nameB64 || nameB64.length > 1000) return end(403);
+      const name = safeFileName(Buffer.from(nameB64, 'base64').toString('utf8'));
+      const tmp = path.join(tmpdir(), `onelink-${randomBytes(8).toString('hex')}`);
+      const out = createWriteStream(tmp, { mode: 0o600 });
+      const mac = createHmac('sha256', token).update(`file:${nameB64}:`);
+      let size = 0;
+      let failed = false;
+      const fail = (status) => {
+        if (failed) return;
+        failed = true;
+        out.destroy();
+        rmSync(tmp, { force: true });
+        end(status);
+      };
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > MAX_FILE) { fail(413); req.destroy(); return; }
+        mac.update(c);
+        if (!out.write(c)) { req.pause(); out.once('drain', () => req.resume()); }
+      });
+      req.on('error', () => fail(400));
+      req.on('end', () => {
+        if (failed) return;
+        out.end(() => {
+          if (!sameMac(req.headers['x-mac'], mac.digest('hex'))) return fail(403);
+          Promise.resolve(onFile({ deviceId: id, name, tmp, size }))
+            .then(() => end(204))
+            .catch(() => { rmSync(tmp, { force: true }); end(500); });
+        });
+      });
+      return;
+    }
+
+    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq'].includes(url.pathname)) return end(404);
     const limit = url.pathname === '/clip-image' ? MAX_IMAGE : MAX_BODY;
     const chunks = [];
     let size = 0;
@@ -64,7 +115,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const token = tokenOf(id);
       const body = Buffer.concat(chunks);
       // Path ikut di-MAC supaya notifikasi tidak bisa diputar ulang sebagai clipboard
-      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:' }[url.pathname];
+      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:' }[url.pathname];
       const signed = prefix ? Buffer.concat([Buffer.from(prefix), body]) : body;
       if (!token || !sameMac(req.headers['x-mac'], hmac(token, signed))) return end(403);
       if (url.pathname === '/clip-image') {
@@ -75,6 +126,17 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       }
       try {
         const n = JSON.parse(body);
+        if (url.pathname === '/eq') {
+          if (!onEq || typeof n !== 'object' || n === null) return end(404);
+          const patch = {};
+          if (typeof n.enabled === 'boolean') patch.enabled = n.enabled;
+          if (typeof n.preset === 'string') patch.preset = n.preset.slice(0, 20);
+          if (Array.isArray(n.gains)) patch.gains = n.gains.slice(0, 20);
+          Promise.resolve(onEq({ deviceId: id, patch }))
+            .then((state) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state)); })
+            .catch(() => end(500));
+          return;
+        }
         if (url.pathname === '/remote') {
           if (!['next', 'prev', 'laser', 'laser-end'].includes(n.action)) return end(400);
           onRemote({ deviceId: id, action: n.action, x: Number(n.x), y: Number(n.y) });
