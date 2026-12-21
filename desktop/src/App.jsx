@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Button, Enso, Logo, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space } from './ui.jsx';
+import { Splash } from './Art.jsx';
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
 import { batteryLabel } from './format.js';
@@ -109,6 +110,7 @@ export default function App() {
       link.on('clip-sync', (e) => (e.error ? setToast(`Clipboard otomatis: ${e.error}`) : e.image && setToast('Gambar dari komputer sudah ada di clipboard HP'))),
       link.on('call', setCall),
       link.on('otp', (o) => setToast(`OTP dari ${o.from} disalin (${o.masked}), terhapus dalam 30 detik`)),
+      link.on('file', (f) => setToast(`File dari ${f.from}: ${f.name}, tersimpan di Unduhan/oneLink`)),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),
       link.on('sessions', ({ sessions, error }) => {
         setSessions(sessions);
@@ -207,8 +209,8 @@ export default function App() {
           {/* Penanda meluncur mengikuti menu aktif */}
           <View
             style={{
-              position: 'absolute', left: 0, right: 0, height: ITEM - 6, borderRadius: radius.m,
-              backgroundColor: color.paper, borderWidth: 1, borderColor: color.line,
+              position: 'absolute', left: 0, right: 0, height: ITEM - 6, borderRadius: 8,
+              backgroundColor: color.paper, borderWidth: 1, borderColor: color.line, borderLeftWidth: 3, borderLeftColor: color.torii,
               transform: [{ translateY: page * ITEM }],
               transitionProperty: 'transform', transitionDuration: `${motion.duration}ms`, transitionTimingFunction: motion.ease,
             }}
@@ -267,12 +269,13 @@ export default function App() {
         <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
           <View dataSet={{ sheet: 1 }} role="dialog" aria-label="Cocokkan kode"
             style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 420 }}>
-            <T style={{ fontFamily: serif, fontSize: 22 }}>Cocokkan kode</T>
+            <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>照合</T>
+            <T style={{ fontFamily: serif, fontSize: 26, lineHeight: 34 }}>Cocokkan kode</T>
             <T style={{ textAlign: 'center', color: color.mist }}>Pastikan kode ini sama dengan yang tampil di HP, lalu tekan Cocok di kedua perangkat.</T>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[...code].map((digit, i) => (
-                <View key={i} dataSet={{ digit: 1 }} style={{ animationDelay: `${150 + i * 55}ms`, width: 46, height: 58, borderRadius: 12, backgroundColor: color.washi, alignItems: 'center', justifyContent: 'center' }}>
-                  <T style={{ fontFamily: serif, fontSize: 30, lineHeight: 40 }}>{digit}</T>
+                <View key={i} dataSet={{ digit: 1 }} style={{ animationDelay: `${150 + i * 55}ms`, width: 40, marginLeft: i === 3 ? 18 : 0, borderBottomWidth: 2, borderColor: color.torii, alignItems: 'center', paddingBottom: 4 }}>
+                  <T style={{ fontFamily: serif, fontSize: 40, lineHeight: 52 }}>{digit}</T>
                 </View>
               ))}
             </View>
@@ -325,6 +328,8 @@ export default function App() {
           </View>
         </View>
       )}
+
+      <Splash />
 
       {toast && (
         <View key={toast} dataSet={{ item: 1 }} role="status"

@@ -42,7 +42,7 @@ export default function Files({ device, act }) {
 
   return (
     <View>
-      <Title kanji="書類" hint="Folder Download di HP.">File</Title>
+      <Title kanji="書類" label="Download" hint="Folder Download di HP.">File</Title>
       {!device ? <Locked /> : (
         <>
           <div
@@ -55,7 +55,7 @@ export default function Files({ device, act }) {
               transitionProperty: 'transform', transitionDuration: '300ms',
             }}>
               <T style={{ fontWeight: '700' }}>{busy ? 'Mengirim…' : 'Seret file ke sini'}</T>
-              <T style={{ color: color.mist }}>File dikirim ke folder Download HP. Bisa juga diseret ke mana saja di jendela oneLink.</T>
+              <T style={{ color: color.mist }}>File dikirim ke folder Download HP. Dari HP: Bagikan, lalu File ke laptop; file masuk ke Unduhan/oneLink di laptop.</T>
             </View>
           </div>
           <Card>
@@ -65,8 +65,14 @@ export default function Files({ device, act }) {
           </Card>
           <Card>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Button title="Pilih file untuk dikirim" onPress={async () => {
+                setBusy(true);
+                const n = await act(() => link.pickAndPush(serial), (k) => (k ? `${k} file terkirim ke HP` : null));
+                setBusy(false);
+                if (n) refresh();
+              }} />
               <Button kind="ghost" title="Muat ulang" onPress={refresh} />
-              <Button kind="ghost" title="Buka folder unduhan" onPress={() => act(() => link.openFolder('downloads'))} />
+              <Button kind="ghost" title="File dari HP" onPress={() => act(() => link.openFolder('downloads'))} />
               <T style={{ color: color.mist, marginLeft: 'auto' }}>{results.length} dari {files.length} file</T>
             </View>
             {files.length === 0 && <T style={{ color: color.mist }}>Folder kosong.</T>}

@@ -33,11 +33,55 @@ const smooth = {
 
 export const T = ({ style, ...p }) => <Text style={[s.text, style]} {...p} />;
 
-export const Title = ({ kanji, children, hint }) => (
-  <View style={{ marginBottom: space.l }}>
-    <T style={s.kanji}>{kanji}</T>
+/**
+ * Ombak seigaiha dari garis tipis: setengah lingkaran bertumpuk dua baris, motif yang sama dengan bilah samping.
+ * Lingkaran terluar diisi warna latar supaya baris depan menutupi baris belakang seperti ombak.
+ */
+export function Waves({ width = 240, style }) {
+  const rows = [[0, 52, [0, 48, 96, 144, 192, 240]], [1, 74, [24, 72, 120, 168, 216]]];
+  return (
+    <svg aria-hidden="true" width={width} height={width * 0.42} viewBox="0 0 240 100"
+      style={{ position: 'absolute', right: 0, top: -6, pointerEvents: 'none', overflow: 'visible', ...style }}>
+      {rows.map(([r, y, xs]) => xs.map((x) => [22, 15, 8].map((rad) => (
+        <path key={`${r}-${x}-${rad}`} d={`M ${x - rad} ${y} A ${rad} ${rad} 0 0 1 ${x + rad} ${y}`}
+          style={{ fill: rad === 22 ? 'var(--c-washi)' : 'none', stroke: 'var(--c-line)', strokeWidth: 1.1 }} />
+      ))))}
+    </svg>
+  );
+}
+
+/** Kepala halaman: kanji merah dan garis tipis, judul serif besar, keterangan; ombak garis di kanan atas. */
+export const Title = ({ kanji, children, hint, label }) => (
+  <View style={{ marginBottom: space.xl, position: 'relative' }}>
+    <Waves />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10, paddingRight: 260 }}>
+      <T style={s.kanji}>{kanji}</T>
+      {label ? <T style={s.markLabel}>{label}</T> : null}
+      <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
+    </View>
     <T style={s.title}>{children}</T>
     {hint ? <T style={s.hint}>{hint}</T> : null}
+  </View>
+);
+
+/** Tanda bagian: kanji merah, label kapital kecil, garis tipis sampai tepi, keterangan opsional di kanan. */
+export const Mark = ({ kanji, label, aside, style }) => (
+  <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: space.l, marginBottom: space.m }, style]}>
+    <T style={s.kanji}>{kanji}</T>
+    {label ? <T style={s.markLabel}>{label}</T> : null}
+    <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
+    {aside ? <T style={{ color: color.mist, fontSize: 12 }}>{aside}</T> : null}
+  </View>
+);
+
+/** Keadaan kosong: kanji besar samar di atas garis, kalimat serif, keterangan. Untuk panel yang belum berisi. */
+export const Empty = ({ kanji, title, hint, children }) => (
+  <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: space.xl, minHeight: 260 }}>
+    <T style={{ fontFamily: serif, fontSize: 64, lineHeight: 76, color: color.line }}>{kanji}</T>
+    <View style={{ width: 48, height: 2, backgroundColor: color.torii, marginBottom: 8 }} />
+    <T style={{ fontFamily: serif, fontSize: 20, lineHeight: 28, textAlign: 'center' }}>{title}</T>
+    {hint ? <T style={{ color: color.mist, textAlign: 'center', maxWidth: 380 }}>{hint}</T> : null}
+    {children}
   </View>
 );
 
@@ -195,11 +239,12 @@ const s = StyleSheet.create({
   chipActive: { backgroundColor: color.ai, borderColor: color.ai },
   text: { fontFamily: sans, color: color.sumi, fontSize: 14, lineHeight: 21 },
   kanji: { color: color.torii, fontFamily: serif, fontSize: 13, letterSpacing: 4 },
-  title: { fontFamily: serif, fontSize: 30, lineHeight: 42 },
-  hint: { color: color.mist, maxWidth: 520 },
+  title: { fontFamily: serif, fontSize: 38, lineHeight: 50 },
+  markLabel: { color: color.mist, fontSize: 11, fontWeight: '700', letterSpacing: 1.8, textTransform: 'uppercase' },
+  hint: { color: color.mist, maxWidth: 560, marginTop: 4 },
   card: {
     backgroundColor: color.paper,
-    borderRadius: radius.l,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: color.line,
     padding: space.l,

@@ -146,7 +146,7 @@ export default function Apps({ device, sessions, act }) {
 
   return (
     <View>
-      <Title kanji="器" hint="Buka app HP dari komputer, atau kelola app yang terpasang.">Aplikasi</Title>
+      <Title kanji="器" label="App HP" hint="Buka app HP dari komputer, atau kelola app yang terpasang.">Aplikasi</Title>
       <Card>
         <Chips options={MODES} value={mode} onChange={setMode} />
         <SearchBar value={query} onChange={setQuery} placeholder="Cari app, mis. whatsap atau com.whatsapp" />

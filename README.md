@@ -32,7 +32,11 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 26. Halaman Sambung: kondisi HP (baterai dan grafiknya, suhu, memori, penyimpanan per kategori, sinyal WiFi) dan panel koneksi (jalur kabel dan WiFi, alamat IP, tombol Uji koneksi dengan saran kualitas mirroring). HP yang tersambung lewat kabel dan WiFi sekaligus tampil sebagai satu kartu.
 27. Salin tempel gambar: dengan Clipboard otomatis, gambar yang disalin di komputer langsung ada di clipboard HP, jadi Ctrl+V di jendela mirror menempelkannya. Dari HP ke komputer: Bagikan gambar atau teks ke **Kirim ke PC** (oneLink), lalu langsung tempel di komputer.
 28. Status sambungan di app HP diperiksa sendiri tiap 2 detik selama app dibuka: **Tersambung** begitu laptop menjawab, **Tidak terhubung** dalam beberapa detik setelah laptop mati, oneLink di laptop ditutup, atau kabel dan WiFi putus. Ada tombol **Cek sekarang** untuk memeriksa saat itu juga.
-29. Halaman **Pintasan**:
+29. **Kirim file dua arah**: dari HP, Bagikan file apa pun ke **File ke laptop** (atau tab Kirim di app) dan file masuk ke Unduhan/oneLink di laptop. Dari laptop, tombol **Kirim file ke HP** atau seret file ke jendela; HP memberi kabar dan mencatatnya di tab Kirim.
+30. **Equalizer laptop**: preset Datar, Bass, Vokal, Film, Malam dan tujuh pita, diatur dari halaman Pintasan atau tab Remote di app HP. Windows lewat Equalizer APO, Linux lewat EasyEffects; mati secara bawaan.
+31. Pemutar musik di bilah samping: ikon app, posisi lagu yang bisa digeser, tombol putar/jeda yang langsung berganti, dan volume yang bisa diklik.
+32. Splash screen saat app dibuka (Enso tergambar, lalu nama oneLink), hilang sendiri dalam sekitar 1,7 detik.
+33. Halaman **Pintasan**:
     - **Mode presentasi**: di app HP, tombol besar Sebelumnya/Berikutnya mengganti slide di laptop (tombol panah), dengan timer, catatan pembicara, dan layar HP tetap menyala. **Laser**: geser jari di kotak laser, titik merah bercahaya muncul di layar laptop (jendela transparan di atas semua jendela, klik tembus). Linux butuh `xdotool` (X11) atau `ydotool` (Wayland).
     - **Hotspot satu klik**: USB tethering saat lewat kabel, atau nyalakan hotspot HP dan laptop langsung tersambung (nmcli di Linux, netsh di Windows). Jika HP menolak, halaman Hotspot di HP dibuka.
     - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.

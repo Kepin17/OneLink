@@ -271,3 +271,14 @@ test('parseLaunchComponent', () => {
   assert.equal(a.parseLaunchComponent('com.evil/.X', 'com.whatsapp'), null);
   assert.equal(a.parseLaunchComponent('com.whatsapp/.Main; rm -rf /', 'com.whatsapp'), null);
 });
+
+test('parseMediaState membaca jawaban app oneLink dan menolak isi rusak', () => {
+  const enc = (o) => `ok:${Buffer.from(JSON.stringify(o)).toString('base64')}`;
+  const m = a.parseMediaState(enc({ app: 'com.spotify.music', title: 'Bengawan Solo', artist: 'Gesang', album: '', playing: true, position: 61234, duration: 185000, canSeek: true, canNext: true, canPrevious: false }), 5);
+  assert.deepEqual(m, { app: 'com.spotify.music', title: 'Bengawan Solo', artist: 'Gesang', album: '', playing: true, position: 61234, duration: 185000, at: 5, canSeek: true, canNext: true, canPrevious: false });
+  assert.equal(a.parseMediaState('nosession'), null);
+  assert.equal(a.parseMediaState('ok:@@@'), null);
+  assert.equal(a.parseMediaState(enc({ app: '', title: 'x' })), null);
+  assert.equal(a.parseMediaState(enc({ app: 'p', title: '', playing: false })), null); // tidak ada yang diputar
+  assert.equal(a.parseMediaState(enc({ app: 'p', title: 'x', position: -4, duration: 'a' })).position, 0);
+});

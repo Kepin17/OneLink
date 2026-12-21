@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Angkat panggilan dari laptop: diminta saat pengguna menekan Izinkan di app -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <!-- Kabar "File dari laptop": diminta dari daftar Izin di app -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Daftar app di desktop: hanya app yang punya ikon di peluncur -->
     <queries>
@@ -68,6 +70,23 @@
           <action android:name="android.intent.action.SEND" />
           <category android:name="android.intent.category.DEFAULT" />
           <data android:mimeType="text/plain" />
+        </intent-filter>
+      </activity-alias>
+      <!-- Bagikan > File ke laptop: file apa pun, satu atau beberapa, disimpan di Unduhan/oneLink laptop -->
+      <activity-alias
+        android:name=".FileToPc"
+        android:targetActivity=".ShareToPc"
+        android:label="@string/file_to_pc"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.SEND" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:mimeType="*/*" />
+        </intent-filter>
+        <intent-filter>
+          <action android:name="android.intent.action.SEND_MULTIPLE" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:mimeType="*/*" />
         </intent-filter>
       </activity-alias>
       <!-- Gambar clipboard dari komputer. Tidak diekspor; app lain membaca lewat izin URI dari clipboard -->

@@ -161,7 +161,7 @@ const Mark = ({ kanji, label, aside, s }) => (
     <Text style={s.markKanji}>{kanji}</Text>
     <Text style={s.markLabel}>{label}</Text>
     <View style={s.markRule} />
-    {aside ? <Text style={s.markAside}>{aside}</Text> : null}
+    {aside ? (typeof aside === 'string' ? <Text style={s.markAside}>{aside}</Text> : aside) : null}
   </View>
 );
 
@@ -331,6 +331,130 @@ function Presenter({ onClose, online, s, c }) {
   );
 }
 
+const TABS = [['home', '家', 'Beranda'], ['send', '送', 'Kirim'], ['remote', '操', 'Remote'], ['setup', '設', 'Atur']];
+
+/** Kepala halaman tab: kanji merah, judul serif, keterangan. */
+const PageHead = ({ kanji, title, hint, s }) => (
+  <Rise style={s.pageHead}>
+    <Text style={s.eyebrow}>{kanji} · oneLink</Text>
+    <Text style={s.pageTitle}>{title}</Text>
+    <Text style={s.hint}>{hint}</Text>
+  </Rise>
+);
+
+/** Kanji jenis file dari ekstensinya: 写 foto, 映 video, 音 suara, 書 dokumen, 包 arsip, lainnya 物. */
+function fileKanji(name) {
+  const ext = String(name).split('.').pop().toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].includes(ext)) return '写';
+  if (['mp4', 'mkv', 'mov', 'webm', 'avi'].includes(ext)) return '映';
+  if (['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac'].includes(ext)) return '音';
+  if (['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx', 'ppt', 'pptx', 'md', 'csv'].includes(ext)) return '書';
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'apk'].includes(ext)) return '包';
+  return '物';
+}
+
+/** Waktu singkat: "baru saja", "5 mnt", "3 jam", "2 hari". */
+function ago(at) {
+  const m = Math.floor((Date.now() - at) / 60000);
+  if (m < 1) return 'baru saja';
+  if (m < 60) return `${m} mnt`;
+  if (m < 1440) return `${Math.floor(m / 60)} jam`;
+  return `${Math.floor(m / 1440)} hari`;
+}
+
+const EQ_RESULT = {
+  not_paired: 'Cocokkan dulu dengan laptop.',
+  unreachable: 'Laptop tidak terjangkau, atau oneLink di laptop perlu diperbarui.',
+  rejected: 'Laptop menolak. Coba cocokkan ulang.',
+};
+const hz = (f) => (f >= 1000 ? `${f / 1000}k` : String(f));
+
+/** Satu pita equalizer: garis tegak, garis nol, isian merah dari nol, kenop. Geser naik atau turun. */
+function Band({ value, limit, freq, onChange, disabled, s, c }) {
+  const box = useRef({ h: 1 });
+  const pick = (e) => {
+    if (disabled) return;
+    const y = Math.min(1, Math.max(0, e.nativeEvent.locationY / box.current.h));
+    onChange(Math.round((0.5 - y) * 2 * limit * 2) / 2);
+  };
+  const pct = (v) => `${50 - (v / limit) * 50}%`;
+  return (
+    <View style={s.band}>
+      <Text style={[s.bandValue, value !== 0 && { color: c.sumi }]}>{value > 0 ? '+' : ''}{value}</Text>
+      <View style={s.bandTrack}
+        onLayout={(e) => { box.current.h = e.nativeEvent.layout.height; }}
+        onStartShouldSetResponder={() => !disabled} onMoveShouldSetResponder={() => !disabled}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={pick} onResponderMove={pick}
+        accessibilityRole="adjustable" accessibilityLabel={`${hz(freq)} hertz, ${value} desibel`}>
+        <View pointerEvents="none" style={s.bandLine} />
+        <View pointerEvents="none" style={s.bandZero} />
+        <View pointerEvents="none" style={[s.bandFill, value >= 0 ? { top: pct(value), bottom: '50%' } : { top: '50%', bottom: pct(-value) }]} />
+        <View pointerEvents="none" style={[s.bandKnob, { top: pct(value) }]} />
+      </View>
+      <Text style={s.bandFreq}>{hz(freq)}</Text>
+    </View>
+  );
+}
+
+/**
+ * Equalizer suara laptop, diatur dari HP: preset, tujuh pita, nyala/mati.
+ * Keadaan dibaca dari laptop (POST /eq) dan dikirim balik saat diubah.
+ */
+function Equalizer({ online, s, c }) {
+  const [eq, setEq] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const timer = useRef(null);
+  const send = async (patch) => {
+    const r = await OneLink.eq?.(JSON.stringify(patch));
+    if (!r) return;
+    if (r.startsWith('{')) {
+      const next = JSON.parse(r);
+      setEq(next);
+      setMsg(next.error ?? null);
+    } else setMsg(EQ_RESULT[r] ?? 'Gagal menghubungi laptop');
+  };
+  useEffect(() => { if (online) send({}); }, [online]);
+  const slide = (i, v) => {
+    const gains = eq.gains.map((g, k) => (k === i ? v : g));
+    setEq({ ...eq, gains, preset: 'custom', enabled: true });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => send({ gains }), 180);
+  };
+  const off = !eq || !eq.ready || !online;
+  return (
+    <View>
+      <Mark kanji="音響" label="Equalizer laptop"
+        aside={eq?.ready ? <Act title={eq.enabled ? 'Matikan' : 'Nyalakan'} arrow={false} color={eq.enabled ? c.mist : c.torii} onPress={() => send({ enabled: !eq.enabled })} s={s} /> : null} s={s} />
+      {!eq ? (
+        <Text style={[s.hintSmall, { paddingVertical: 8 }]}>{online ? (msg ?? 'Membaca equalizer laptop…') : 'Tersambung dulu ke laptop untuk mengatur equalizer.'}</Text>
+      ) : (
+        <>
+          <Text style={s.hintSmall}>
+            {eq.ready ? `Suara speaker atau headset laptop, lewat ${eq.backend}. ${eq.enabled ? 'Sedang menyala.' : 'Sedang mati.'}` : eq.hint}
+          </Text>
+          <View style={[s.presets, off && { opacity: 0.45 }]}>
+            {eq.presets.map((p) => {
+              const on = eq.enabled && eq.preset === p.id;
+              return (
+                <Pressable key={p.id} disabled={off} onPress={() => send({ preset: p.id })} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={6}>
+                  <Text style={[s.preset, on && s.presetOn]}>{p.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={[s.bands, off && { opacity: 0.45 }]}>
+            {eq.bands.map((f, i) => (
+              <Band key={f} freq={f} value={eq.gains[i]} limit={eq.limit} disabled={off} onChange={(v) => slide(i, v)} s={s} c={c} />
+            ))}
+          </View>
+          {msg ? <Text style={[s.hintSmall, { color: c.torii }]}>{msg}</Text> : null}
+        </>
+      )}
+    </View>
+  );
+}
+
 export default function App() {
   const scheme = useColorScheme();
   const c = scheme === 'dark' ? DARK : LIGHT;
@@ -342,6 +466,28 @@ export default function App() {
   const [clipMsg, setClipMsg] = useState(null);
   const [presenting, setPresenting] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [tab, setTab] = useState('home');
+  const [sending, setSending] = useState(false);
+  const [fileMsg, setFileMsg] = useState(null);
+  const [incoming, setIncoming] = useState([]);
+
+  // Kirim file: pemilih file HP, lalu file yang dipilih dikirim ke laptop
+  const pickFiles = async () => {
+    setSending(true);
+    const r = await OneLink.pickFiles?.();
+    setSending(false);
+    if (r) setFileMsg(r);
+  };
+  const allowPost = () => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+
+  // File dari laptop: dibaca saat tab Kirim dibuka dan tiap 3 detik selama terbuka
+  useEffect(() => {
+    if (tab !== 'send') return undefined;
+    const read = () => OneLink.incomingFiles?.().then((j) => setIncoming(JSON.parse(j || '[]'))).catch(() => {});
+    read();
+    const id = setInterval(read, 3000);
+    return () => clearInterval(id);
+  }, [tab]);
 
   const allowCalls = () => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ANSWER_PHONE_CALLS);
   const allowSms = async () => {
@@ -396,12 +542,20 @@ export default function App() {
   const model = device.Model ?? 'HP ini';
   const lowBattery = state.battery >= 0 && state.battery <= 15;
 
+  const offlineBand = paired && !online && link !== 'unknown' ? (
+    <View style={s.lostBand}>
+      <View style={[s.statusDot, { backgroundColor: c.torii }]} />
+      <Text style={[s.note, s.flex]}>Laptop tidak terhubung. Fitur di sini aktif lagi begitu tersambung.</Text>
+    </View>
+  ) : null;
+
   return (
     <SafeAreaProvider>
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={c.washi} />
-      <SafeAreaView style={s.screen}>
+      <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
         {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} s={s} c={c} /> : (
-        <ScrollView contentContainerStyle={s.content}>
+        <>
+        <ScrollView key={tab} contentContainerStyle={s.content}>
           {/* Kepala: logo, nama, status sebagai teks */}
           <Rise style={s.header}>
             <View style={s.brand}>
@@ -426,132 +580,220 @@ export default function App() {
             </Rise>
           )}
 
+
+          {/* Beranda: hanya keadaan sambungan dan HP, lega */}
+          {tab === 'home' && (
+            <>
           {/* Bagian utama: judul serif besar, gambar garis sambungan, lalu angka-angka HP */}
-          <Rise delay={40} style={s.hero}>
-            <Waves c={c} />
-            <Text style={s.eyebrow}>{!paired ? '縁 · Langkah pertama' : online ? '縁 · Terhubung' : link === 'unknown' ? '縁 · Memeriksa' : link === 'rejected' ? '縁 · Ditolak' : '縁 · Terputus'}</Text>
-            <Text style={s.headline}>
-              {paired ? model : 'Hubungkan'}{'\n'}
-              <Text style={s.headlineSoft}>
-                {!paired ? 'HP ini ke laptop.' : online ? 'tersambung ke laptop.' : link === 'rejected' ? 'tidak dikenali laptop.' : link === 'unknown' ? 'memeriksa laptop…' : 'belum terhubung ke laptop.'}
-              </Text>
-            </Text>
-            <LinkArt paired={online} c={c} s={s} />
-
-            {/* Dipasangkan tapi laptop tidak terjangkau: penyebab umum dan Cek sekarang */}
-            {paired && (link === 'offline' || link === 'rejected') && (
-              <View style={s.offline}>
-                <Text style={s.note}>
-                  {link === 'rejected'
-                    ? 'Laptop menjawab, tapi tidak mengenali HP ini. Cocokkan ulang dari laptop: Sambung, lalu Cocokkan kode.'
-                    : 'Laptop mati, oneLink di laptop tertutup, atau kabel dan WiFi terputus. Status berubah sendiri begitu laptop terjangkau lagi.'}
+            <Rise delay={40} style={s.hero}>
+              <Waves c={c} />
+              <Text style={s.eyebrow}>{!paired ? '縁 · Langkah pertama' : online ? '縁 · Terhubung' : link === 'unknown' ? '縁 · Memeriksa' : link === 'rejected' ? '縁 · Ditolak' : '縁 · Terputus'}</Text>
+              <Text style={s.headline}>
+                {paired ? model : 'Hubungkan'}{'\n'}
+                <Text style={s.headlineSoft}>
+                  {!paired ? 'HP ini ke laptop.' : online ? 'tersambung ke laptop.' : link === 'rejected' ? 'tidak dikenali laptop.' : link === 'unknown' ? 'memeriksa laptop…' : 'belum terhubung ke laptop.'}
                 </Text>
-                <Act title={checking ? 'Memeriksa…' : 'Cek sekarang'} onPress={checking ? undefined : checkNow} s={s} arrow={!checking} />
-              </View>
-            )}
-
-            {paired ? (
-              <View style={s.facts}>
-                <View style={s.fact}>
-                  <Text style={s.factLabel}>Baterai</Text>
-                  <Text style={[s.factValue, lowBattery && { color: c.torii }]}>{state.battery >= 0 ? `${state.battery}%` : '–'}</Text>
-                  {state.battery >= 0 && (
-                    <View style={s.meter}><View style={[s.meterFill, { width: `${state.battery}%`, backgroundColor: lowBattery ? c.torii : c.matcha }]} /></View>
-                  )}
-                </View>
-                <View style={[s.fact, s.factRule]}>
-                  <Text style={s.factLabel}>Daya</Text>
-                  <Text style={s.factValue}>{state.charging ? 'Mengisi' : 'Baterai'}</Text>
-                </View>
-                <View style={[s.fact, s.factRule]}>
-                  <Text style={s.factLabel}>Android</Text>
-                  <Text style={s.factValue}>{device.Release ?? '–'}</Text>
-                </View>
-              </View>
-            ) : (
-              <View style={s.steps}>
-                {[
-                  ['一', 'Buka oneLink di laptop.'],
-                  ['二', 'Sambungkan HP lewat kabel USB, atau nyalakan Proses debug nirkabel.'],
-                  ['三', 'Tekan Cocokkan kode di laptop. Kodenya muncul di sini.'],
-                ].map(([n, t], i) => (
-                  <View key={n} style={[s.stepRow, i < 2 && s.rule]}>
-                    <Text style={s.stepNo}>{n}</Text>
-                    <Text style={[s.note, s.flex]}>{t}</Text>
-                  </View>
-                ))}
-              </View>
-            )}
-          </Rise>
-
-          {/* Lakukan sekarang: presentasi sebagai baris utama, lalu clipboard dan Lanjut di laptop */}
-          {paired && online && (
-            <Rise delay={90}>
-              <Mark kanji="操作" label="Lakukan sekarang" s={s} />
-              <Pressable onPress={() => setPresenting(true)} accessibilityRole="button" style={({ pressed }) => [s.lead, pressed && { opacity: 0.7 }]}>
-                <View style={s.flex}>
-                  <Text style={s.leadKanji}>発表</Text>
-                  <Text style={s.leadTitle}>Mode presentasi</Text>
-                  <Text style={s.hintSmall}>Ganti slide, timer, catatan, dan laser merah di layar laptop.</Text>
-                </View>
-                <Text style={s.leadArrow}>→</Text>
-              </Pressable>
-              <View style={[s.item, s.rule]}>
-                <View style={s.flex}>
-                  <Text style={s.rowTitle}>Kirim clipboard</Text>
-                  <Text style={s.hintSmall}>{clipMsg ?? 'Teks yang kamu salin di HP, langsung ke laptop.'}</Text>
-                </View>
-                <Act title="Kirim" onPress={sendClipboard} s={s} />
-              </View>
-              <View style={s.item}>
-                <View style={s.flex}>
-                  <Text style={s.rowTitle}>Lanjut di laptop</Text>
-                  <Text style={s.hintSmall}>
-                    Di YouTube atau browser, tekan <Text style={s.em}>Bagikan › Buka di laptop</Text>. Video lanjut dari detik yang sama.
+              </Text>
+              <LinkArt paired={online} c={c} s={s} />
+  
+              {/* Dipasangkan tapi laptop tidak terjangkau: penyebab umum dan Cek sekarang */}
+              {paired && (link === 'offline' || link === 'rejected') && (
+                <View style={s.offline}>
+                  <Text style={s.note}>
+                    {link === 'rejected'
+                      ? 'Laptop menjawab, tapi tidak mengenali HP ini. Cocokkan ulang dari laptop: Sambung, lalu Cocokkan kode.'
+                      : 'Laptop mati, oneLink di laptop tertutup, atau kabel dan WiFi terputus. Status berubah sendiri begitu laptop terjangkau lagi.'}
                   </Text>
+                  <Act title={checking ? 'Memeriksa…' : 'Cek sekarang'} onPress={checking ? undefined : checkNow} s={s} arrow={!checking} />
                 </View>
-              </View>
+              )}
+  
+              {paired ? (
+                <View style={s.facts}>
+                  <View style={s.fact}>
+                    <Text style={s.factLabel}>Baterai</Text>
+                    <Text style={[s.factValue, lowBattery && { color: c.torii }]}>{state.battery >= 0 ? `${state.battery}%` : '–'}</Text>
+                    {state.battery >= 0 && (
+                      <View style={s.meter}><View style={[s.meterFill, { width: `${state.battery}%`, backgroundColor: lowBattery ? c.torii : c.matcha }]} /></View>
+                    )}
+                  </View>
+                  <View style={[s.fact, s.factRule]}>
+                    <Text style={s.factLabel}>Daya</Text>
+                    <Text style={s.factValue}>{state.charging ? 'Mengisi' : 'Baterai'}</Text>
+                  </View>
+                  <View style={[s.fact, s.factRule]}>
+                    <Text style={s.factLabel}>Android</Text>
+                    <Text style={s.factValue}>{device.Release ?? '–'}</Text>
+                  </View>
+                </View>
+              ) : (
+                <View style={s.steps}>
+                  {[
+                    ['一', 'Buka oneLink di laptop.'],
+                    ['二', 'Sambungkan HP lewat kabel USB, atau nyalakan Proses debug nirkabel.'],
+                    ['三', 'Tekan Cocokkan kode di laptop. Kodenya muncul di sini.'],
+                  ].map(([n, t], i) => (
+                    <View key={n} style={[s.stepRow, i < 2 && s.rule]}>
+                      <Text style={s.stepNo}>{n}</Text>
+                      <Text style={[s.note, s.flex]}>{t}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </Rise>
+  
+
+              {paired && online && (
+                <Rise delay={90} style={s.homeActs}>
+                  <Pressable onPress={() => setTab('send')} accessibilityRole="button" style={({ pressed }) => [s.homeAct, pressed && { opacity: 0.6 }]}>
+                    <Text style={s.homeActKanji}>送</Text>
+                    <Text style={s.homeActText}>Kirim ke laptop</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setPresenting(true)} accessibilityRole="button" style={({ pressed }) => [s.homeAct, s.homeActRule, pressed && { opacity: 0.6 }]}>
+                    <Text style={s.homeActKanji}>発</Text>
+                    <Text style={s.homeActText}>Presentasi</Text>
+                  </Pressable>
+                </Rise>
+              )}
+            </>
           )}
 
-          {/* Dari laptop: indeks berkanji */}
-          <Rise delay={140}>
-            <Mark kanji="機能" label="Dari laptop kamu bisa" s={s} />
-            {FEATURES.map(([kanji, title, hint], i) => (
-              <View key={title} style={[s.index, i < FEATURES.length - 1 && s.rule]}>
-                <Text style={s.indexKanji}>{kanji}</Text>
-                <Text style={s.indexTitle}>{title}</Text>
-                <Text style={s.indexHint}>{hint}</Text>
-              </View>
-            ))}
-          </Rise>
+          {/* Kirim: HP ke laptop, lalu yang datang dari laptop */}
+          {tab === 'send' && (
+            <>
+              <PageHead kanji="送" title="Kirim" hint="File, teks dan tautan antara HP dan laptop." s={s} />
+              {offlineBand}
+              <Rise delay={40}>
+                <Mark kanji="送る" label="Ke laptop" s={s} />
+                <Pressable onPress={pickFiles} disabled={!online || sending} accessibilityRole="button" style={({ pressed }) => [s.lead, (!online || sending) && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}>
+                  <View style={s.flex}>
+                    <Text style={s.leadKanji}>書類</Text>
+                    <Text style={s.leadTitle}>{sending ? 'Mengirim…' : 'Kirim file'}</Text>
+                    <Text style={s.hintSmall}>{fileMsg ?? 'Pilih foto, video atau dokumen. Tersimpan di Unduhan/oneLink di laptop.'}</Text>
+                  </View>
+                  <Text style={s.leadArrow}>→</Text>
+                </Pressable>
+                <View style={[s.item, s.rule]}>
+                  <View style={s.flex}>
+                    <Text style={s.rowTitle}>Clipboard</Text>
+                    <Text style={s.hintSmall}>{clipMsg ?? 'Teks yang kamu salin di HP, langsung ke clipboard laptop.'}</Text>
+                  </View>
+                  {online ? <Act title="Kirim" onPress={sendClipboard} s={s} /> : null}
+                </View>
+                <View style={s.item}>
+                  <View style={s.flex}>
+                    <Text style={s.rowTitle}>Dari app lain</Text>
+                    <Text style={s.hintSmall}>
+                      Tekan <Text style={s.em}>Bagikan</Text>, lalu pilih <Text style={s.em}>File ke laptop</Text> untuk file, <Text style={s.em}>Kirim ke PC</Text> untuk clipboard, atau <Text style={s.em}>Buka di laptop</Text> untuk tautan dan video.
+                    </Text>
+                  </View>
+                </View>
+              </Rise>
+              <Rise delay={90}>
+                <Mark kanji="受け取る" label="Dari laptop" aside={incoming.length ? <Act title="Unduhan" onPress={() => OneLink.openDownloads?.()} s={s} /> : null} s={s} />
+                {incoming.length ? incoming.slice(0, 8).map((f, i) => (
+                  <View key={`${f.name}-${f.at}-${i}`} style={[s.fileRow, i < Math.min(incoming.length, 8) - 1 && s.rule]}>
+                    <Text style={s.fileKind}>{fileKanji(f.name)}</Text>
+                    <Text style={[s.indexTitle, s.flex]} numberOfLines={1}>{f.name}</Text>
+                    <Text style={s.indexHint}>{ago(f.at)}</Text>
+                  </View>
+                )) : (
+                  <Text style={[s.hintSmall, { paddingVertical: 12 }]}>Belum ada. Di laptop, tekan Kirim file ke HP atau seret file ke jendela oneLink; file masuk ke folder Download HP.</Text>
+                )}
+              </Rise>
+            </>
+          )}
 
+          {/* Remote: presentasi dan equalizer laptop */}
+          {tab === 'remote' && (
+            <>
+              <PageHead kanji="操" title="Remote" hint="Kendalikan laptop dari HP." s={s} />
+              {offlineBand}
+              <Rise delay={40}>
+                <Pressable onPress={() => setPresenting(true)} disabled={!online} accessibilityRole="button" style={({ pressed }) => [s.lead, !online && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}>
+                  <View style={s.flex}>
+                    <Text style={s.leadKanji}>発表</Text>
+                    <Text style={s.leadTitle}>Mode presentasi</Text>
+                    <Text style={s.hintSmall}>Ganti slide, timer, catatan, dan laser merah di layar laptop.</Text>
+                  </View>
+                  <Text style={s.leadArrow}>→</Text>
+                </Pressable>
+              </Rise>
+              <Rise delay={90}>
+                <Equalizer online={online} s={s} c={c} />
+              </Rise>
+            </>
+          )}
+
+          {/* Atur: izin, yang bisa dilakukan dari laptop, lupakan */}
+          {tab === 'setup' && (
+            <>
+              <PageHead kanji="設" title="Atur" hint="Izin di HP dan apa saja yang bisa dilakukan dari laptop." s={s} />
           {/* Izin: lingkaran penuh berarti aktif */}
-          <Rise delay={190}>
-            <Mark kanji="設定" label="Izin" aside={`${ready} / ${total}`} s={s} />
-            <Permission s={s} c={c} title="Debug USB"
-              hint="Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging."
-              on={state.usbDebug} action="Buka" onAction={() => OneLink.openSettings('developer')} />
-            <Permission s={s} c={c} title="Notifikasi ke laptop"
-              hint="Agar notifikasi dan panggilan tampil di laptop."
-              on={state.notifications} action="Atur" onAction={() => OneLink.openSettings('notifications')} last={!paired} />
-            {paired && (
-              <Permission s={s} c={c} title="SMS di laptop"
-                hint="Membaca dan mengirim SMS dari laptop."
-                on={state.sms} action="Izinkan" onAction={allowSms} />
-            )}
-            {paired && (
-              <Permission s={s} c={c} title="Angkat panggilan dari laptop"
-                hint="Agar tombol Angkat di laptop bisa menjawab panggilan."
-                on={state.answerCalls} action="Izinkan" onAction={allowCalls} last />
-            )}
-          </Rise>
-
+            <Rise delay={190}>
+              <Mark kanji="設定" label="Izin" aside={`${ready} / ${total}`} s={s} />
+              <Permission s={s} c={c} title="Debug USB"
+                hint="Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging."
+                on={state.usbDebug} action="Buka" onAction={() => OneLink.openSettings('developer')} />
+              <Permission s={s} c={c} title="Notifikasi ke laptop"
+                hint="Agar notifikasi dan panggilan tampil di laptop."
+                on={state.notifications} action="Atur" onAction={() => OneLink.openSettings('notifications')} last={!paired} />
+              {paired && (
+                <Permission s={s} c={c} title="SMS di laptop"
+                  hint="Membaca dan mengirim SMS dari laptop."
+                  on={state.sms} action="Izinkan" onAction={allowSms} />
+              )}
+              {paired && (
+                <Permission s={s} c={c} title="Angkat panggilan dari laptop"
+                  hint="Agar tombol Angkat di laptop bisa menjawab panggilan."
+                  on={state.answerCalls} action="Izinkan" onAction={allowCalls} />
+              )}
+              {paired && (
+                <Permission s={s} c={c} title="Kabar file dari laptop"
+                  hint="Notifikasi saat laptop mengirim file ke HP ini."
+                  on={state.postNotifications} action="Izinkan" onAction={allowPost} last />
+              )}
+            </Rise>
+  
+          {/* Dari laptop: indeks berkanji */}
+            <Rise delay={140}>
+              <Mark kanji="機能" label="Dari laptop kamu bisa" s={s} />
+              {FEATURES.map(([kanji, title, hint], i) => (
+                <View key={title} style={[s.index, i < FEATURES.length - 1 && s.rule]}>
+                  <Text style={s.indexKanji}>{kanji}</Text>
+                  <Text style={s.indexTitle}>{title}</Text>
+                  <Text style={s.indexHint}>{hint}</Text>
+                </View>
+              ))}
+            </Rise>
+  
           <View style={s.colophon}>
-            {paired ? <Act title="Lupakan laptop" color={c.mist} onPress={() => OneLink.forget()} s={s} arrow={false} /> : <View />}
-            <Text style={s.colophonText}>oneLink · 縁</Text>
-          </View>
+              {paired ? <Act title="Lupakan laptop" color={c.mist} onPress={() => OneLink.forget()} s={s} arrow={false} /> : <View />}
+              <Text style={s.colophonText}>oneLink · 縁</Text>
+            </View>
+            </>
+          )}
         </ScrollView>
+
+        {/* Navigasi bawah: empat tab berkanji, merah untuk yang aktif */}
+        <SafeAreaView edges={['bottom']} style={s.navWrap}>
+          <View style={s.nav} accessibilityRole="tablist">
+            {TABS.map(([id, kanji, label]) => {
+              const on = tab === id;
+              const dot = id === 'setup' && ready < total;
+              return (
+                <Pressable key={id} onPress={() => setTab(id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                  style={({ pressed }) => [s.navItem, pressed && { opacity: 0.6 }]}>
+                  <View style={[s.navMark, on && { backgroundColor: c.torii }]} />
+                  <Text style={[s.navKanji, on && { color: c.torii }]}>{kanji}</Text>
+                  <Text style={[s.navLabel, on && { color: c.sumi }]}>{label}</Text>
+                  {dot ? <View style={s.navDot} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </SafeAreaView>
+        </>
         )}
 
         {/* Pencocokan kode: lembar dari bawah, angka serif besar bergaris bawah, dua kelompok */}
@@ -586,7 +828,7 @@ export default function App() {
 
 const makeStyles = (c) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.washi },
-  content: { paddingHorizontal: 24, paddingTop: space.m, paddingBottom: space.xl, gap: 30 },
+  content: { paddingHorizontal: 24, paddingTop: space.m, paddingBottom: space.xl, gap: 34 },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
   rule: { borderBottomWidth: HAIR, borderColor: c.line },
@@ -688,6 +930,35 @@ const makeStyles = (c) => StyleSheet.create({
   digit: { width: 36, borderBottomWidth: 2, borderColor: c.torii, alignItems: 'center', paddingBottom: 4 },
   digitText: { fontFamily: SERIF, fontSize: 40, lineHeight: 48, color: c.sumi },
   codeActions: { flexDirection: 'row', gap: space.m, alignSelf: 'stretch' },
+
+  pageHead: { gap: 4, marginBottom: -6 },
+  pageTitle: { fontFamily: SERIF, fontSize: 34, lineHeight: 42, color: c.sumi },
+  homeActs: { flexDirection: 'row', borderTopWidth: HAIR, borderBottomWidth: HAIR, borderColor: c.line },
+  homeAct: { flex: 1, paddingVertical: 18, gap: 4 },
+  homeActRule: { borderLeftWidth: HAIR, borderColor: c.line, paddingLeft: 18 },
+  homeActKanji: { color: c.torii, fontFamily: SERIF, fontSize: 15 },
+  homeActText: { color: c.sumi, fontFamily: SERIF, fontSize: 19 },
+  fileRow: { flexDirection: 'row', alignItems: 'baseline', gap: 14, paddingVertical: 12 },
+  fileKind: { fontFamily: SERIF, fontSize: 16, color: c.torii, width: 20 },
+  presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 18, marginTop: 16, marginBottom: 4 },
+  preset: { color: c.mist, fontFamily: SERIF, fontSize: 17, paddingBottom: 4, borderBottomWidth: 2, borderColor: 'transparent' },
+  presetOn: { color: c.sumi, borderColor: c.torii },
+  bands: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, marginBottom: 6 },
+  band: { alignItems: 'center', gap: 6, flex: 1 },
+  bandValue: { color: c.mist, fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  bandTrack: { width: 36, height: 170 },
+  bandLine: { position: 'absolute', top: 0, bottom: 0, left: 17.5, width: 1, backgroundColor: c.line },
+  bandZero: { position: 'absolute', top: '50%', left: 8, right: 8, height: 1, backgroundColor: c.mist, opacity: 0.5 },
+  bandFill: { position: 'absolute', left: 16.5, width: 3, backgroundColor: c.torii, borderRadius: 2 },
+  bandKnob: { position: 'absolute', left: 9, width: 18, height: 18, marginTop: -9, borderRadius: 9, backgroundColor: c.paper, borderWidth: 2, borderColor: c.torii },
+  bandFreq: { color: c.mist, fontFamily: SERIF, fontSize: 12 },
+  navWrap: { backgroundColor: c.paper, borderTopWidth: HAIR, borderColor: c.line },
+  nav: { flexDirection: 'row', paddingHorizontal: 8 },
+  navItem: { flex: 1, alignItems: 'center', paddingTop: 10, paddingBottom: 10, gap: 1 },
+  navMark: { position: 'absolute', top: -HAIR, width: 22, height: 2, borderRadius: 1, backgroundColor: 'transparent' },
+  navKanji: { fontFamily: SERIF, fontSize: 18, lineHeight: 24, color: c.mist },
+  navLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, color: c.mist },
+  navDot: { position: 'absolute', top: 8, right: '32%', width: 6, height: 6, borderRadius: 3, backgroundColor: c.torii },
 
   presenter: { flex: 1, backgroundColor: c.washi, paddingHorizontal: 24, paddingTop: space.m, paddingBottom: space.l, gap: 18 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

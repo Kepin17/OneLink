@@ -1,7 +1,7 @@
 // SMS dari HP: daftar percakapan, pencarian, baca, dan kirim.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Button, Card, Input, SearchBar, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
+import { Button, Card, Input, SearchBar, T, Title, color, radius, space, useDebounced, Empty } from '../ui.jsx';
 import { Locked } from './Screen.jsx';
 import { smartSearch } from '../search.js';
 import { formatDate } from '../format.js';
@@ -78,7 +78,7 @@ export default function Sms({ device, act }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <Title kanji="文" hint="Baca dan kirim SMS lewat HP. Pesan dikirim dari nomor HP dan bisa dikenai tarif operator.">SMS</Title>
+      <Title kanji="文" label="Pesan" hint="Baca dan kirim SMS lewat HP. Pesan dikirim dari nomor HP dan bisa dikenai tarif operator.">SMS</Title>
       <View style={{ flex: 1, flexDirection: 'row', gap: space.m }}>
         <Card style={{ width: 300, gap: space.s, marginBottom: 0, overflow: 'hidden' }}>
           <SearchBar value={query} onChange={setQuery} placeholder="Cari nama, nomor, isi" />
@@ -132,7 +132,7 @@ export default function Sms({ device, act }) {
               </div>
             </>
           ) : (
-            <T style={{ color: color.mist }}>Pilih percakapan atau tekan Pesan baru.</T>
+            <Empty kanji="文" title="Pilih percakapan" hint="Pesan dari HP tampil di sini. Tekan Pesan baru untuk menulis SMS dari laptop." />
           )}
           {(open === 'baru' || current) && (
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 'auto' }}>

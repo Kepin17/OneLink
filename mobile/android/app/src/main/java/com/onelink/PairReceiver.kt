@@ -89,7 +89,13 @@ class PairReceiver : BroadcastReceiver() {
       // Putar/jeda, berikutnya, sebelumnya untuk pemutar di HP (lihat Media.kt)
       "com.onelink.MEDIA" -> {
         val (pkg, command) = verified(store, intent, "media", "pkg", "command") ?: run { resultData = "denied"; return }
-        resultData = Media.control(context, pkg, command)
+        resultData = if (command == "state") Media.state(context, pkg) else Media.control(context, pkg, command)
+      }
+      // File dari laptop sudah ada di folder Download; catat dan kabari pengguna (lihat IncomingFiles.kt)
+      "com.onelink.FILE_IN" -> {
+        val (names) = verified(store, intent, "filein", "names") ?: run { resultData = "denied"; return }
+        IncomingFiles.record(context, names.split('\n'))
+        resultData = "ok"
       }
       // Angkat panggilan dari laptop (lihat Calls.kt)
       "com.onelink.CALL" -> {

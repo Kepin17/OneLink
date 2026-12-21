@@ -165,7 +165,10 @@ async function refreshMedia(d) {
   if (d.status !== 'ready') return false;
   const before = mediaKey(d.media);
   try {
-    const session = A.parseMediaSessions(await on(d.serial, ['shell', 'dumpsys', 'media_session'], { timeout: 5000 }));
+    // App oneLink di HP membaca MediaSession langsung (judul, putar/jeda, posisi, durasi); dumpsys sebagai cadangan
+    const reply = getToken(d.id) ? await sendText(d, 'MEDIA', 'media', { pkg: d.media?.app || 'none', command: 'state' }).catch(() => '') : '';
+    const session = A.parseMediaState(reply)
+      ?? A.parseMediaSessions(await on(d.serial, ['shell', 'dumpsys', 'media_session'], { timeout: 5000 }));
     const volume = await readVolume(d.serial);
     d.media = session || volume ? { ...(session ?? { app: '', title: '', artist: '', playing: false }), volume } : null;
   } catch {
@@ -184,7 +187,7 @@ async function readVolume(serial) {
   return null;
 }
 
-const MEDIA_KEYS = { 'play-pause': A.KEY.playPause, next: A.KEY.next, previous: A.KEY.previous };
+const MEDIA_KEYS = { 'play-pause': A.KEY.playPause, play: A.KEY.playPause, pause: A.KEY.playPause, next: A.KEY.next, previous: A.KEY.previous };
 
 /** Kendalikan pemutar di HP: play-pause, next, previous, atau volume (angka). */
 const mediaLog = (lines) => {
@@ -196,6 +199,17 @@ const mediaLog = (lines) => {
 
 const mediaState = (m) => (m ? `${m.playing ? 'diputar' : 'dijeda'} · ${m.title}` : 'tidak ada');
 
+/** Tunggu sampai pemutar berubah sesuai harapan, membaca ulang tiap 350 md, paling lama ~2 detik. */
+async function waitMedia(d, done, trace) {
+  for (let i = 0; i < 6; i++) {
+    await sleep(350);
+    await refreshMedia(d);
+    if (done(d.media)) { trace.push(`  berubah: ${mediaState(d.media)}`); return true; }
+  }
+  trace.push(`  belum berubah: ${mediaState(d.media)}`);
+  return false;
+}
+
 /**
  * Kirim perintah ke pemutar, lalu pastikan pemutarnya benar-benar berubah.
  * Urutan: (1) app oneLink lewat MediaSession app yang tampil (paling tepat),
@@ -204,14 +218,12 @@ const mediaState = (m) => (m ? `${m.playing ? 'diputar' : 'dijeda'} · ${m.title
  * bukan app yang sedang memutar, sehingga dulu pause/next/previous tidak berpengaruh.
  */
 async function mediaCommand(d, command, key, trace) {
-  const before = mediaState(d.media);
-  const changed = async () => {
-    await sleep(600);
-    await refreshMedia(d);
-    const after = mediaState(d.media);
-    trace.push(`  status: ${before} -> ${after}`);
-    return after !== before;
-  };
+  const before = { title: d.media?.title, playing: d.media?.playing };
+  // Untuk play/pause yang diharapkan: status putar berubah. Untuk next/previous: judul berganti.
+  const want = command === 'play' ? true : command === 'pause' ? false : command === 'play-pause' ? !before.playing : null;
+  const done = (m) => (want === null ? (m?.title ?? '') !== (before.title ?? '') : m?.playing === want);
+  const changed = () => waitMedia(d, done, trace);
+  const skip = command === 'next' || command === 'previous';
   const ways = [
     ['app oneLink (MediaSession)', async () => {
       const r = await sendText(d, 'MEDIA', 'media', { pkg: d.media?.app || 'none', command });
@@ -223,7 +235,7 @@ async function mediaCommand(d, command, key, trace) {
     }],
     ['input keyevent', () => on(d.serial, ['shell', 'input', 'keyevent', String(key)])],
   ];
-  for (const [name, run] of ways) {
+  for (const [i, [name, run]] of ways.entries()) {
     try {
       await run();
       trace.push(`${name}: terkirim`);
@@ -232,6 +244,9 @@ async function mediaCommand(d, command, key, trace) {
       continue;
     }
     if (await changed()) return;
+    // App oneLink sudah mengirim next/previous ke pemutarnya: jangan dikirim lagi lewat cara lain,
+    // karena lagu bisa terlewat dua kali. Judulnya kadang baru berganti setelah lagu berikutnya dimuat.
+    if (i === 0 && skip) return;
   }
   trace.push('pemutar tidak berubah setelah semua cara');
 }
@@ -260,13 +275,21 @@ export async function mediaControl(serial, command, value) {
       for (let i = 0; i < steps; i++) await on(serial, ['shell', 'input', 'keyevent', String(key)]);
       trace.push(`tombol volume ${level > from ? 'naik' : 'turun'} x${steps}; akhir ${(await readVolume(serial))?.level ?? '?'}`);
     }
+  } else if (command === 'seek') {
+    const ms = Math.round(Number(value));
+    if (!Number.isInteger(ms) || ms < 0) throw new Error('Posisi tidak valid');
+    const r = await sendText(d, 'MEDIA', 'media', { pkg: d.media?.app || 'none', command: `seek:${ms}` }).catch(() => '');
+    trace.push(`seek ${ms}: ${r || 'tidak menjawab'}`);
+    if (r !== 'ok') throw new Error('Pemutar ini tidak bisa digeser dari komputer');
   } else {
     const key = MEDIA_KEYS[command];
     if (!key) throw new Error('Perintah media tidak dikenal');
     await mediaCommand(d, command, key, trace);
   }
-  await new Promise((r) => setTimeout(r, 400));
-  if (await refreshMedia(d)) emit();
+  await refreshMedia(d);
+  // Selalu kabari layar: status sudah dibaca ulang di mediaCommand, jadi refreshMedia di sini sering
+  // tidak melihat perubahan lagi, dan dulu ikon putar/jeda tidak ikut berganti.
+  emit();
   trace.push(`sesi media terbaca: ${d.media ? `${d.media.playing ? 'diputar' : 'dijeda'}, volume ${d.media.volume?.level ?? '?'}/${d.media.volume?.max ?? '?'}` : 'tidak ada'}`);
   mediaLog(trace);
   return d.media;
@@ -724,6 +747,10 @@ export async function pushFiles(serial, paths) {
     if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('File tidak valid');
     await on(serial, ['push', p, `${REMOTE}/`], { timeout: 0 });
   }
+  // Kabari app oneLink di HP: notifikasi "File dari laptop" dan daftar File masuk (nama saja, ber-HMAC)
+  const d = trusted(serial);
+  const names = paths.map((p) => path.basename(p)).join('\n').slice(0, 3000);
+  if (getToken(d.id)) await sendText(d, 'FILE_IN', 'filein', { names }).catch(() => '');
 }
 
 export async function pullFile(serial, name) {

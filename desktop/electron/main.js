@@ -1,16 +1,17 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, ipcMain, nativeImage, Notification, powerMonitor, screen, shell, nativeTheme } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerMonitor, screen, shell, nativeTheme } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import * as R from './remote.js';
 import { extractOtp, maskCode } from './otp.js';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
 import { startNotifyServer } from './notify.js';
+import * as EQ from './eq.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let window;
@@ -32,14 +33,88 @@ function loadSettings() {
       autolock: s.autolock === true,
       autounlock: s.autounlock === true,
       hotspot: s.hotspot?.ssid && s.hotspot?.pass ? { ssid: String(s.hotspot.ssid), pass: String(s.hotspot.pass) } : null,
+      eq: { enabled: s.eq?.enabled === true, gains: EQ.cleanGains(s.eq?.gains) ?? EQ.PRESETS.datar[1] },
     };
   } catch {
-    settings = { mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null };
+    settings = { mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null,
+      eq: { enabled: false, gains: EQ.PRESETS.datar[1] } };
   }
   return settings;
 }
 const QUALITIES = ['hemat', 'seimbang', 'tajam'];
 const saveSettings = () => writeFileSync(settingsFile(), JSON.stringify(settings), { mode: 0o600 });
+
+// ---------- File dari HP ----------
+// Bagikan > File ke laptop (atau Kirim file di app HP): disimpan di Unduhan/oneLink, lalu dikabari.
+
+function receiveFile({ deviceId, name, tmp, size }) {
+  const dir = path.join(app.getPath('downloads'), 'oneLink');
+  mkdirSync(dir, { recursive: true });
+  const ext = path.extname(name);
+  const base = name.slice(0, name.length - ext.length);
+  let dest = path.join(dir, name);
+  for (let i = 2; existsSync(dest); i++) dest = path.join(dir, `${base} (${i})${ext}`);
+  try {
+    renameSync(tmp, dest);
+  } catch {
+    copyFileSync(tmp, dest); // folder sementara di disk lain
+    rmSync(tmp, { force: true });
+  }
+  const from = [...dev.devices.values()].find((d) => d.id === deviceId)?.model ?? 'HP';
+  const note = new Notification({ title: `File dari ${from}`, body: `${path.basename(dest)} · klik untuk membuka folder` });
+  note.on('click', () => shell.showItemInFolder(dest));
+  note.show();
+  send('file', { name: path.basename(dest), path: dest, size, from });
+}
+
+/** Tombol Kirim file ke HP: pilih file di laptop, lalu kirim ke folder Download HP. */
+async function pickAndPush(serial) {
+  const r = await dialog.showOpenDialog(window, { title: 'Kirim file ke HP', properties: ['openFile', 'multiSelections'] });
+  if (r.canceled || !r.filePaths.length) return 0;
+  await dev.pushFiles(serial, r.filePaths);
+  return r.filePaths.length;
+}
+
+// ---------- Equalizer suara laptop ----------
+// Diatur dari halaman Pintasan atau dari app oneLink di HP (POST /eq). Mati secara bawaan.
+
+async function eqState(error = null) {
+  const s = loadSettings().eq;
+  return {
+    ...(await EQ.detect()), enabled: s.enabled, gains: s.gains, preset: EQ.presetOf(s.gains), error,
+    bands: EQ.BANDS, limit: EQ.LIMIT, presets: Object.entries(EQ.PRESETS).map(([id, [label]]) => ({ id, label })),
+  };
+}
+
+/** Ubah EQ: {enabled?, preset?, gains?}. Disimpan, diterapkan ke sistem, lalu layar dikabari. */
+let eqQueue = Promise.resolve();
+function setEq(patch = {}) {
+  const job = eqQueue.then(async () => {
+    const s = loadSettings();
+    const before = JSON.stringify(s.eq);
+    if (typeof patch.enabled === 'boolean') s.eq.enabled = patch.enabled;
+    if (typeof patch.preset === 'string' && EQ.PRESETS[patch.preset]) {
+      s.eq.gains = [...EQ.PRESETS[patch.preset][1]];
+      if (typeof patch.enabled !== 'boolean') s.eq.enabled = true;
+    }
+    const g = patch.gains ? EQ.cleanGains(patch.gains) : null;
+    if (g) {
+      s.eq.gains = g;
+      if (typeof patch.enabled !== 'boolean') s.eq.enabled = true;
+    }
+    let error = null;
+    if (JSON.stringify(s.eq) !== before) {
+      saveSettings();
+      const d = await EQ.detect();
+      if (d.ready) await EQ.apply(s.eq.gains, s.eq.enabled).catch((e) => { error = e.message; });
+    }
+    const state = await eqState(error);
+    send('eq', state);
+    return state;
+  });
+  eqQueue = job.catch(() => {});
+  return job;
+}
 
 /** Ubah satu pengaturan yang dikenal. */
 function setSetting(key, value) {
@@ -185,6 +260,10 @@ const api = {
   getSettings: () => loadSettings(),
   setMuted,
   setSetting,
+  getEq: () => eqState(),
+  pickAndPush: (serial) => pickAndPush(serial),
+  showFile: (p) => { if (typeof p === 'string' && path.isAbsolute(p) && existsSync(p)) shell.showItemInFolder(p); },
+  setEq: (patch) => setEq(patch),
   screenshotToClipboard: dev.screenshotToClipboard,
   listApps: dev.listApps,
   appIcon: dev.appIcon,
@@ -319,6 +398,8 @@ else {
       },
       takeImage: dev.takeImage,
       onRemote: handleRemote,
+      onEq: ({ patch }) => setEq(patch),
+      onFile: receiveFile,
       onOpen: ({ url, position }) => {
         // Bagikan > Buka di laptop: hanya http/https, posisi video YouTube ikut dibawa
         const u = R.firstUrl(url);
