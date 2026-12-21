@@ -43,6 +43,9 @@ class Store(context: Context) {
   val pendingCode: String?
     get() = prefs.getString("code", null)?.takeIf { System.currentTimeMillis() < prefs.getLong("expires", 0) }
 
+  /** Kapan kode pencocokan kedaluwarsa (ms sejak epoch); 0 jika tidak ada. */
+  val codeExpires: Long get() = prefs.getLong("expires", 0)
+
   fun startPairing(code: String, token: String, id: String) {
     prefs.edit()
       .putString("code", code).putString("newToken", token).putString("newId", id)

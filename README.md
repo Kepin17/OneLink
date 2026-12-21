@@ -53,6 +53,10 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 42. **Bluetooth laptop**: halaman Sambung menampilkan perangkat Bluetooth yang sedang tersambung ke laptop (headset, speaker, mouse, keyboard, HP) dengan persen baterainya jika perangkat melaporkan, diperbarui tiap 30 detik. Linux lewat `bluetoothctl` (BlueZ); Windows dan macOS belum.
 43. **Getaran halus (haptic) di HP**: tiap tombol di app bergetar singkat saat disentuh; di touchpad ada getaran berbeda untuk ketuk, klik kanan (dua kali), mulai menyeret (berat), dan tiap langkah gulir (ringan). Memakai efek bawaan Android 10 ke atas dan mengikuti pengaturan getar HP.
 44. **Mirroring lebih stabil di WiFi**: lewat WiFi, scrcpy memakai penyangga video 40 ms dan suara 120 ms supaya gambar tidak patah dan suara tidak berderak; lewat kabel penyangga nol agar delay terendah. Jika HP terputus mendadak (WiFi hilang atau kabel tersenggol), mirroring menyambung ulang sendiri sampai 3 kali. Tutup jendela atau tombol Berhenti tidak memicu sambung ulang.
+45. **Kesehatan baterai di HP**: beranda menampilkan kesehatan baterai (Baik, Terlalu panas, dan seterusnya), suhu, serta siklus pengisian dan persen kesehatan di Android 14 ke atas. Hanya nilai yang dilaporkan HP yang tampil; sebagian pabrikan (mis. Samsung) melaporkan siklus 0, jadi siklus disembunyikan.
+46. **Sisa waktu kode pencocokan**: lembar Cocokkan kode di desktop dan di HP menampilkan hitung mundur "Berlaku 0:42". Lewat kabel 60 detik, lewat WiFi (Tanpa debug) 90 detik. Setelah habis tampil "Kode kedaluwarsa" dan pencocokan diulang dari awal.
+47. **Statistik hari ini**: kartu "Hari ini" di beranda HP dan layar Statistik di desktop menampilkan waktu layar menyala, jumlah dan lama mengisi charger, persen baterai yang turun, grafik baterai tiap 30 menit (hijau saat mengisi), dan lima app terlama dipakai. Waktu layar dan app butuh izin khusus Akses penggunaan (tombol Izinkan di kartu). Baterai dan charger dicatat oneLink sendiri tiap sekitar 15 menit dan saat charger dicolok atau dicabut, disimpan 7 hari di HP; Android tidak menyediakan riwayat ini, jadi grafik baru lengkap setelah app berjalan seharian dan bisa bolong jika sistem menghentikan app. Perhitungan ringkasan ada di shared/usage.js (ada tesnya).
+48. **Halaman Sambung lebih rapi saat belum ada HP**: kartu Tanpa kabel dan Bluetooth pindah ke kolom kanan sehingga dua kolom seimbang, gambar HP dan laptop sejajar kolom itu, dan petunjuk "Belum ada HP terdeteksi" dipisah per cara (kabel, WiFi, tanpa debug).
 
 Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofon dan webcam harus dinyalakan dari app HP yang sedang terbuka, karena Android melarang mikrofon dan kamera dimulai dari latar.
 
@@ -112,7 +116,7 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 
 ## Keamanan
 
-1. Fitur terkunci sampai kode dicocokkan di kedua perangkat. Kode berlaku 60 detik.
+1. Fitur terkunci sampai kode dicocokkan di kedua perangkat. Kode berlaku 60 detik (WiFi 90 detik), dengan hitung mundur di kedua layar.
 2. Sambungan berikutnya dibuktikan dengan token rahasia (HMAC). Token di desktop dienkripsi dengan keyring sistem, atau disimpan dengan izin 0600 jika keyring tidak tersedia.
 3. Server notifikasi hanya mendengar di `127.0.0.1` dan notifikasi tidak disimpan ke disk.
 4. Perintah pencocokan di HP hanya bisa dikirim oleh adb.

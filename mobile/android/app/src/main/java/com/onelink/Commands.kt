@@ -41,6 +41,10 @@ object Commands {
         verified(store, intent, "apps", "nonce") ?: return "denied"
         return "ok:" + Base64.encodeToString(Apps.list(context).toByteArray(), Base64.NO_WRAP)
       }
+      "com.onelink.USAGE" -> {
+        verified(store, intent, "usage", "nonce") ?: return "denied"
+        return "ok:" + Base64.encodeToString(UsageLog.json(context).toByteArray(), Base64.NO_WRAP)
+      }
       "com.onelink.APP_ICON" -> {
         val (pkg) = verified(store, intent, "icon", "pkg") ?: return "denied"
         return Apps.icon(context, pkg)?.let { "ok:$it" } ?: "gone"

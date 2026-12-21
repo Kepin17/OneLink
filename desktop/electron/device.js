@@ -532,7 +532,7 @@ export async function pair(serial, show) {
     const token = randomBytes(32).toString('hex');
     await broadcast(serial, 'PAIR', { code, token, id: d.id });
     await on(serial, ['shell', 'am', 'start', '-n', `${PKG}/.MainActivity`]);
-    show(code);
+    show(code, Date.now() + CODE_TTL);
 
     const deadline = Date.now() + CODE_TTL;
     let phoneOk = false;
@@ -1179,6 +1179,13 @@ export async function scan() {
  * jika app HP versi lama, jatuh ke `pm list packages -3` (nama paket saja).
  * Ukuran diambil dari `dumpsys diskstats` (diperbarui sistem secara berkala, bisa sedikit tertinggal).
  */
+export async function usage(serial) {
+  const d = trusted(serial);
+  const r = await sendText(d, 'USAGE', 'usage', { nonce: randomBytes(8).toString('hex') }).catch(() => '');
+  if (!r.startsWith('ok:')) throw new Error(r === 'denied' ? 'HP menolak: perangkat perlu dicocokkan ulang' : 'HP tidak menjawab. Pastikan app oneLink di HP sudah versi terbaru dan terbuka.');
+  return JSON.parse(Buffer.from(r.slice(3), 'base64').toString('utf8'));
+}
+
 export async function listApps(serial) {
   const d = trusted(serial);
   let apps = null;

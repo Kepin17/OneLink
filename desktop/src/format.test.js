@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { batteryLabel, formatDate } from './format.js';
+import { batteryLabel, codeLeft, formatDate } from './format.js';
 import { parseBattery } from '../electron/adb.js';
 
 test('batteryLabel', () => {
@@ -13,4 +13,10 @@ test('batteryLabel', () => {
 test('formatDate', () => {
   assert.match(formatDate(Date.parse('2026-12-20T10:00:00')), /20 Des 2026/);
   assert.equal(formatDate(0), '');
+});
+
+test('codeLeft: sisa waktu kode', () => {
+  assert.equal(codeLeft(60_000, 0), 'Berlaku 1:00');
+  assert.equal(codeLeft(42_100, 0), 'Berlaku 0:43');
+  assert.equal(codeLeft(1000, 5000), 'Kode kedaluwarsa');
 });

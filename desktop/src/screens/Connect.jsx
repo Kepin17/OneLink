@@ -76,7 +76,7 @@ function Hero({ device, count, act }) {
     <View style={{ marginBottom: space.xl }}>
       <View style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 48, rowGap: space.l }}>
         <Waves style={{ top: -14, right: -8, opacity: 0.8 }} />
-        <View style={{ flexGrow: 1, flexBasis: 380, gap: 6 }}>
+        <View style={{ flexGrow: device ? 1 : 0, flexBasis: device ? 380 : 760, gap: 6 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <T style={{ color: color.torii, fontFamily: serif, fontSize: 13, letterSpacing: 4 }}>接続</T>
             <T style={{ color: color.mist, fontSize: 11, fontWeight: '700', letterSpacing: 1.8, textTransform: 'uppercase' }}>{device ? 'Terhubung' : 'Langkah pertama'}</T>
@@ -156,6 +156,27 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
 
   const list = mergeDevices(devices);
 
+  // Tanpa HP aktif, kartu ini pindah ke kolom kanan supaya dua kolom seimbang (bukan kolom kanan kosong)
+  const extras = (
+    <>
+      <Card>
+          <T style={{ fontWeight: '700' }}>Tanpa kabel (Android 11 ke atas)</T>
+          <T style={{ color: color.mist }}>Di HP buka Opsi Pengembang, Proses debug nirkabel, lalu Pasangkan perangkat dengan kode penyambungan.</T>
+          <T style={{ color: color.mist }}>HP tepercaya yang pernah tersambung lewat WiFi akan disambung ulang otomatis selama berada di jaringan yang sama.</T>
+          <View style={row}>
+            <Input value={pairAddr} onChangeText={setPairAddr} placeholder="Alamat pairing, mis. 192.168.1.5:37123" />
+            <Input ref={codeInput} value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
+          </View>
+          <View style={row}>
+            <Input value={addr} onChangeText={setAddr} placeholder="Alamat sambung (opsional)" />
+            <Button title="Pasangkan" disabled={busy || !pairAddr || !code} onPress={() => run(() => link.wifiPair(pairAddr.trim(), code.trim(), addr.trim()), 'Pairing berhasil')} />
+            <Button kind="ghost" title="Sambung saja" disabled={busy || !addr} onPress={() => run(() => link.wifiConnect(addr.trim()), 'Tersambung')} />
+          </View>
+        </Card>
+        <BluetoothPanel />
+    </>
+  );
+
   return (
     <View>
       <Hero device={device} act={act} count={list.filter((d) => d.status === 'ready').length} />
@@ -211,9 +232,10 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
 
       {list.length === 0 && !adbError && !scanning && !found?.length && (
         <Card>
-          <T>Belum ada HP terdeteksi.</T>
-          <T style={{ color: color.mist }}>Lewat kabel: aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP.</T>
-          <T style={{ color: color.mist }}>Lewat WiFi (Android 11+): buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat.</T>
+          <T style={{ fontWeight: '700' }}>Belum ada HP terdeteksi</T>
+          <T style={{ color: color.mist }}><T style={{ color: color.sumi, fontWeight: '700' }}>Lewat kabel: </T>aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP.</T>
+          <T style={{ color: color.mist }}><T style={{ color: color.sumi, fontWeight: '700' }}>Lewat WiFi (Android 11+): </T>buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat.</T>
+          <T style={{ color: color.mist }}><T style={{ color: color.sumi, fontWeight: '700' }}>Tanpa debug: </T>pilih Tanpa debug di atas, lalu cari laptop dari app oneLink di HP.</T>
         </Card>
       )}
 
@@ -270,27 +292,11 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
         );
       })}
 
-      <Card>
-        <T style={{ fontWeight: '700' }}>Tanpa kabel (Android 11 ke atas)</T>
-        <T style={{ color: color.mist }}>Di HP buka Opsi Pengembang, Proses debug nirkabel, lalu Pasangkan perangkat dengan kode penyambungan.</T>
-        <T style={{ color: color.mist }}>HP tepercaya yang pernah tersambung lewat WiFi akan disambung ulang otomatis selama berada di jaringan yang sama.</T>
-        <View style={row}>
-          <Input value={pairAddr} onChangeText={setPairAddr} placeholder="Alamat pairing, mis. 192.168.1.5:37123" />
-          <Input ref={codeInput} value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
-        </View>
-        <View style={row}>
-          <Input value={addr} onChangeText={setAddr} placeholder="Alamat sambung (opsional)" />
-          <Button title="Pasangkan" disabled={busy || !pairAddr || !code} onPress={() => run(() => link.wifiPair(pairAddr.trim(), code.trim(), addr.trim()), 'Pairing berhasil')} />
-          <Button kind="ghost" title="Sambung saja" disabled={busy || !addr} onPress={() => run(() => link.wifiConnect(addr.trim()), 'Tersambung')} />
-        </View>
-      </Card>
-      <BluetoothPanel />
+      {device && extras}
       </View>
-      {device && (
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 440, maxWidth: 760 }}>
-          <ConnectPanels device={device} settings={settings} setSetting={setSetting} act={act} />
-        </View>
-      )}
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 440, maxWidth: 760 }}>
+        {device ? <ConnectPanels device={device} settings={settings} setSetting={setSetting} act={act} /> : extras}
+      </View>
       </View>
     </View>
   );

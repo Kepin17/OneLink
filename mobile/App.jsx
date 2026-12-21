@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import theme from '../shared/theme';
+import { buckets, fmtDuration, summarize } from '../shared/usage';
 
 const { OneLink } = NativeModules;
 
@@ -690,6 +691,71 @@ function Equalizer({ online, s, c }) {
   );
 }
 
+/**
+ * Kartu "Hari ini": waktu layar, baterai dan charger, app terlama. Data dari UsageLog.kt, diambil ulang tiap menit.
+ * Waktu layar dan app butuh izin Akses penggunaan; grafik baterai tidak.
+ */
+function TodayCard({ c, s }) {
+  const [u, setU] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => OneLink.getUsage?.().then((j) => alive && setU(JSON.parse(j))).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!u?.day) return null;
+  const samples = u.samples ?? [];
+  const sum = summarize(samples);
+  const bars = buckets(samples, u.day);
+  const top = (u.apps ?? []).slice(0, 5);
+  return (
+    <View style={{ marginTop: 14, gap: 14 }}>
+      <Text style={s.eyebrow}>統計 · Hari ini</Text>
+      <View style={[s.facts, { marginTop: 0 }]}>
+        <View style={s.fact}>
+          <Text style={s.factLabel}>Layar menyala</Text>
+          <Text style={s.factValue}>{u.screenMs != null ? fmtDuration(u.screenMs) : '–'}</Text>
+        </View>
+        <View style={[s.fact, s.factRule]}>
+          <Text style={s.factLabel}>Mengisi</Text>
+          <Text style={s.factValue}>{sum.sessions ? `${sum.sessions}x · ${fmtDuration(sum.chargeMs)}` : 'Belum'}</Text>
+        </View>
+        <View style={[s.fact, s.factRule]}>
+          <Text style={s.factLabel}>Baterai turun</Text>
+          <Text style={s.factValue}>{samples.length > 1 ? `${sum.drop}%` : '–'}</Text>
+        </View>
+      </View>
+      {/* Grafik 48 kotak (30 menit tiap kotak): hijau saat mengisi */}
+      <View>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 56, gap: 1 }}>
+          {bars.map((b, i) => (
+            <View key={i} style={{ flex: 1, height: b ? Math.max(2, (b.level / 100) * 56) : 2, backgroundColor: b ? (b.charging ? c.matcha : c.mist) : c.line, opacity: b ? 1 : 0.6 }} />
+          ))}
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+          {['00', '06', '12', '18', '24'].map((h) => <Text key={h} style={s.hintSmall}>{h}</Text>)}
+        </View>
+      </View>
+      {u.granted === false && (
+        <View style={s.stepRow}>
+          <Text style={[s.note, s.flex]}>Waktu layar dan app terlama butuh izin Akses penggunaan.</Text>
+          <Act title="Izinkan" onPress={() => OneLink.openUsageAccess()} s={s} arrow />
+        </View>
+      )}
+      {top.map((a) => (
+        <View key={a.pkg} style={{ gap: 4 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={[s.note, s.flex]} numberOfLines={1}>{a.label}</Text>
+            <Text style={s.note}>{fmtDuration(a.ms)}</Text>
+          </View>
+          <View style={{ height: 2, backgroundColor: c.line }}><View style={{ height: 2, width: `${Math.max(4, (a.ms / top[0].ms) * 100)}%`, backgroundColor: c.torii }} /></View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function App() {
   const scheme = useColorScheme();
   const c = scheme === 'dark' ? DARK : LIGHT;
@@ -800,7 +866,7 @@ export default function App() {
     if (!code) return setLanMsg(`${l.name} tidak menjawab. Pastikan Tanpa debug dipilih di halaman Sambung laptop.`);
     setLanMsg(null);
     setAnswered(null);
-    setLanCode({ code, name: l.name });
+    setLanCode({ code, name: l.name, expires: Date.now() + 90_000 }); // laptop menunggu jawaban 90 dtk
   };
   const chooseMode = (m) => {
     if (m === mode) return;
@@ -817,6 +883,15 @@ export default function App() {
     setLanMsg(ok ? null : match ? 'Laptop tidak mencocokkan kode. Coba lagi.' : 'Dibatalkan.');
   };
   const sheetCode = state.code ?? lanCode?.code ?? null;
+  // Sisa waktu kode: detak tiap 500 ms selama lembar kode terbuka
+  const codeEnd = state.code ? state.codeExpires : lanCode?.expires;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!sheetCode) return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, [sheetCode]);
+  const secLeft = codeEnd ? Math.max(0, Math.ceil((codeEnd - Date.now()) / 1000)) : null;
   const waiting = sheetCode && answered === null;
   const paired = state.paired;
   // Dipasangkan belum tentu tersambung: laptop bisa mati atau kabel/WiFi putus. Status ini diperiksa di latar oleh app.
@@ -837,6 +912,15 @@ export default function App() {
   const total = perms.length;
   const model = device.Model ?? 'HP ini';
   const lowBattery = state.battery >= 0 && state.battery <= 15;
+  // Kesehatan baterai: hanya yang dilaporkan HP yang ditampilkan
+  const HEALTH = { good: 'Baik', overheat: 'Terlalu panas', dead: 'Rusak', overvoltage: 'Tegangan berlebih', cold: 'Terlalu dingin', failure: 'Gagal' };
+  const batBad = !['good', 'unknown', undefined].includes(state.batHealth);
+  const hasTemp = typeof state.batTemp === 'number' && state.batTemp > -100;
+  const hasHealth = state.batHealth && state.batHealth !== 'unknown';
+  // Persen kesehatan: nilai resmi HP (Android 14+) jika ada, kalau tidak perkiraan kapasitas penuh / kapasitas desain
+  const estPct = state.batDesign > 0 && state.batFull > 0 ? Math.min(100, Math.round((state.batFull / state.batDesign) * 100)) : 0;
+  const healthPct = state.batSoh > 0 ? state.batSoh : estPct;
+  const showBat = hasHealth || hasTemp || state.batCycles >= 0 || healthPct > 0;
 
   const offlineBand = paired && !online && link !== 'unknown' ? (
     <View style={s.lostBand}>
@@ -905,6 +989,39 @@ export default function App() {
                 </View>
               )}
   
+              {showBat && (
+                <View style={s.facts}>
+                  {!paired && state.battery >= 0 && (
+                    <View style={s.fact}>
+                      <Text style={s.factLabel}>Baterai</Text>
+                      <Text style={[s.factValue, lowBattery && { color: c.torii }]}>{state.battery}%</Text>
+                    </View>
+                  )}
+                  {(hasHealth || healthPct > 0) && (
+                    <View style={[s.fact, !paired && state.battery >= 0 && s.factRule]}>
+                      <Text style={s.factLabel}>{healthPct > 0 && state.batSoh <= 0 ? 'Kesehatan (perkiraan)' : 'Kesehatan'}</Text>
+                      <Text style={[s.factValue, batBad && { color: c.torii }]}>
+                        {[hasHealth ? HEALTH[state.batHealth] ?? '–' : null, healthPct > 0 ? `${healthPct}%` : null].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                  )}
+                  {hasTemp && (
+                    <View style={[s.fact, s.factRule]}>
+                      <Text style={s.factLabel}>Suhu</Text>
+                      <Text style={s.factValue}>{`${state.batTemp.toFixed(1)}°C`}</Text>
+                    </View>
+                  )}
+                  {state.batCycles >= 0 && (
+                    <View style={[s.fact, s.factRule]}>
+                      <Text style={s.factLabel}>Siklus</Text>
+                      <Text style={s.factValue}>{state.batCycles}</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              <TodayCard c={c} s={s} />
+
               {paired ? (
                 <View style={s.facts}>
                   <View style={s.fact}>
@@ -1199,6 +1316,11 @@ export default function App() {
                   </Rise>
                 ))}
               </View>
+              {secLeft !== null && (
+                <Text style={[s.note, s.center, secLeft === 0 && { color: c.torii }]}>
+                  {secLeft ? `Berlaku ${Math.floor(secLeft / 60)}:${String(secLeft % 60).padStart(2, '0')}` : 'Kode kedaluwarsa'}
+                </Text>
+              )}
               {waiting ? (
                 <View style={s.codeActions}>
                   <View style={s.flex}><Button kind="ghost" title="Tidak cocok" onPress={() => answer(false)} s={s} /></View>

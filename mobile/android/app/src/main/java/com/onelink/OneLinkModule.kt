@@ -242,11 +242,23 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   }
 
   @ReactMethod
+  fun getUsage(promise: Promise) {
+    Thread { promise.resolve(runCatching { UsageLog.json(context) }.getOrDefault("{}")) }.start()
+  }
+
+  /** Buka Setelan Akses penggunaan (izin khusus, tidak ada dialog izin biasa). */
+  @ReactMethod
+  fun openUsageAccess() {
+    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
+  @ReactMethod
   fun getState(promise: Promise) {
     val store = Store(context)
     val listeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: ""
     promise.resolve(Arguments.createMap().apply {
       putString("code", store.pendingCode)
+      putDouble("codeExpires", store.codeExpires.toDouble())
       putBoolean("usbDebug", Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1)
       putBoolean("paired", store.token != null)
       putBoolean("notifications", listeners.contains("${context.packageName}/"))
@@ -256,6 +268,33 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       val battery = context.getSystemService(BatteryManager::class.java)
       putInt("battery", battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
       putBoolean("charging", battery?.isCharging == true)
+      // Kesehatan baterai: tiap nilai -1 atau "unknown" jika HP tidak melaporkannya. runCatching: galat di sini tidak boleh menjatuhkan seluruh status
+      runCatching {
+        val bi = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        putString("batHealth", when (bi?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)) {
+          BatteryManager.BATTERY_HEALTH_GOOD -> "good"
+          BatteryManager.BATTERY_HEALTH_OVERHEAT -> "overheat"
+          BatteryManager.BATTERY_HEALTH_DEAD -> "dead"
+          BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "overvoltage"
+          BatteryManager.BATTERY_HEALTH_COLD -> "cold"
+          BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "failure"
+          else -> "unknown"
+        })
+        putDouble("batTemp", (bi?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE).let { if (it == Int.MIN_VALUE) -1000.0 else it / 10.0 })
+        // Siklus pengisian dan persen kesehatan: hanya Android 14 ke atas, dan hanya jika pabrikan mengisinya
+        putInt("batCycles", if (Build.VERSION.SDK_INT >= 34) (bi?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) ?: -1).let { if (it > 0) it else -1 } else -1)
+        // Kapasitas desain (PowerProfile, API tersembunyi: bisa gagal) dan kapasitas penuh perkiraan dari muatan sekarang / persen.
+        // Pabrikan tertentu (mis. Samsung) mengisi muatan dari persen x desain, jadi perkiraan ini bisa selalu mendekati 100%.
+        val design = runCatching {
+          val pp = Class.forName("com.android.internal.os.PowerProfile")
+          (pp.getMethod("getBatteryCapacity").invoke(pp.getConstructor(android.content.Context::class.java).newInstance(context)) as Double)
+        }.getOrDefault(-1.0)
+        val counter = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: 0
+        val lvl = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        putDouble("batDesign", design)
+        putDouble("batFull", if (counter > 0 && lvl >= 20) counter / 1000.0 / (lvl / 100.0) else -1.0)
+        putInt("batSoh", if (Build.VERSION.SDK_INT >= 34) (battery?.getIntProperty(10 /* BATTERY_PROPERTY_STATE_OF_HEALTH, belum ada di stub SDK */)?.takeIf { it in 1..100 } ?: -1) else -1)
+      }
       putBoolean("answerCalls", Calls.canAnswer(context))
       putBoolean("postNotifications", android.os.Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)

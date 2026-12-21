@@ -6,7 +6,7 @@ import { Button, Enso, Logo, T, THEMES, applyTheme, color, loadTheme, motion, ra
 import { Splash } from './Art.jsx';
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
-import { batteryLabel } from './format.js';
+import { batteryLabel, codeLeft } from './format.js';
 import { mergeDevices } from './devices.js';
 import { addHistory, mergeNote } from './notes.js';
 
@@ -18,6 +18,7 @@ const Sms = lazy(() => import('./screens/Sms.jsx'));
 const Apps = lazy(() => import('./screens/Apps.jsx'));
 const Notifications = lazy(() => import('./screens/Notifications.jsx'));
 const Shortcuts = lazy(() => import('./screens/Shortcuts.jsx'));
+const Stats = lazy(() => import('./screens/Stats.jsx'));
 
 // [kanji, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
 const PAGES = [
@@ -28,11 +29,12 @@ const PAGES = [
   ['文', 'SMS', Sms, true],
   ['器', 'Aplikasi', Apps],
   ['通知', 'Notifikasi', Notifications],
+  ['統計', 'Statistik', Stats],
   ['便利', 'Pintasan', Shortcuts],
 ];
 const ITEM = 52;
 // Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
-const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880 };
+const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880, Statistik: 880 };
 const link = window.oneLink;
 
 const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
@@ -85,6 +87,13 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [notes, setNotes] = useState([]);
   const [code, setCode] = useState(null);
+  const [codeEnd, setCodeEnd] = useState(0); // kapan kode pencocokan kedaluwarsa (ms)
+  const [tick, setTick] = useState(0); // detak tiap 500 ms supaya hitung mundur bergerak
+  useEffect(() => {
+    if (!code) return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, [code]);
   const [agreed, setAgreed] = useState(false);
   const [lanPair, setLanPair] = useState(null); // {phoneId, model}: pencocokan lewat WiFi (mode Tanpa debug)
   const [toast, setToast] = useState(null);
@@ -120,14 +129,16 @@ export default function App() {
         setSessions(sessions);
         if (error) setToast(error);
       }),
-      link.on('code', (c) => {
+      link.on('code', ({ code: c, expires }) => {
         setAgreed(false);
         setLanPair(null);
+        setCodeEnd(expires);
         setCode(c);
       }),
-      link.on('lan-code', ({ phoneId, model, code: c }) => {
+      link.on('lan-code', ({ phoneId, model, code: c, expires }) => {
         setAgreed(false);
         setLanPair({ phoneId, model });
+        setCodeEnd(expires);
         setCode(c);
       }),
       link.on('lan-code-done', ({ ok }) => {
@@ -303,6 +314,7 @@ export default function App() {
                 </View>
               ))}
             </View>
+            <T data-tick={tick} style={{ color: Date.now() >= codeEnd ? color.torii : color.mist, fontVariant: ['tabular-nums'] }}>{codeLeft(codeEnd)}</T>
             {agreed && <T style={{ color: color.matcha }}>Menunggu persetujuan di HP…</T>}
             <View style={{ flexDirection: 'row', gap: 12 }}>
               <Button kind="ghost" title="Tidak cocok" onPress={() => {

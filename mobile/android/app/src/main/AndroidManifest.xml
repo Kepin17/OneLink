@@ -1,6 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Statistik hari ini (waktu layar, app terlama): izin khusus, dinyalakan pengguna di Setelan Akses penggunaan -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- SMS di desktop: diminta saat pengguna menekan Izinkan SMS di app -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -93,6 +95,14 @@
       <!-- Mode Tanpa debug -->
       <receiver android:name=".BootReceiver" android:exported="false">
         <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+      </receiver>
+      <!-- Catat baterai saat charger dicolok atau dicabut, dan tiap ~15 menit (UsageLog) -->
+      <receiver android:name=".UsageReceiver" android:exported="false">
+        <intent-filter>
+          <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+          <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+          <action android:name="com.onelink.USAGE_TICK" />
+        </intent-filter>
       </receiver>
       <service android:name=".LanService" android:exported="false" android:foregroundServiceType="connectedDevice" />
       <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaProjection" />

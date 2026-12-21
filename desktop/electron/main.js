@@ -105,7 +105,7 @@ function setLanEnabled(on) {
       tokenFor: (id) => (dev.knownLan(id) ? dev.getToken(id) : null),
       onPairRequest: ({ phoneId, model, code }) => {
         window?.show();
-        send('lan-code', { phoneId, model, code });
+        send('lan-code', { phoneId, model, code, expires: Date.now() + 90_000 }); // sama dengan batas waktu di lan.js
       },
       onPaired: (p) => dev.lanPaired(p),
       onPairDone: ({ ok }) => send('lan-code-done', { ok }),
@@ -321,7 +321,7 @@ const isMuted = (n) => loadSettings().mutedApps.some((x) => x === n.pkg || x ===
 // Hanya fungsi di daftar ini yang bisa dipanggil antarmuka
 const api = {
   state: () => ({ devices: [...dev.devices.values()], sessions: dev.sessions(), adbError: dev.adbError }),
-  pair: (serial) => dev.pair(serial, (code) => send('code', code)),
+  pair: (serial) => dev.pair(serial, (code, expires) => send('code', { code, expires })),
   answerPairing: dev.answerPairing,
   // Putus manual (Lupakan) bukan "pengguna menjauh": tahan kunci otomatis sampai HP terdeteksi lagi
   forget: async (serial) => { const r = await dev.forget(serial); lockState = { held: true }; return r; },
@@ -381,6 +381,7 @@ const api = {
   showCamera: () => features?.showCamera(),
   screenshotToClipboard: dev.screenshotToClipboard,
   listApps: dev.listApps,
+  usage: dev.usage,
   appIcon: dev.appIcon,
   closeApp: dev.closeApp,
   appAction: dev.appAction,
