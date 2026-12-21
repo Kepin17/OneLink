@@ -1,10 +1,10 @@
 // HP sebagai touchpad dan keyboard laptop.
 // HP mengirim paket JSON berisi daftar kejadian lewat aliran "input" (stream.js); di sini kejadian itu
-// diperiksa lalu dijalankan dengan alat sistem: xdotool (Linux X11), ydotool (Linux Wayland, butuh ydotoold)
-// atau satu proses PowerShell yang tetap hidup memanggil SendInput (Windows).
+// diperiksa lalu dijalankan: xdotool (Linux X11), keyboard dan mouse virtual lewat /dev/uinput dengan python3 (Linux Wayland,
+// tanpa paket tambahan) atau satu proses PowerShell yang tetap hidup memanggil SendInput (Windows).
 // Tidak mengimpor electron supaya bisa diuji (lihat input.test.js).
 
-/** Tombol dan pintasan yang boleh dikirim HP. x: nama xdotool, l: kode tombol Linux (ydotool), w: kode VK Windows. */
+/** Tombol dan pintasan yang boleh dikirim HP. x: nama xdotool, l: kode tombol Linux (uinput), w: kode VK Windows. */
 export const KEYS = {
   enter: { x: 'Return', l: [28], w: [0x0d] },
   backspace: { x: 'BackSpace', l: [14], w: [0x08] },
@@ -97,22 +97,80 @@ export function xdotoolArgs(e) {
   }
 }
 
-/** Argumen ydotool 1.x untuk satu kejadian (Wayland). */
-export function ydotoolArgs(e) {
-  const code = { left: 0, right: 1, middle: 2 }[e.b];
+// ---------- Linux Wayland: mouse dan keyboard virtual lewat /dev/uinput ----------
+
+/**
+ * Proses python3 yang tetap hidup: membuat satu perangkat mouse+keyboard virtual lalu membaca perintah per baris dari stdin:
+ * R dx dy (gerak), W vertikal horizontal (roda), B kode nilai (tombol mouse), K kode nilai (tombol keyboard).
+ * Izin /dev/uinput datang dari aturan udev "uaccess" untuk pengguna yang masuk. Perangkat hilang sendiri saat stdin ditutup.
+ */
+export const UINPUT_SCRIPT = `
+import fcntl, os, struct, sys, time
+fd = os.open('/dev/uinput', os.O_WRONLY)
+def io(request, value): fcntl.ioctl(fd, request, value)
+io(0x40045564, 1)                      # UI_SET_EVBIT EV_KEY
+io(0x40045564, 2)                      # UI_SET_EVBIT EV_REL
+for key in list(range(1, 249)) + [272, 273, 274]:
+    io(0x40045565, key)                # UI_SET_KEYBIT: semua tombol keyboard dan tiga tombol mouse
+for rel in (0, 1, 6, 8):
+    io(0x40045566, rel)                # UI_SET_RELBIT: x, y, roda horizontal, roda vertikal
+os.write(fd, struct.pack('80s4HI256i', b'oneLink touchpad', 3, 1, 1, 1, 0, *[0] * 256))
+io(0x5501, 0)                          # UI_DEV_CREATE
+time.sleep(0.5)                        # tunggu compositor mengenali perangkat baru
+print('siap', flush=True)
+def send(kind, code, value):
+    os.write(fd, struct.pack('llHHi', 0, 0, kind, code, value))
+for line in sys.stdin:
+    parts = line.split()
+    if not parts:
+        continue
+    op, a = parts[0], [int(x) for x in parts[1:]]
+    if op == 'R':
+        send(2, 0, a[0]); send(2, 1, a[1])
+    elif op == 'W':
+        if a[0]: send(2, 8, a[0])
+        if a[1]: send(2, 6, a[1])
+    elif op in ('B', 'K'):
+        send(1, a[0], a[1])
+    send(0, 0, 0)
+`;
+
+const SHIFT = 42;
+const SYMBOLS = {
+  '-': [12, 0], '=': [13, 0], '[': [26, 0], ']': [27, 0], ';': [39, 0], "'": [40, 0], '`': [41, 0], '\\': [43, 0], ',': [51, 0], '.': [52, 0], '/': [53, 0], ' ': [57, 0],
+  _: [12, 1], '+': [13, 1], '{': [26, 1], '}': [27, 1], ':': [39, 1], '"': [40, 1], '~': [41, 1], '|': [43, 1], '<': [51, 1], '>': [52, 1], '?': [53, 1],
+  '!': [2, 1], '@': [3, 1], '#': [4, 1], $: [5, 1], '%': [6, 1], '^': [7, 1], '&': [8, 1], '*': [9, 1], '(': [10, 1], ')': [11, 1],
+};
+const ROWS = [['1234567890', 2], ['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 44]];
+
+/** [kode tombol, perlu Shift] untuk satu karakter ASCII (tata letak US), atau null jika tidak bisa diketik. */
+export function charKey(ch) {
+  if (Object.hasOwn(SYMBOLS, ch)) return SYMBOLS[ch];
+  const lower = ch.toLowerCase();
+  for (const [row, first] of ROWS) {
+    const i = row.indexOf(lower);
+    if (i >= 0) return [first + i, lower === ch ? 0 : 1];
+  }
+  return null;
+}
+
+/** Baris perintah untuk proses uinput dari satu kejadian ('' jika tidak ada). Gulir: roda Linux positif = ke atas, jadi dibalik. */
+export function uinputLines(e) {
+  const btn = { left: 272, right: 273, middle: 274 }[e.b];
   switch (e.t) {
-    case 'm': return ['mousemove', '-x', String(e.x), '-y', String(e.y)];
-    case 'c': return ['click', '-r', String(e.n), `0x${(0xc0 + code).toString(16)}`];
-    case 'd': return ['click', `0x${(0x40 + code).toString(16)}`];
-    case 'u': return ['click', `0x${(0x80 + code).toString(16)}`];
-    // Roda Linux: nilai positif = ke atas, jadi arah dibalik
-    case 's': return ['mousemove', '-w', '-x', String(e.x), '-y', String(-e.y)];
-    case 'k': {
-      const codes = KEYS[e.k].l;
-      return ['key', ...codes.map((c) => `${c}:1`), ...[...codes].reverse().map((c) => `${c}:0`)];
-    }
-    case 'txt': return ['type', '--', e.s];
-    default: return null;
+    case 'm': return `R ${e.x} ${e.y}`;
+    case 'c': return Array.from({ length: e.n }, () => `B ${btn} 1\nB ${btn} 0`).join('\n');
+    case 'd': return `B ${btn} 1`;
+    case 'u': return `B ${btn} 0`;
+    case 's': return `W ${-e.y} ${e.x}`;
+    case 'k': return [...KEYS[e.k].l.map((c) => `K ${c} 1`), ...[...KEYS[e.k].l].reverse().map((c) => `K ${c} 0`)].join('\n');
+    case 'txt': return [...e.s].map((ch) => {
+      const k = charKey(ch);
+      if (!k) return '';
+      const [code, shift] = k;
+      return [shift && `K ${SHIFT} 1`, `K ${code} 1`, `K ${code} 0`, shift && `K ${SHIFT} 0`].filter(Boolean).join('\n');
+    }).filter(Boolean).join('\n');
+    default: return '';
   }
 }
 
@@ -154,29 +212,30 @@ public static class OL {
 "@
 `;
 
-/** Alat yang dipakai di sistem ini: 'xdotool' | 'ydotool' | 'powershell' | null. */
+/** Alat yang dipakai di sistem ini: 'xdotool' | 'uinput' | 'powershell' | null. */
 export function inputTool(platform, env) {
   if (platform === 'win32') return 'powershell';
   if (platform !== 'linux') return null;
   const wayland = env.XDG_SESSION_TYPE === 'wayland' || (!!env.WAYLAND_DISPLAY && !env.DISPLAY);
-  return wayland ? 'ydotool' : 'xdotool';
+  return wayland ? 'uinput' : 'xdotool';
 }
 
 /** Pesan jika alatnya belum terpasang. */
 export function missingToolMessage(tool) {
-  if (tool === 'ydotool') return 'Touchpad dari HP butuh ydotool dan ydotoold berjalan (Wayland). Pasang: sudo apt install ydotool';
+  if (tool === 'uinput') return 'Touchpad dari HP di Wayland butuh python3 dan izin menulis /dev/uinput (biasanya sudah ada untuk pengguna yang masuk).';
   if (tool === 'xdotool') return 'Touchpad dari HP butuh xdotool. Pasang: sudo apt install xdotool';
   return 'Touchpad dari HP belum didukung di sistem ini';
 }
 
 /**
- * Penjalan kejadian. Linux: satu proses alat per kejadian, berurutan; gerakan yang datang selagi alat
- * berjalan digabung, jadi penunjuk tidak tertinggal. Windows: baris dikirim ke PowerShell yang tetap hidup.
+ * Penjalan kejadian. X11: satu proses xdotool per kejadian, berurutan; gerakan yang datang selagi alat berjalan digabung,
+ * jadi penunjuk tidak tertinggal. Wayland dan Windows: baris dikirim ke satu proses yang tetap hidup (python3 uinput, PowerShell).
  * deps: { platform, env, spawn(cmd, args, opts), onError(message) }
  */
 export function createInputDriver({ platform, env, spawn, onError = () => {} }) {
   const tool = inputTool(platform, env);
   let ps = null;
+  let helper = null; // Wayland: proses python3 uinput
   let pending = [];
   let busy = false;
   let reported = false;
@@ -191,7 +250,7 @@ export function createInputDriver({ platform, env, spawn, onError = () => {} }) 
     if (busy) return;
     const e = pending.shift();
     if (!e) return;
-    const args = tool === 'xdotool' ? xdotoolArgs(e) : ydotoolArgs(e);
+    const args = xdotoolArgs(e);
     if (!args?.length) return next();
     busy = true;
     let child;
@@ -230,6 +289,24 @@ export function createInputDriver({ platform, env, spawn, onError = () => {} }) 
         if (lines.length) ps.stdin.write(`${lines.join('\n')}\n`);
         return;
       }
+      if (tool === 'uinput') {
+        if (Date.now() < missingUntil) return;
+        if (!helper || helper.exitCode !== null) {
+          const h = spawn('python3', ['-I', '-u', '-c', UINPUT_SCRIPT], { stdio: ['pipe', 'ignore', 'ignore'] });
+          helper = h;
+          const dead = () => {
+            if (helper === h) helper = null;
+            missingUntil = Date.now() + 30_000; // gagal (tanpa python3 atau izin): jangan dicoba tiap gerakan
+            fail(missingToolMessage('uinput'));
+          };
+          h.on('error', dead);
+          h.on('exit', (code) => code && dead());
+          h.stdin.on('error', () => {});
+        }
+        const lines = coalesce(events).map(uinputLines).filter(Boolean);
+        if (lines.length) helper.stdin.write(`${lines.join('\n')}\n`);
+        return;
+      }
       if (Date.now() < missingUntil) return;
       pending = coalesce([...pending, ...events]);
       next();
@@ -238,6 +315,8 @@ export function createInputDriver({ platform, env, spawn, onError = () => {} }) 
       pending = [];
       if (ps && ps.exitCode === null) ps.stdin.end();
       ps = null;
+      if (helper && helper.exitCode === null) helper.stdin.end();
+      helper = null;
     },
   };
 }

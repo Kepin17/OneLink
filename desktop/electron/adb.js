@@ -350,3 +350,15 @@ export const QUALITY = {
   tajam: ['--video-bit-rate=12M'],
 };
 export const qualityArgs = (q) => QUALITY[q] ?? QUALITY.seimbang;
+
+/** Serial WiFi: ip:port atau nama mDNS adb-xxx._adb-tls-connect. Kabel USB tidak punya titik dua. */
+export const isWifiSerial = (serial) => serial.includes(':') || serial.includes('_adb');
+
+/**
+ * Penyangga jitter. Kabel: nol penyangga (delay terendah). WiFi: paket datang tak rata, jadi video
+ * ditahan 40 ms dan suara 120 ms; tanpa ini gambar patah dan suara berderak. Harga: delay naik sedikit.
+ */
+export const transportArgs = (serial) => (isWifiSerial(serial) ? ['--video-buffer=40', '--audio-buffer=120'] : []);
+
+/** scrcpy keluar dengan kode 2 saat HP terputus mendadak (WiFi hilang, kabel tersenggol). */
+export const SCRCPY_DISCONNECTED = 2;

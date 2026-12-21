@@ -6,6 +6,9 @@ import android.net.Uri
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.LifecycleEventListener
 import android.os.BatteryManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.WindowManager
 import java.util.concurrent.Executors
 import android.content.Intent
@@ -102,6 +105,27 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   fun setAutoShot(on: Boolean) {
     Store(context).autoShot = on
     ShotWatch.sync(context)
+  }
+
+  /**
+   * Getaran halus. kind: tick (paling ringan), tap, double, heavy. Memakai efek bawaan Android 10 ke atas (terasa tajam
+   * seperti haptic asli); di HP lama jatuh ke getar singkat. Mengikuti pengaturan getar HP dan mode Jangan Ganggu.
+   */
+  @ReactMethod
+  fun haptic(kind: String) {
+    val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+    if (!vibrator.hasVibrator()) return
+    val effect = if (Build.VERSION.SDK_INT >= 29) {
+      VibrationEffect.createPredefined(when (kind) {
+        "tick" -> VibrationEffect.EFFECT_TICK
+        "double" -> VibrationEffect.EFFECT_DOUBLE_CLICK
+        "heavy" -> VibrationEffect.EFFECT_HEAVY_CLICK
+        else -> VibrationEffect.EFFECT_CLICK
+      })
+    } else {
+      VibrationEffect.createOneShot(if (kind == "heavy") 30L else 12L, VibrationEffect.DEFAULT_AMPLITUDE)
+    }
+    vibrator.vibrate(effect)
   }
 
   /** Mulai touchpad. Hasil: null jika siap, selain itu alasan (mis. belum diizinkan di laptop). */

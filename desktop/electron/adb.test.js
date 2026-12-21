@@ -224,6 +224,12 @@ test('appWindowArgs dan screenArgs', () => {
   assert.deepEqual(a.screenArgs(false), []);
 });
 
+test('transportArgs: penyangga hanya untuk WiFi', () => {
+  assert.deepEqual(a.transportArgs('RRGL105S34A'), []);
+  assert.deepEqual(a.transportArgs('192.168.1.5:5555'), ['--video-buffer=40', '--audio-buffer=120']);
+  assert.equal(a.isWifiSerial('adb-X._adb-tls-connect._tcp'), true);
+});
+
 test('qualityArgs', () => {
   assert.deepEqual(a.qualityArgs('hemat'), ['--max-size=1024', '--video-bit-rate=3M', '--max-fps=30']);
   assert.deepEqual(a.qualityArgs('aneh'), a.QUALITY.seimbang);

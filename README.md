@@ -42,7 +42,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
     - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.
     - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi; bisa juga membuka kunci saat HP kembali.
     - **OTP otomatis** (pilihan, mati secara bawaan): kode OTP dari notifikasi HP langsung disalin ke clipboard laptop dan dihapus setelah 30 detik.
-34. **Touchpad dan keyboard dari HP** (mati secara bawaan, nyalakan di Pintasan): di app HP buka Remote, Touchpad. Satu jari menggerakkan penunjuk (makin cepat makin jauh), ketuk untuk klik, ketuk lalu ketuk-tahan untuk menyeret; dua jari menggulir, ketuk dua jari untuk klik kanan. Ada keyboard dan tombol Esc, Tab, panah, Salin, Tempel, Batal, Alt+Tab. Linux lewat `xdotool` (X11) atau `ydotool` dengan ydotoold (Wayland), Windows lewat SendInput tanpa pasang apa pun.
+34. **Touchpad dan keyboard dari HP** (mati secara bawaan, nyalakan di Pintasan): di app HP buka Remote, Touchpad. Satu jari menggerakkan penunjuk (makin cepat makin jauh), ketuk untuk klik, ketuk lalu ketuk-tahan untuk menyeret; dua jari menggulir, ketuk dua jari untuk klik kanan. Ada keyboard dan tombol Esc, Tab, panah, Salin, Tempel, Batal, Alt+Tab. Jika sambungan putus selagi pad terbuka (app laptop dimulai ulang, laptop tidur, WiFi sempat putus), HP menyambung ulang sendiri. Linux lewat `xdotool` (X11) atau mouse dan keyboard virtual `/dev/uinput` dengan `python3` (Wayland, tanpa paket tambahan; huruf, angka dan tanda baca tata letak US), Windows lewat SendInput tanpa pasang apa pun.
 35. **Peringatan baterai HP** di laptop: hampir habis (10, 15, 20 atau 30%) dan penuh saat diisi (80, 90 atau 100%), sekali per kejadian, juga saat jendela oneLink diperkecil.
 36. **Screenshot otomatis ke laptop** (mati secara bawaan, nyalakan di app HP: Atur): setiap screenshot HP langsung ada di clipboard laptop, siap di-paste. Disimpan sementara di Gambar/oneLink Screenshot dan dihapus otomatis setelah 24 jam; hanya file di folder itu yang dihapus.
 37. **Scan dokumen ke PDF** (tab Kirim di app HP): pemindai dokumen Google memotong dan meluruskan halaman otomatis, bisa beberapa halaman, lalu PDF-nya masuk ke Unduhan/oneLink di laptop. Butuh Layanan Google Play.
@@ -51,6 +51,8 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 40. **Jalan di latar**: menutup jendela oneLink hanya menyembunyikannya, jadi sambungan HP, notifikasi, clipboard, mirror dan equalizer tetap jalan. Ikon oneLink di tray (dekat jam) membuka jendelanya lagi atau memilih **Keluar** untuk benar-benar menutup. Membuka oneLink lagi dari menu aplikasi juga menampilkan jendela yang tersembunyi.
 41. **Tampilan responsif**: di bawah 900 px lebar jendela, bilah samping menjadi rel ikon (kanji, pemutar musik disembunyikan, tombol tema di bawah); di bawah 640 px jarak dirapatkan. Jendela bisa diperkecil sampai 520 px.
 42. **Bluetooth laptop**: halaman Sambung menampilkan perangkat Bluetooth yang sedang tersambung ke laptop (headset, speaker, mouse, keyboard, HP) dengan persen baterainya jika perangkat melaporkan, diperbarui tiap 30 detik. Linux lewat `bluetoothctl` (BlueZ); Windows dan macOS belum.
+43. **Getaran halus (haptic) di HP**: tiap tombol di app bergetar singkat saat disentuh; di touchpad ada getaran berbeda untuk ketuk, klik kanan (dua kali), mulai menyeret (berat), dan tiap langkah gulir (ringan). Memakai efek bawaan Android 10 ke atas dan mengikuti pengaturan getar HP.
+44. **Mirroring lebih stabil di WiFi**: lewat WiFi, scrcpy memakai penyangga video 40 ms dan suara 120 ms supaya gambar tidak patah dan suara tidak berderak; lewat kabel penyangga nol agar delay terendah. Jika HP terputus mendadak (WiFi hilang atau kabel tersenggol), mirroring menyambung ulang sendiri sampai 3 kali. Tutup jendela atau tombol Berhenti tidak memicu sambung ulang.
 
 Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofon dan webcam harus dinyalakan dari app HP yang sedang terbuka, karena Android melarang mikrofon dan kamera dimulai dari latar.
 
@@ -167,3 +169,7 @@ cd desktop && npm test
 ```
 
 `npm test` juga memeriksa sintaks semua file desktop (termasuk nama yang dideklarasikan dua kali) dan membuka aplikasi Electron sungguhan sekali untuk memastikan tidak crash saat mulai. Di Linux tanpa layar, uji buka aplikasi memakai `xvfb-run` jika ada, dan dilewati jika tidak.
+
+## Unduhan
+
+Folder `download/` (tidak ikut git, ukurannya besar) berisi `oneLink.apk` untuk HP, `oneLink-Setup-Windows.exe` untuk Windows 10 atau 11 (x64), dan `oneLink-Linux.AppImage`, plus `SHA256SUMS.txt` untuk memeriksa berkas. Installer Windows dibangun dengan `npm run dist:win` di folder `desktop` (wine terpasang) dan belum ditandatangani, jadi Windows SmartScreen akan menampilkan peringatan: pilih Informasi lebih lanjut, lalu Tetap jalankan. Fitur khusus Windows (tray, Bluetooth, mikrofon dan kamera virtual) belum diuji di Windows asli.

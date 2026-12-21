@@ -4,13 +4,20 @@
 // Mode presentasi (ganti slide, timer, catatan, laser) ada di layar Presenter di bawah.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, NativeModules, PermissionsAndroid, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  AccessibilityInfo, Animated, NativeModules, PermissionsAndroid, Platform, Pressable as RNPressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
   useColorScheme,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import theme from '../shared/theme';
 
 const { OneLink } = NativeModules;
+
+/** Getaran halus (haptic): 'tick' paling ringan, 'tap', 'double', 'heavy'. Mengikuti pengaturan getar HP. */
+const buzz = (kind = 'tap') => OneLink.haptic?.(kind);
+/** Pressable biasa dengan getaran 'tap' saat disentuh. Matikan di satu tombol dengan haptic={false}. */
+const Pressable = ({ onPressIn, haptic = true, ...props }) => (
+  <RNPressable {...props} onPressIn={(e) => { if (haptic) buzz('tap'); onPressIn?.(e); }} />
+);
 const { space, motion } = theme;
 
 // Palet gelap sama dengan variabel --c-* di desktop (styles.css)
@@ -392,6 +399,7 @@ function Touchpad({ onClose, online, s, c }) {
     if (Date.now() - st.lastTap < 280 && p.n === 1) {
       st.drag = true;
       setDragging(true);
+      buzz('heavy');
       push({ t: 'd', b: 'left' });
     }
   };
@@ -407,7 +415,7 @@ function Touchpad({ onClose, online, s, c }) {
       // Dua jari: gulir, satu langkah tiap 16 px, arah seperti layar sentuh (geser ke atas = turun)
       st.sy -= dy;
       const steps = Math.trunc(st.sy / 16);
-      if (steps) { push({ t: 's', x: 0, y: steps }); st.sy -= steps * 16; }
+      if (steps) { push({ t: 's', x: 0, y: steps }); st.sy -= steps * 16; buzz('tick'); }
       return;
     }
     const speed = Math.hypot(dx, dy);
@@ -420,10 +428,12 @@ function Touchpad({ onClose, online, s, c }) {
     const quick = Date.now() - st.start < 220 && st.moved < 12;
     if (st.drag) {
       push({ t: 'u', b: 'left' });
+      buzz('tap');
       st.drag = false;
       setDragging(false);
     } else if (quick) {
       push({ t: 'c', b: st.maxTouches >= 2 ? 'right' : 'left', n: 1 });
+      buzz(st.maxTouches >= 2 ? 'double' : 'tap');
       if (st.maxTouches < 2) st.lastTap = Date.now();
     }
     st.last = null;

@@ -50,7 +50,7 @@ export function serveStream(req, res, { token, kind, onPacket, accept = () => nu
   });
   req.on('data', (c) => {
     if (closed) return;
-    try { reader.push(c); } catch { finish(); end(400); req.destroy(); }
+    try { reader.push(c); } catch (e) { console.error(`aliran ${kind} ditutup: ${e.message}`); finish(); end(400); req.destroy(); }
   });
   req.on('end', () => { finish(); end(204); });
   req.on('close', finish);

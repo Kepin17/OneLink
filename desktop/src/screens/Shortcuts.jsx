@@ -202,7 +202,7 @@ function PhoneTools({ settings, setSetting, act }) {
         <View style={{ flex: 1 }} />
         {input.error ? <Hint style={{ color: color.torii }}>{input.error}</Hint>
           : !input.tool ? <Hint>Belum didukung di sistem ini; tersedia untuk Linux dan Windows.</Hint>
-            : input.tool !== 'powershell' && <Hint style={{ fontSize: 12.5 }}>Linux memakai {input.tool === 'ydotool' ? 'ydotool dengan ydotoold berjalan (Wayland)' : 'xdotool (X11)'}.</Hint>}
+            : input.tool !== 'powershell' && <Hint style={{ fontSize: 12.5 }}>Linux memakai {input.tool === 'uinput' ? 'keyboard dan mouse virtual /dev/uinput lewat python3 (Wayland)' : 'xdotool (X11)'}.</Hint>}
       </Sheet>
 
       <Sheet title="Peringatan baterai HP" aside={<State on={battery.enabled} text={battery.enabled ? 'Nyala' : 'Mati'} />}>

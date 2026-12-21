@@ -599,7 +599,7 @@ export const wifiConnect = async (address) => {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const isWifiSerial = (serial) => serial.includes(':') || serial.includes('_adb');
+const isWifiSerial = A.isWifiSerial;
 
 /** IP WiFi HP: dari wlan0, atau dari status WiFi jika antarmukanya bernama lain. */
 async function phoneIp(serial) {
@@ -718,14 +718,20 @@ function start(kind, key, args, serial = key, meta = {}) {
   };
   child.stdout.on('data', take);
   child.stderr.on('data', take);
-  const done = (error) => {
+  const done = (error, code) => {
     save();
     if (running[kind].get(key) !== child) return;
     running[kind].delete(key);
+    // Terputus mendadak: sambung ulang otomatis (maks 3 kali, jeda 3 dtk). Tutup jendela atau tombol Berhenti = kode 0, tidak diulang.
+    if (code === A.SCRCPY_DISCONNECTED && meta.retry && (meta.tries ?? 0) < 3) {
+      onSession(sessions(), 'Sambungan putus, mencoba menyambung ulang...');
+      setTimeout(() => meta.retry((meta.tries ?? 0) + 1), 3000);
+      return;
+    }
     onSession(sessions(), error);
   };
   child.on('error', () => done('scrcpy tidak ditemukan (lihat README)'));
-  child.on('exit', (code) => done(code ? (tail.split('\n').filter((l) => /ERROR/.test(l)).pop() ?? tail).trim() : null));
+  child.on('exit', (code) => done(code ? (tail.split('\n').filter((l) => /ERROR/.test(l)).pop() ?? tail).trim() : null, code));
   running[kind].set(key, child);
   save();
   onSession(sessions(), null);
@@ -775,7 +781,7 @@ export const stopAll = (serial) => {
  * Mulai mirroring. `audio` adalah salah satu A.AUDIO_MODES; berlaku saat mirroring dimulai.
  * `screenOff`: layar HP dimatikan selama mirroring (hemat baterai); tekan tombol power HP untuk menyalakannya.
  */
-export async function mirror(serial, audio = 'desktop', screenOff = false, quality = 'seimbang', seamless = false) {
+export async function mirror(serial, audio = 'desktop', screenOff = false, quality = 'seimbang', seamless = false, tries = 0) {
   const d = trusted(serial);
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
   if (running.mirror.has(serial)) return;
@@ -783,8 +789,9 @@ export async function mirror(serial, audio = 'desktop', screenOff = false, quali
   if (audio !== 'off' && d.sdk === 30) await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
   // Suara HP hanya bisa direkam satu sesi; jika rekaman atau jendela app sedang memakainya, beri tahu.
   const busy = audio !== 'off' && audioBusy(serial, 'mirror');
-  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true), ...A.clipboardArgs(seamless)],
-    serial, { model: d.model, sdk: d.sdk, audio, screenOff: screenOff === true });
+  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.transportArgs(serial), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true), ...A.clipboardArgs(seamless)],
+    serial, { model: d.model, sdk: d.sdk, audio, screenOff: screenOff === true, tries,
+      retry: (n) => mirror(serial, audio, screenOff, quality, seamless, n).catch((e) => onSession(sessions(), e.message)) });
   if (busy) onSession(sessions(), 'Suara HP sedang dipakai rekaman layar atau jendela app, jadi mirroring ini bisa tanpa suara. Tutup yang lain, lalu mulai mirroring lagi.');
 }
 
