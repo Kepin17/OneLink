@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Button, Card, Segmented, T, TextButton, Title, color, radius, serif, space, Empty } from '../ui.jsx';
+import { isLanDevice } from '../devices.js';
 
 const link = window.oneLink;
 
@@ -97,6 +98,32 @@ const Sheet = ({ kanji, title, children, style }) => (
   </View>
 );
 
+/** Mirroring mode Tanpa debug: HP merekam layar dengan izin Android, kontrol lewat Aksesibilitas oneLink di HP. */
+function LanScreen({ device, act }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 380, maxWidth: 520 }}>
+        <Sheet>
+          <Stage live={false} model={device.model} detail="Tanpa debug · izin rekam layar di HP tiap sesi" />
+          <View style={{ alignItems: 'stretch', marginTop: space.s }}>
+            <Button title="Mulai mirroring" onPress={() => act(() => link.lanMirror(device.serial), 'Jendela mirror terbuka. Di HP, tekan Mulai lalu izinkan rekam layar.')} />
+          </View>
+          <T style={{ color: color.mist, fontSize: 12, textAlign: 'center', marginTop: space.s }}>
+            Hanya laptop yang sudah dicocokkan yang bisa meminta. Nama laptop ini tampil di HP sebelum izin Android.
+          </T>
+        </Sheet>
+      </View>
+      <View style={{ flexGrow: 1.4, flexShrink: 1, flexBasis: 480, maxWidth: 760 }}>
+        <Sheet kanji="無線" title="Mirroring tanpa debug">
+          <SettingRow title="Izin" hint="Android selalu meminta izin rekam layar di HP tiap mulai mirroring. Izin ini tidak bisa diberikan dari laptop.">{null}</SettingRow>
+          <SettingRow title="Kontrol" hint="Klik untuk mengetuk, seret untuk menggeser, klik kanan untuk Kembali. Nyalakan oneLink di Setelan HP, Aksesibilitas, supaya kontrol dari laptop bekerja. Mengetik di HP belum bisa.">{null}</SettingRow>
+          <SettingRow last title="Gambar" hint="Sisi panjang paling besar 1280 px, 30 fps, lewat WiFi. Suara HP, screenshot dan rekam layar butuh mode Debug aktif.">{null}</SettingRow>
+        </Sheet>
+      </View>
+    </View>
+  );
+}
+
 export default function Screen({ device, sessions, act, settings = {}, setSetting }) {
   const serial = device?.serial;
   const recording = sessions.record.includes(serial);
@@ -118,7 +145,7 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
   return (
     <View>
       <Title kanji="画面" label="Mirroring" hint="Layar HP tampil di jendela terpisah. Kendalikan dengan mouse dan keyboard.">Layar HP</Title>
-      {!device ? <Locked /> : (
+      {!device ? <Locked /> : isLanDevice(device) ? <LanScreen device={device} act={act} /> : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
           {/* Kiri: satu aksi utama, lalu tangkap layar */}
           <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 380, maxWidth: 520 }}>

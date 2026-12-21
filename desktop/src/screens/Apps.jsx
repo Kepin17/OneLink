@@ -1,7 +1,8 @@
 // Aplikasi HP: buka app di jendela sendiri (seperti Phone Link) dan kelola app (ukuran, info, hapus).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Card, Chips, ConfirmDialog, SearchBar, Segmented, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
+import { Card, Chips, ConfirmDialog, SearchBar, Segmented, T, TextButton, Title, color, radius, serif, space, useDebounced, NeedsDebug } from '../ui.jsx';
+import { isLanDevice } from '../devices.js';
 import { Locked } from './Screen.jsx';
 import { formatSize, smartSearch } from '../search.js';
 
@@ -104,7 +105,7 @@ function ManageCard({ serial, app: a, menuOpen, setMenu, open, info, stop, remov
 }
 
 export default function Apps({ device, sessions, act }) {
-  const serial = device?.serial;
+  const serial = isLanDevice(device) ? undefined : device?.serial; // mode Tanpa debug: tidak ada adb untuk dibaca
   const [apps, setApps] = useState(null);
   const [mode, setMode] = useState('open');
   const [kind, setKind] = useState('user');
@@ -143,6 +144,7 @@ export default function Apps({ device, sessions, act }) {
   const ask = (title, message, confirmLabel, run) => setConfirm({ title, message, confirm: confirmLabel, run });
 
   if (!device) return (<View><Title kanji="器" hint="App di HP.">Aplikasi</Title><Locked /></View>);
+  if (isLanDevice(device)) return (<View><Title kanji="器" label="App HP" hint="App di HP.">Aplikasi</Title><NeedsDebug what="Membuka dan mengelola app" /></View>);
 
   return (
     <View>

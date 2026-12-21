@@ -11,6 +11,13 @@
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- Kabar "File dari laptop": diminta dari daftar Izin di app -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Mode Tanpa debug: sambungan WiFi di latar dan mirroring dengan izin rekam layar -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Daftar app di desktop: hanya app yang punya ikon di peluncur -->
     <queries>
@@ -72,6 +79,27 @@
           <data android:mimeType="text/plain" />
         </intent-filter>
       </activity-alias>
+      <!-- Mode Tanpa debug -->
+      <receiver android:name=".BootReceiver" android:exported="false">
+        <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+      </receiver>
+      <service android:name=".LanService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+      <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+      <activity
+        android:name=".CastActivity"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+      <service
+        android:name=".TouchService"
+        android:exported="false"
+        android:label="@string/touch_service"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <intent-filter>
+          <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent-filter>
+        <meta-data android:name="android.accessibilityservice" android:resource="@xml/touch_service" />
+      </service>
       <!-- Bagikan > File ke laptop: file apa pun, satu atau beberapa, disimpan di Unduhan/oneLink laptop -->
       <activity-alias
         android:name=".FileToPc"

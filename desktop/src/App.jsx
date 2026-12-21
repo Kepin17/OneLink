@@ -85,6 +85,7 @@ export default function App() {
   const [notes, setNotes] = useState([]);
   const [code, setCode] = useState(null);
   const [agreed, setAgreed] = useState(false);
+  const [lanPair, setLanPair] = useState(null); // {phoneId, model}: pencocokan lewat WiFi (mode Tanpa debug)
   const [toast, setToast] = useState(null);
   const [adbError, setAdbError] = useState(null);
   const [history, setHistory] = useState([]); // riwayat notifikasi, hanya di memori
@@ -118,7 +119,18 @@ export default function App() {
       }),
       link.on('code', (c) => {
         setAgreed(false);
+        setLanPair(null);
         setCode(c);
+      }),
+      link.on('lan-code', ({ phoneId, model, code: c }) => {
+        setAgreed(false);
+        setLanPair({ phoneId, model });
+        setCode(c);
+      }),
+      link.on('lan-code-done', ({ ok }) => {
+        setCode(null);
+        setLanPair(null);
+        setToast(ok ? 'HP tersambung tanpa debug, lewat WiFi' : 'Pencocokan dibatalkan');
       }),
       link.on('notification', (n) => {
         setHistory((h) => addHistory(h, n));
@@ -271,7 +283,9 @@ export default function App() {
             style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 420 }}>
             <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>照合</T>
             <T style={{ fontFamily: serif, fontSize: 26, lineHeight: 34 }}>Cocokkan kode</T>
-            <T style={{ textAlign: 'center', color: color.mist }}>Pastikan kode ini sama dengan yang tampil di HP, lalu tekan Cocok di kedua perangkat.</T>
+            <T style={{ textAlign: 'center', color: color.mist }}>
+              {lanPair ? `${lanPair.model} ingin tersambung tanpa debug lewat WiFi. ` : ''}Pastikan kode ini sama dengan yang tampil di HP, lalu tekan Cocok di kedua perangkat.
+            </T>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[...code].map((digit, i) => (
                 <View key={i} dataSet={{ digit: 1 }} style={{ animationDelay: `${150 + i * 55}ms`, width: 40, marginLeft: i === 3 ? 18 : 0, borderBottomWidth: 2, borderColor: color.torii, alignItems: 'center', paddingBottom: 4 }}>
@@ -281,8 +295,15 @@ export default function App() {
             </View>
             {agreed && <T style={{ color: color.matcha }}>Menunggu persetujuan di HP…</T>}
             <View style={{ flexDirection: 'row', gap: 12 }}>
-              <Button kind="ghost" title="Tidak cocok" onPress={() => { link.answerPairing(false); setCode(null); }} />
-              <Button title="Cocok" disabled={agreed} onPress={() => { link.answerPairing(true); setAgreed(true); }} />
+              <Button kind="ghost" title="Tidak cocok" onPress={() => {
+                if (lanPair) link.lanAnswer(lanPair.phoneId, false); else link.answerPairing(false);
+                setCode(null);
+                setLanPair(null);
+              }} />
+              <Button title="Cocok" disabled={agreed} onPress={() => {
+                if (lanPair) link.lanAnswer(lanPair.phoneId, true); else link.answerPairing(true);
+                setAgreed(true);
+              }} />
             </View>
           </View>
         </View>

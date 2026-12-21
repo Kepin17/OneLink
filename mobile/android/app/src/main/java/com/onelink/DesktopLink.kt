@@ -28,6 +28,7 @@ object DesktopLink {
    * supaya tiap gerakan laser cukup satu permintaan. MAC tetap membuktikan HP ke desktop.
    */
   fun post(context: Context, path: String, body: ByteArray, macPrefix: String = "", timeoutMs: Int = 1500, verifyDesktop: Boolean = true): Result {
+    if (lan(context)) return lanResult(context, path, body)
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
     val id = store.deviceId ?: return Result.NOT_PAIRED
@@ -65,6 +66,11 @@ object DesktopLink {
    * Hasil: Pair(Result, isi jawaban atau null).
    */
   fun exchange(context: Context, path: String, body: ByteArray, macPrefix: String): Pair<Result, String?> {
+    if (lan(context)) {
+      if (Store(context).token == null) return Result.NOT_PAIRED to null
+      val r = LanLink.send(context, path, body) ?: return Result.UNREACHABLE to null
+      return if (r.first in 200..299) Result.SENT to String(r.second) else Result.REJECTED to null
+    }
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED to null
     val id = store.deviceId ?: return Result.NOT_PAIRED to null
@@ -102,6 +108,7 @@ object DesktopLink {
    * Laptop menyimpannya di Unduhan/oneLink.
    */
   fun upload(context: Context, uri: Uri): Result {
+    if (lan(context)) return uploadLan(context, uri)
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
     val id = store.deviceId ?: return Result.NOT_PAIRED
@@ -147,6 +154,14 @@ object DesktopLink {
    * (koneksi ditolak, atau tidak ada jawaban dalam batas waktu).
    */
   fun ping(context: Context, timeoutMs: Int = 1200): Result {
+    if (lan(context)) {
+      val store = Store(context)
+      val token = store.token ?: return Result.NOT_PAIRED
+      val nonce = UUID.randomUUID().toString()
+      val r = LanLink.send(context, "/hello", ByteArray(0), mapOf("nonce" to nonce), timeoutMs = 4000) ?: return Result.UNREACHABLE
+      if (r.first != 200) return Result.REJECTED
+      return if (MessageDigest.isEqual(r.second, Store.hmac(token, "desktop:$nonce".toByteArray()).toByteArray())) Result.SENT else Result.REJECTED
+    }
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
     val id = store.deviceId ?: return Result.NOT_PAIRED
@@ -158,6 +173,38 @@ object DesktopLink {
       val expected = Store.hmac(token, "desktop:$nonce".toByteArray())
       if (MessageDigest.isEqual(proof.toByteArray(), expected.toByteArray())) Result.SENT else Result.REJECTED
     }.getOrDefault(Result.UNREACHABLE)
+  }
+
+  // ---------- Mode Tanpa debug: semua lewat amplop terenkripsi LanLink ----------
+
+  private fun lan(context: Context) = Store(context).mode == "lan"
+
+  private fun lanResult(context: Context, path: String, body: ByteArray): Result {
+    if (Store(context).token == null) return Result.NOT_PAIRED
+    val r = LanLink.send(context, path, body) ?: return Result.UNREACHABLE
+    return if (r.first in 200..299) Result.SENT else if (r.first == 403) Result.REJECTED else Result.UNREACHABLE
+  }
+
+  /** Lewat WiFi file dikirim utuh dalam satu amplop, jadi dibatasi 100 MB. */
+  const val LAN_FILE_MAX = 100L * 1024 * 1024
+
+  private fun uploadLan(context: Context, uri: Uri): Result {
+    val (name, size) = describe(context, uri)
+    if (size > LAN_FILE_MAX) return Result.REJECTED
+    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+      val out = java.io.ByteArrayOutputStream()
+      val buf = ByteArray(256 * 1024)
+      while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        out.write(buf, 0, n)
+        if (out.size() > LAN_FILE_MAX) return Result.REJECTED
+      }
+      out.toByteArray()
+    } ?: return Result.REJECTED
+    val nameB64 = Base64.encodeToString(name.toByteArray(), Base64.NO_WRAP)
+    val r = LanLink.send(context, "/file", bytes, mapOf("name" to nameB64), timeoutMs = 120_000) ?: return Result.UNREACHABLE
+    return if (r.first in 200..299) Result.SENT else Result.REJECTED
   }
 
   private fun open(url: String, readMs: Int = 1500, connectMs: Int = 1500) = (URL(url).openConnection() as HttpURLConnection).apply {

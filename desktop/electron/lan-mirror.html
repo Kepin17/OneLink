@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>Layar HP · oneLink</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #151413; color: #ECE5D8; font: 13px "Zen Kaku Gothic New", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #stage { position: absolute; inset: 0 0 44px 0; display: flex; align-items: center; justify-content: center; }
+  canvas { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: 0 0 0 1px #34302B; cursor: pointer; display: none; }
+  #wait { text-align: center; color: #A39C90; max-width: 340px; line-height: 1.6; }
+  #wait b { display: block; font: 600 20px "Shippori Mincho", serif; color: #ECE5D8; margin-bottom: 8px; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-top: 1px solid #34302B; }
+  button { background: transparent; color: #ECE5D8; border: 1px solid #34302B; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #24211E; }
+  #note { margin-left: auto; color: #A39C90; font-size: 12px; }
+  .k { color: #D65A4C; font-family: "Shippori Mincho", serif; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="wait"><b><span class="k">画面</span>Menunggu izin di HP</b>Di HP, tekan Mulai lalu izinkan rekam layar. Jika app oneLink tidak terbuka, ketuk notifikasinya dulu.</div>
+  <canvas id="screen"></canvas>
+</div>
+<div id="bar">
+  <button data-kind="back" title="Kembali (klik kanan)">Kembali</button>
+  <button data-kind="home">Beranda</button>
+  <button data-kind="recents">Terbaru</button>
+  <span id="note">Kontrol dari laptop butuh Aksesibilitas oneLink di HP.</span>
+</div>
+<script src="lan-mirror.js"></script>
+</body>
+</html>

@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable, View } from 'react-native';
-import { Button, Card, Chips, SearchBar, Sentinel, T, TextButton, Title, color, radius, serif, space, useDebounced } from '../ui.jsx';
+import { Button, Card, Chips, SearchBar, Sentinel, T, TextButton, Title, color, radius, serif, space, useDebounced, NeedsDebug } from '../ui.jsx';
+import { isLanDevice } from '../devices.js';
 import { Locked } from './Screen.jsx';
 import { DATE_FILTERS, applyFilters, formatSize, smartSearch } from '../search.js';
 import { formatDate } from '../format.js';
@@ -147,7 +148,7 @@ function Viewer({ serial, album, list, index, setIndex, save }) {
 }
 
 export default function Gallery({ device, act }) {
-  const serial = device?.serial;
+  const serial = isLanDevice(device) ? undefined : device?.serial; // mode Tanpa debug: tidak ada adb untuk dibaca
   const [albums, setAlbums] = useState([]);
   const [album, setAlbum] = useState('camera');
   const [items, setItems] = useState(null);
@@ -181,6 +182,7 @@ export default function Gallery({ device, act }) {
   };
 
   if (!device) return (<View><Title kanji="写真" hint="Foto dan video di HP.">Galeri</Title><Locked /></View>);
+  if (isLanDevice(device)) return (<View><Title kanji="写真" label="Foto dan video" hint="Foto dan video di HP.">Galeri</Title><NeedsDebug what="Galeri" /></View>);
 
   return (
     <View>

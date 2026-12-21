@@ -1,9 +1,9 @@
 // Sambungkan HP lewat kabel atau WiFi.
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Button, Card, Enso, Input, Segmented, T, TextButton, Waves, color, serif, space } from '../ui.jsx';
 import { LinkArt } from '../Art.jsx';
-import { availableModes, connectionMode, linksLabel, mergeDevices } from '../devices.js';
+import { availableModes, connectionMode, isLanDevice, linksLabel, mergeDevices } from '../devices.js';
 import ConnectPanels from './ConnectPanels.jsx';
 
 const link = window.oneLink;
@@ -21,7 +21,39 @@ const MODE_HINT = {
   wifi: 'Tanpa kabel. Kalau kabel tetap tercolok, kabel hanya mengecas.',
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
-const MODE_LABEL = { turbo: 'Turbo', kabel: 'Kabel', wifi: 'WiFi' };
+const MODE_LABEL = { turbo: 'Turbo', kabel: 'Kabel', wifi: 'WiFi', lan: 'Tanpa debug' };
+
+/**
+ * Dua cara HP tersambung. Debug aktif: kabel atau WiFi debug, semua fitur. Tanpa debug: WiFi biasa lewat app HP,
+ * tanpa Opsi Pengembang; mirroring minta izin di HP tiap sesi. Tanpa debug menyalakan server WiFi di laptop ini.
+ */
+function ModeChoice({ settings, setSetting }) {
+  const lan = settings?.lanEnabled === true;
+  const cards = [
+    [false, 'デバッグ', 'Debug aktif', 'Kabel USB atau Proses debug nirkabel. Semua fitur, termasuk mirroring dengan kontrol penuh, galeri dan app.'],
+    [true, '無線', 'Tanpa debug', 'WiFi biasa lewat app oneLink HP, tanpa Opsi Pengembang. Mirroring minta izin di HP tiap sesi; galeri, app dan rekam layar tidak tersedia.'],
+  ];
+  return (
+    <View style={{ flexDirection: 'row', gap: space.m, flexWrap: 'wrap', marginBottom: space.m }}>
+      {cards.map(([on, kanji, title, hint]) => {
+        const active = lan === on;
+        return (
+          <Pressable key={title} role="radio" aria-checked={active} onPress={() => setSetting('lanEnabled', on, on ? 'Tanpa debug menyala: buka oneLink di HP, Atur, lalu Tanpa debug' : 'Debug aktif')}
+            style={({ hovered }) => ({ flex: 1, minWidth: 240, padding: space.l, borderRadius: 14, borderWidth: 1, gap: 4,
+              borderColor: active ? color.torii : color.line, borderLeftWidth: active ? 3 : 1,
+              backgroundColor: active ? color.paper : hovered ? color.hover : 'transparent' })}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <T style={{ fontFamily: serif, color: active ? color.torii : color.mist, letterSpacing: 2 }}>{kanji}</T>
+              <T style={{ fontFamily: serif, fontSize: 19, lineHeight: 26 }}>{title}</T>
+              {active && <T style={{ marginLeft: 'auto', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase', color: color.torii }}>Dipakai</T>}
+            </View>
+            <T style={{ color: color.mist, fontSize: 13, lineHeight: 20 }}>{hint}</T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /** Satu fakta di baris bawah hero: label kapital kecil, nilai serif, garis pemisah di kiri. */
 const Fact = ({ label, value, first, children, tone }) => (
@@ -131,6 +163,13 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, alignItems: 'flex-start' }}>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 460, maxWidth: device ? 700 : 760 }}>
 
+      <ModeChoice settings={settings} setSetting={setSetting} />
+      {settings?.lanEnabled && (
+        <Card>
+          <T style={{ fontWeight: '700' }}>Menunggu HP tanpa debug</T>
+          <T style={{ color: color.mist }}>Di HP: buka oneLink, tab Atur, pilih Tanpa debug, lalu Cari laptop. Pastikan HP dan laptop di WiFi yang sama. Kode yang sama akan tampil di kedua layar.</T>
+        </Card>
+      )}
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, flexWrap: 'wrap' }}>
         <View style={{ flex: 1, minWidth: 240, gap: 2 }}>
           <T style={{ fontWeight: '700' }}>{scanning ? 'Mencari HP…' : 'Cari perangkat'}</T>
@@ -188,7 +227,7 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
             <Enso active={d.status === 'ready'} />
             <View style={{ flex: 1, minWidth: 180 }}>
               <T style={{ fontWeight: '700' }}>{d.model}</T>
-              <T style={{ color: color.mist }}>{linksLabel(d.links)} · {STATUS[d.status]}</T>
+              <T style={{ color: color.mist }}>{linksLabel(d.links)} · {isLanDevice(d) && d.status === 'offline' ? 'Tidak terhubung, buka oneLink di HP' : STATUS[d.status]}</T>
             </View>
             {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
             {d.status === 'ready' && (
@@ -208,7 +247,7 @@ export default function Connect({ devices, device, adbError, act, pair, select, 
               </View>
             )}
           </View>
-          {d.status === 'ready' && (
+          {d.status === 'ready' && !isLanDevice(d) && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.l, rowGap: 8, paddingTop: space.m, borderTopWidth: 1, borderColor: color.line }}>
               <T style={{ fontWeight: '700', width: 80, paddingTop: 7 }}>Koneksi</T>
               <View style={{ flex: 1, minWidth: 240, gap: 6 }}>
