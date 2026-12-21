@@ -785,8 +785,12 @@ export default function App() {
   const [lanCode, setLanCode] = useState(null); // {code, name}
   const [lanMsg, setLanMsg] = useState(null);
   const findLaptops = async () => {
-    setSearching(true);
     setLanMsg(null);
+    // Android 17 ke atas: tanpa izin jaringan lokal, HP tidak bisa melihat laptop di WiFi
+    if (Platform.Version >= 37 && await PermissionsAndroid.request('android.permission.ACCESS_LOCAL_NETWORK') !== 'granted') {
+      return setLanMsg('Izin jaringan lokal dibutuhkan untuk mencari laptop. Izinkan saat diminta, atau buka Setelan app oneLink, Izin, Perangkat sekitar.');
+    }
+    setSearching(true);
     setLaptops(await OneLink.discover());
     setSearching(false);
   };

@@ -105,11 +105,13 @@ export function wlanProfile(ssid, pass) {
  * Putuskan langkah kunci otomatis. Murni: dipanggil tiap putaran dengan keadaan sekarang.
  * - HP terpercaya hilang lebih dari `awayMs` -> 'lock' (sekali).
  * - HP kembali, layar dikunci oneLink, dan buka otomatis diizinkan -> 'unlock'.
+ * - `held` (pengguna memutuskan HP sendiri lewat Lupakan): tidak mengunci sampai HP terdeteksi lagi.
  * Mengembalikan { action: 'lock' | 'unlock' | null, state } dengan state baru.
  */
 export function autolockStep(state, { present, now, enabled, unlockEnabled, awayMs = 30_000 }) {
   const s = { lockedByUs: false, goneSince: null, ...state };
   if (!enabled) return { action: null, state: { lockedByUs: false, goneSince: null } };
+  if (s.held && !present) return { action: null, state: { lockedByUs: false, goneSince: null, held: true } };
   if (present) {
     const action = s.lockedByUs && unlockEnabled ? 'unlock' : null;
     return { action, state: { lockedByUs: false, goneSince: null } };

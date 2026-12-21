@@ -30,6 +30,17 @@ test('hotspotCredentials dan profil WiFi', () => {
   assert.deepEqual(r.nmcliConnect('x', 'y'), ['nmcli', ['--wait', '20', 'device', 'wifi', 'connect', 'x', 'password', 'y']]);
 });
 
+test('autolockStep: putus manual (held) tidak mengunci, sampai HP muncul lagi', () => {
+  const opt = { enabled: true, unlockEnabled: true };
+  let o = r.autolockStep({ held: true }, { ...opt, present: false, now: 0 });
+  o = r.autolockStep(o.state, { ...opt, present: false, now: 120_000 });
+  assert.equal(o.action, null);
+  o = r.autolockStep(o.state, { ...opt, present: true, now: 121_000 });
+  o = r.autolockStep(o.state, { ...opt, present: false, now: 122_000 });
+  o = r.autolockStep(o.state, { ...opt, present: false, now: 160_000 });
+  assert.equal(o.action, 'lock'); // setelah HP terdeteksi lagi, aturan normal berlaku
+});
+
 test('autolockStep: kunci sekali setelah 30 detik, buka hanya jika diizinkan', () => {
   const opt = { enabled: true, unlockEnabled: true, awayMs: 30_000 };
   let st = {};

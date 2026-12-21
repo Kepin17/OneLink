@@ -323,7 +323,8 @@ const api = {
   state: () => ({ devices: [...dev.devices.values()], sessions: dev.sessions(), adbError: dev.adbError }),
   pair: (serial) => dev.pair(serial, (code) => send('code', code)),
   answerPairing: dev.answerPairing,
-  forget: dev.forget,
+  // Putus manual (Lupakan) bukan "pengguna menjauh": tahan kunci otomatis sampai HP terdeteksi lagi
+  forget: async (serial) => { const r = await dev.forget(serial); lockState = { held: true }; return r; },
   wifiPair: dev.wifiPair,
   wifiConnect: dev.wifiConnect,
   usbToWifi: dev.usbToWifi,
