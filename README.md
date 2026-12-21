@@ -43,6 +43,15 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
     - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi; bisa juga membuka kunci saat HP kembali.
     - **OTP otomatis** (pilihan, mati secara bawaan): kode OTP dari notifikasi HP langsung disalin ke clipboard laptop dan dihapus setelah 30 detik.
 
+## Dua mode sambungan
+
+- **Debug aktif** (bawaan): kabel USB atau Proses debug nirkabel. Semua fitur, termasuk mirroring dengan kontrol penuh (scrcpy), galeri, file dan app.
+- **Tanpa debug**: WiFi biasa lewat app oneLink HP, tanpa Opsi Pengembang. Pilih di halaman Sambung laptop, lalu di HP buka tab Atur, Tanpa debug, Cari laptop, dan cocokkan kode yang sama di kedua layar (ECDH P-256; semua isi lalu dienkripsi AES-256-GCM). HP menjalankan layanan latar dengan notifikasi tetap.
+  - Bisa: notifikasi dan balas, SMS, angkat dan tolak panggilan, clipboard teks, kirim file dua arah (sampai 100 MB per file), Cari HP, pemutar musik, presentasi dan laser, equalizer laptop, Lanjut di laptop.
+  - Mirroring: HP merekam layar dengan izin Android (MediaProjection), yang selalu diminta di HP tiap sesi. Hanya laptop yang sudah dicocokkan yang bisa meminta, dan namanya tampil sebelum izin. Ketuk dan geser dari laptop lewat Aksesibilitas oneLink (dinyalakan sendiri di Setelan HP); mengetik belum bisa.
+  - Butuh Debug aktif: galeri, daftar folder Download, buka dan kelola app, screenshot dan rekam layar, kondisi HP lengkap, clipboard gambar otomatis, suara HP.
+  - Laptop membuka port 47801 (TCP) dan 47802 (UDP) di jaringan lokal selama Tanpa debug dipilih.
+
 ## Isi project
 
 | Folder | Isi |

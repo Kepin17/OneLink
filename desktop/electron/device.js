@@ -40,7 +40,84 @@ async function adb(args, opts = {}) {
   const { stdout } = await run(tool('adb'), args, { maxBuffer: 64 * 1024 * 1024, timeout: 30_000, ...opts });
   return stdout;
 }
-const on = (serial, args, opts) => adb(['-s', serial, ...args], opts);
+const on = (serial, args, opts) => {
+  // HP mode Tanpa debug tidak punya adb: fitur yang memakainya ditandai di antarmuka, ini hanya penjaga
+  if (isLan(serial)) return Promise.reject(new Error('Butuh mode Debug aktif'));
+  return adb(['-s', serial, ...args], opts);
+};
+
+// ---------- Mode Tanpa debug (lihat lan.js) ----------
+// HP tersambung lewat WiFi biasa. Serialnya "lan:<id>", perintah dikirim lewat antrean di lan.js.
+export const isLan = (serial) => typeof serial === 'string' && serial.startsWith('lan:');
+let lan = null;
+export const setLan = (l) => { lan = l; };
+const LAN_SEEN_MS = 60_000; // HP menunggu perintah tiap <= 25 detik; lebih lama dari ini dianggap terputus
+const lanFile = () => path.join(app.getPath('userData'), 'lan.json');
+const readLan = () => { try { return JSON.parse(readFileSync(lanFile(), 'utf8')); } catch { return {}; } };
+
+/** HP yang dicocokkan lewat WiFi: simpan token dan nama, lalu tampilkan. */
+export function lanPaired({ phoneId, model, token }) {
+  saveToken(phoneId, token);
+  const all = readLan();
+  all[phoneId] = { model };
+  writeFileSync(lanFile(), JSON.stringify(all), { mode: 0o600 });
+  lanSeen({ phoneId });
+}
+
+/** HP tepercaya menghubungi lewat WiFi: tandai siap. */
+export function lanSeen({ phoneId }) {
+  const known = readLan()[phoneId];
+  if (!known || !getToken(phoneId)) return;
+  const serial = `lan:${phoneId}`;
+  let d = devices.get(serial);
+  const fresh = !d || d.status !== 'ready';
+  if (!d) devices.set(serial, (d = { serial, state: 'device', model: known.model, id: phoneId, status: 'ready', sdk: null, mode: 'lan', transport: 'lan' }));
+  d.status = 'ready';
+  d.seen = Date.now();
+  if (fresh) {
+    emit();
+    refreshMedia(d).then((c) => c && emit());
+  }
+}
+
+/** Baterai dan keadaan lain yang dikirim HP sendiri (mode Tanpa debug tidak bisa membaca dumpsys). */
+export function lanState({ phoneId, state }) {
+  const d = devices.get(`lan:${phoneId}`);
+  if (!d || !state || typeof state !== 'object') return;
+  const level = Number(state.battery);
+  if (Number.isInteger(level) && level >= 0 && level <= 100) {
+    d.battery = { level, charging: state.charging === true, full: state.charging === true && level >= 100 };
+    const key = d.id;
+    batteryHistory.set(key, H.pushHistory(batteryHistory.get(key) ?? [], { t: Date.now(), level }));
+  }
+  if (typeof state.sdk === 'number') d.sdk = state.sdk;
+  emit();
+}
+
+/** HP WiFi yang lama tidak terdengar dianggap terputus. */
+function expireLan() {
+  let changed = false;
+  for (const d of devices.values()) {
+    if (d.transport === 'lan' && d.status === 'ready' && Date.now() - (d.seen ?? 0) > LAN_SEEN_MS) {
+      d.status = 'offline';
+      changed = true;
+    }
+  }
+  if (changed) emit();
+}
+
+export const knownLan = (id) => Boolean(readLan()[id]);
+
+export function lanForget(phoneId) {
+  const all = readLan();
+  delete all[phoneId];
+  writeFileSync(lanFile(), JSON.stringify(all), { mode: 0o600 });
+  const t = readTrust();
+  delete t[phoneId];
+  writeTrust(t);
+  devices.delete(`lan:${phoneId}`);
+  emit();
+}
 
 // ---------- Kepercayaan (token per HP) ----------
 
@@ -103,6 +180,10 @@ function setAdbError(e) {
 }
 
 async function broadcast(serial, action, extras = {}) {
+  if (isLan(serial)) {
+    if (!lan) throw new Error('Mode Tanpa debug belum menyala di laptop');
+    return lan.command(serial.slice(4), action, extras);
+  }
   const args = ['shell', 'am', 'broadcast', '--include-stopped-packages', '-n', `${PKG}/.PairReceiver`, '-a', `${PKG}.${action}`];
   for (const [k, v] of Object.entries(extras)) args.push('--es', k, v);
   return A.parseBroadcast(await on(serial, args));
@@ -363,7 +444,9 @@ async function refreshDevices() {
   const list = A.parseDevices(await adb(['devices', '-l']));
   setAdbError(null);
   let changed = false;
+  expireLan();
   for (const serial of devices.keys()) {
+    if (isLan(serial)) continue;
     if (!list.some((l) => l.serial === serial)) {
       devices.delete(serial);
       stopAll(serial);
@@ -481,6 +564,7 @@ export async function forget(serial) {
   rmSync(iconDir(), { recursive: true, force: true });
   smsCache.delete(serial);
   await broadcast(serial, 'FORGET').catch(() => {});
+  if (isLan(serial)) return lanForget(d.id);
   await on(serial, ['reverse', '--remove', `tcp:${PORT}`]).catch(() => {});
   d.status = 'new';
   emit();
@@ -741,8 +825,31 @@ export async function listFiles(serial) {
   return statDir(serial, REMOTE);
 }
 
+// File laptop -> HP pada mode Tanpa debug: HP mengambilnya lewat WiFi (lan.js /lan/fetch)
+const lanOutbox = new Map(); // id -> path
+export const lanFetch = (id) => {
+  const p = lanOutbox.get(id);
+  return p ? readFileSync(p) : null;
+};
+const LAN_FILE_MAX = 100 * 1024 * 1024;
+
 export async function pushFiles(serial, paths) {
   trusted(serial);
+  if (isLan(serial)) {
+    for (const p of paths) {
+      if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('File tidak valid');
+      if (statSync(p).size > LAN_FILE_MAX) throw new Error(`${path.basename(p)} lebih dari 100 MB; lewat WiFi tanpa debug dibatasi 100 MB per file`);
+      const id = randomBytes(12).toString('hex');
+      lanOutbox.set(id, p);
+      try {
+        const r = await lan.command(serial.slice(4), 'FILE_FETCH', { id, name: path.basename(p) }, 180_000);
+        if (r !== 'ok') throw new Error(`HP tidak bisa menyimpan ${path.basename(p)}`);
+      } finally {
+        lanOutbox.delete(id);
+      }
+    }
+    return;
+  }
   for (const p of paths) {
     if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('File tidak valid');
     await on(serial, ['push', p, `${REMOTE}/`], { timeout: 0 });

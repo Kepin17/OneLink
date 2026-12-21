@@ -3,7 +3,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notificati
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import * as R from './remote.js';
 import { extractOtp, maskCode } from './otp.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
 import { startNotifyServer } from './notify.js';
 import * as EQ from './eq.js';
+import { startLan } from './lan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let window;
@@ -33,10 +34,11 @@ function loadSettings() {
       autolock: s.autolock === true,
       autounlock: s.autounlock === true,
       hotspot: s.hotspot?.ssid && s.hotspot?.pass ? { ssid: String(s.hotspot.ssid), pass: String(s.hotspot.pass) } : null,
+      lanEnabled: s.lanEnabled === true,
       eq: { enabled: s.eq?.enabled === true, gains: EQ.cleanGains(s.eq?.gains) ?? EQ.PRESETS.datar[1] },
     };
   } catch {
-    settings = { mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null,
+    settings = { lanEnabled: false, mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null,
       eq: { enabled: false, gains: EQ.PRESETS.datar[1] } };
   }
   return settings;
@@ -74,6 +76,87 @@ async function pickAndPush(serial) {
   await dev.pushFiles(serial, r.filePaths);
   return r.filePaths.length;
 }
+
+// ---------- Mode Tanpa debug ----------
+// Server WiFi (lan.js) hanya menyala jika dipilih di halaman Sambung. HP mencocokkan kode lewat WiFi.
+
+let lanServer = null;
+function setLanEnabled(on) {
+  if (on && !lanServer) {
+    lanServer = startLan({
+      name: () => hostname(),
+      localPort: dev.PORT,
+      tokenFor: (id) => (dev.knownLan(id) ? dev.getToken(id) : null),
+      onPairRequest: ({ phoneId, model, code }) => {
+        window?.show();
+        send('lan-code', { phoneId, model, code });
+      },
+      onPaired: (p) => dev.lanPaired(p),
+      onPairDone: ({ ok }) => send('lan-code-done', { ok }),
+      onSeen: (p) => dev.lanSeen(p),
+      onState: (p) => dev.lanState(p),
+      onScreen: (p) => lanScreen(p),
+      fetchFile: (id) => dev.lanFetch(id),
+    });
+    dev.setLan(lanServer);
+  } else if (!on && lanServer) {
+    lanServer.close();
+    lanServer = null;
+    dev.setLan(null);
+  }
+}
+
+// ---------- Mirroring tanpa debug ----------
+// HP merekam layar dengan izin Android (MediaProjection) dan mengirim H.264 lewat WiFi; jendela ini menampilkannya.
+const lanMirrors = new Map(); // phoneId -> BrowserWindow
+
+function lanMirrorWindow(phoneId, model) {
+  let w = lanMirrors.get(phoneId);
+  if (w && !w.isDestroyed()) return w;
+  w = new BrowserWindow({
+    width: 440, height: 880, minWidth: 300, minHeight: 500, title: `${model ?? 'HP'} · oneLink`, backgroundColor: '#151413', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(here, 'lan-mirror-preload.cjs'), contextIsolation: true, sandbox: true },
+  });
+  w.loadFile(path.join(here, 'lan-mirror.html'));
+  w.on('closed', () => {
+    lanMirrors.delete(phoneId);
+    lanServer?.push(phoneId, 'MIRROR_STOP', {});
+  });
+  lanMirrors.set(phoneId, w);
+  return w;
+}
+
+/** Tombol Mulai mirroring untuk HP mode Tanpa debug. */
+async function lanMirror(serial) {
+  if (!dev.isLan(serial) || !lanServer) throw new Error('Mirroring tanpa debug butuh HP mode Tanpa debug');
+  const phoneId = serial.slice(4);
+  const d = dev.devices.get(serial);
+  if (d?.status !== 'ready') throw new Error('HP belum tersambung');
+  const w = lanMirrorWindow(phoneId, d.model);
+  const r = await lanServer.command(phoneId, 'MIRROR_START', { name: hostname() }, 20_000);
+  const text = { asked: 'Di HP, tekan Mulai lalu izinkan rekam layar.', notified: 'Ketuk notifikasi oneLink di HP, tekan Mulai, lalu izinkan rekam layar.', running: 'Layar HP sudah dikirim, tunggu sebentar.' }[r];
+  if (!text) throw new Error('HP tidak menjawab. Pastikan app oneLink di HP tersambung.');
+  if (!w.isDestroyed()) w.webContents.send('status', { text });
+  return r;
+}
+
+/** Paket video dari HP: [jenis(1) | lebar(2) | tinggi(2) | data]. null berarti aliran berhenti. */
+function lanScreen({ phoneId, packet }) {
+  const w = lanMirrors.get(phoneId);
+  if (!w || w.isDestroyed()) return;
+  if (!packet) return w.webContents.send('status', { ended: true });
+  if (packet.length < 5) return;
+  w.webContents.send('packet', { kind: packet[0], w: packet.readUInt16BE(1), h: packet.readUInt16BE(3), data: packet.subarray(5) });
+}
+
+ipcMain.on('lan-input', (e, input) => {
+  const phoneId = [...lanMirrors.entries()].find(([, w]) => w.webContents === e.sender)?.[0];
+  if (!phoneId || !input || typeof input !== 'object') return;
+  const kind = ['tap', 'swipe', 'back', 'home', 'recents'].includes(input.kind) ? input.kind : null;
+  if (!kind) return;
+  const n = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+  lanServer?.push(phoneId, 'TOUCH', { kind, x: n(input.x), y: n(input.y), x2: n(input.x2), y2: n(input.y2), ms: Math.min(3000, Math.max(40, Number(input.ms) || 60)) });
+});
 
 // ---------- Equalizer suara laptop ----------
 // Diatur dari halaman Pintasan atau dari app oneLink di HP (POST /eq). Mati secara bawaan.
@@ -122,6 +205,10 @@ function setSetting(key, value) {
   if (key === 'seamlessClipboard' && typeof value === 'boolean') s.seamlessClipboard = value;
   else if (key === 'quality' && QUALITIES.includes(value)) s.quality = value;
   // Fitur peka keamanan: semuanya mati secara bawaan dan hanya menyala atas pilihan pengguna
+  else if (key === 'lanEnabled' && typeof value === 'boolean') {
+    s.lanEnabled = value;
+    setLanEnabled(value);
+  }
   else if (['otpAuto', 'autolock', 'autounlock'].includes(key) && typeof value === 'boolean') {
     if (key !== 'otpAuto' && process.platform !== 'linux') throw new Error('Kunci otomatis hanya untuk Linux');
     s[key] = value;
@@ -261,6 +348,8 @@ const api = {
   setMuted,
   setSetting,
   getEq: () => eqState(),
+  lanAnswer: (phoneId, ok) => lanServer?.answer(String(phoneId), ok === true),
+  lanMirror: (serial) => lanMirror(serial),
   pickAndPush: (serial) => pickAndPush(serial),
   showFile: (p) => { if (typeof p === 'string' && path.isAbsolute(p) && existsSync(p)) shell.showItemInFolder(p); },
   setEq: (patch) => setEq(patch),
@@ -408,6 +497,7 @@ else {
         new Notification({ title: 'Dibuka dari HP', body: u.hostname }).show();
       },
     });
+    setLanEnabled(loadSettings().lanEnabled);
   });
   app.on('window-all-closed', () => {
     for (const serial of dev.devices.keys()) dev.stopAll(serial);

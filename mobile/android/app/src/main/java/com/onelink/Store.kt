@@ -12,6 +12,28 @@ class Store(context: Context) {
   val deviceId: String? get() = prefs.getString("id", null)
   val rejected: Boolean get() = prefs.getBoolean("rejected", false)
 
+  /** "debug" (adb, bawaan) atau "lan" (Tanpa debug, lewat WiFi). */
+  var mode: String
+    get() = prefs.getString("mode", "debug") ?: "debug"
+    set(v) = prefs.edit().putString("mode", if (v == "lan") "lan" else "debug").apply()
+
+  /** Id acak HP ini untuk mode Tanpa debug (app tidak bisa membaca nomor seri HP). */
+  val lanId: String
+    get() = prefs.getString("lanId", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("lanId", it).apply() }
+
+  val lanHost: String? get() = prefs.getString("lanHost", null)
+  val lanPort: Int get() = prefs.getInt("lanPort", 47801)
+  val lanName: String? get() = prefs.getString("lanName", null)
+
+  /** Simpan laptop yang dicocokkan lewat WiFi. */
+  fun pairedLan(token: String, host: String, port: Int, name: String) {
+    prefs.edit().putString("token", token).putString("id", lanId).putString("lanHost", host).putInt("lanPort", port)
+      .putString("lanName", name).putString("mode", "lan").remove("code").remove("rejected").apply()
+  }
+
+  /** Alamat laptop berubah (DHCP): perbarui dari hasil Cari laptop. */
+  fun moveLan(host: String, port: Int) = prefs.edit().putString("lanHost", host).putInt("lanPort", port).apply()
+
   /** Kode yang sedang menunggu jawaban, atau null jika tidak ada atau kedaluwarsa. */
   val pendingCode: String?
     get() = prefs.getString("code", null)?.takeIf { System.currentTimeMillis() < prefs.getLong("expires", 0) }
@@ -33,7 +55,12 @@ class Store(context: Context) {
 
   /** Batalkan pencocokan; `all` juga menghapus komputer tepercaya. */
   fun clear(all: Boolean) {
-    if (all) prefs.edit().clear().apply()
+    if (all) {
+      // Pilihan mode dan id HP untuk mode Tanpa debug tetap disimpan
+      val mode = mode
+      val lanId = lanId
+      prefs.edit().clear().putString("mode", mode).putString("lanId", lanId).apply()
+    }
     else prefs.edit().remove("code").remove("newToken").remove("newId").remove("rejected").apply()
   }
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { T, TextButton, color, radius, sans, serif, space } from '../ui.jsx';
 import { ago, batteryPath, bytes } from '../chart.js';
-import { linksLabel } from '../devices.js';
+import { isLanDevice, linksLabel } from '../devices.js';
 
 const link = window.oneLink;
 
@@ -301,7 +301,41 @@ function Connection({ device, settings, setSetting, act }) {
 }
 
 /** Kolom kanan: dua lembar kertas dengan jeda, bukan deretan kotak angka. */
+/** Yang bisa dan belum bisa di mode Tanpa debug, supaya jelas sebelum memilih. */
+export const LAN_FEATURES = {
+  yes: ['Notifikasi dan balas', 'SMS', 'Panggilan: angkat dan tolak', 'Clipboard teks', 'Kirim file dua arah (sampai 100 MB)', 'Cari HP', 'Pemutar musik', 'Presentasi dan laser', 'Equalizer laptop', 'Lanjut di laptop', 'Mirroring, dengan izin di HP tiap sesi'],
+  no: ['Galeri', 'Daftar folder Download', 'Buka dan kelola app', 'Screenshot dan rekam layar', 'Kondisi HP lengkap (suhu, memori, penyimpanan)', 'Clipboard gambar otomatis', 'Mengetik di HP saat mirroring'],
+};
+
+/** Panel kanan untuk HP mode Tanpa debug: baterai dari app HP dan daftar fitur. */
+function LanPanel({ device }) {
+  const b = device.battery;
+  return (
+    <View style={{ gap: space.m }}>
+      <Head kanji="無線" title="Tanpa debug" aside="WiFi, terenkripsi" />
+      <T style={{ color: color.mist }}>
+        {device.model} tersambung lewat WiFi biasa, tanpa USB debugging. Isi yang dikirim dienkripsi dengan kunci dari pencocokan kode.
+        {b ? ` Baterai ${b.level}%${b.charging ? ', mengecas' : ''}.` : ''}
+      </T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.l }}>
+        {[['Bisa', LAN_FEATURES.yes, color.matcha], ['Butuh Debug aktif', LAN_FEATURES.no, color.mist]].map(([title, list, tone]) => (
+          <View key={title} style={{ flex: 1, minWidth: 220, gap: 6 }}>
+            <T style={{ fontSize: 11, fontWeight: '700', letterSpacing: 1.6, textTransform: 'uppercase', color: tone }}>{title}</T>
+            {list.map((f) => (
+              <View key={f} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone }} />
+                <T style={{ fontSize: 13.5 }}>{f}</T>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function ConnectPanels({ device, settings, setSetting, act }) {
+  if (isLanDevice(device)) return <View dataSet={{ item: 1 }} style={sheet}><LanPanel device={device} /></View>;
   return (
     <View style={{ gap: space.m }}>
       <View dataSet={{ item: 1 }} style={sheet}><Health device={device} /></View>

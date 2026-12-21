@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.net.Uri
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import android.os.BatteryManager
 import android.view.WindowManager
 import java.util.concurrent.Executors
@@ -27,6 +28,12 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   private var pickPromise: Promise? = null
   private val PICK = 4702
   init {
+    // Mirroring diminta dari laptop: pertanyaan bisa langsung tampil hanya jika app sedang terbuka
+    context.addLifecycleEventListener(object : LifecycleEventListener {
+      override fun onHostResume() { AppState.visible = true }
+      override fun onHostPause() { AppState.visible = false }
+      override fun onHostDestroy() { AppState.visible = false }
+    })
     context.addActivityEventListener(object : BaseActivityEventListener() {
       override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != PICK) return
@@ -52,6 +59,55 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
     activity.startActivityForResult(intent, PICK)
   }
+
+  // ---------- Mode Tanpa debug ----------
+
+  /** Pilih mode: "debug" (adb) atau "lan" (WiFi). Mengganti mode melupakan laptop yang dicocokkan di mode lain. */
+  @ReactMethod
+  fun setMode(mode: String) {
+    val store = Store(context)
+    if (store.mode == mode) return
+    store.clear(all = true)
+    store.mode = mode
+    LinkWatch.reset()
+    if (mode != "lan") LanService.stop(context)
+  }
+
+  /** Cari laptop di WiFi yang sama: [{name, host, port}]. */
+  @ReactMethod
+  fun discover(promise: Promise) {
+    Thread {
+      val list = Arguments.createArray()
+      LanLink.discover(2000).forEach { l ->
+        list.pushMap(Arguments.createMap().apply { putString("name", l.name); putString("host", l.host); putInt("port", l.port) })
+      }
+      promise.resolve(list)
+    }.start()
+  }
+
+  /** Mulai mencocokkan dengan laptop yang dipilih. Hasil: kode 6 digit, atau null jika laptop tidak menjawab. */
+  @ReactMethod
+  fun lanPair(name: String, host: String, port: Int, promise: Promise) {
+    Thread { promise.resolve(LanLink.startPairing(context, LanLink.Laptop(name, host, port))?.code) }.start()
+  }
+
+  /** Jawaban Cocok / Tidak cocok di HP. Menunggu laptop; hasil true jika tersambung. */
+  @ReactMethod
+  fun lanConfirm(match: Boolean, promise: Promise) {
+    Thread {
+      val ok = LanLink.confirm(context, match)
+      if (ok) LanService.ensure(context)
+      promise.resolve(ok)
+    }.start()
+  }
+
+  /** Buka Setelan Aksesibilitas untuk menyalakan kontrol dari laptop. */
+  @ReactMethod
+  fun openAccessibility() {
+    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
+  @ReactMethod fun stopCast() = ScreenCast.stop(context)
 
   /** File yang baru dikirim laptop ke HP (JSON [{name, at}]). */
   @ReactMethod fun incomingFiles(promise: Promise) = promise.resolve(IncomingFiles.list(context))
@@ -92,6 +148,14 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       // Sambungan ke laptop, diperiksa di latar (LinkWatch): connected | offline | rejected | unpaired | unknown
       LinkWatch.touch(context)
       putString("link", if (store.token == null) "unpaired" else LinkWatch.state)
+      // Mode Tanpa debug
+      putString("mode", store.mode)
+      putString("lanName", store.lanName)
+      putString("lanCode", LanLink.pairing?.code)
+      putString("lanPairName", LanLink.pairing?.laptop?.name)
+      putBoolean("touch", TouchService.enabled())
+      putBoolean("casting", CastService.running)
+      LanService.ensure(context)
     })
   }
 

@@ -74,6 +74,14 @@ export const Mark = ({ kanji, label, aside, style }) => (
   </View>
 );
 
+/** Penanda fitur yang hanya ada di mode Debug aktif (HP sedang memakai mode Tanpa debug). */
+export const NeedsDebug = ({ what }) => (
+  <View dataSet={{ item: 1 }} style={[s.card, { padding: 0 }]}>
+    <Empty kanji="鍵" title={`${what} butuh mode Debug aktif`}
+      hint="HP ini tersambung tanpa debug, lewat WiFi biasa. Fitur ini membaca HP lewat USB debugging. Ganti ke Debug aktif di app oneLink HP (Atur, lalu Mode) bila perlu." />
+  </View>
+);
+
 /** Keadaan kosong: kanji besar samar di atas garis, kalimat serif, keterangan. Untuk panel yang belum berisi. */
 export const Empty = ({ kanji, title, hint, children }) => (
   <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: space.xl, minHeight: 260 }}>

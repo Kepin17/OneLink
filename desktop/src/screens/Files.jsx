@@ -1,7 +1,8 @@
 // Kirim dan ambil file di folder Download HP, dengan filter dan pencarian cerdas.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, SearchBar, T, Title, color, radius, space, useDebounced } from '../ui.jsx';
+import { Button, Card, Chips, SearchBar, T, Title, color, radius, space, useDebounced, NeedsDebug } from '../ui.jsx';
+import { isLanDevice } from '../devices.js';
 import { Locked } from './Screen.jsx';
 import { DATE_FILTERS, KINDS, applyFilters, formatSize, kindOf, smartSearch } from '../search.js';
 import { formatDate } from '../format.js';
@@ -17,7 +18,7 @@ export default function Files({ device, act }) {
   const [kind, setKind] = useState('all');
   const [date, setDate] = useState('all');
   const q = useDebounced(query, 250);
-  const serial = device?.serial;
+  const serial = isLanDevice(device) ? undefined : device?.serial; // mode Tanpa debug: tidak ada adb untuk dibaca
 
   const refresh = useCallback(async () => {
     if (serial) setFiles((await act(() => link.listFiles(serial))) ?? []);
@@ -43,7 +44,12 @@ export default function Files({ device, act }) {
   return (
     <View>
       <Title kanji="書類" label="Download" hint="Folder Download di HP.">File</Title>
-      {!device ? <Locked /> : (
+      {!device ? <Locked /> : isLanDevice(device) ? (
+        <>
+          <NeedsDebug what="Daftar folder Download HP" />
+          <T style={{ color: color.mist, marginTop: space.s }}>Kirim file tetap bisa: di HP lewat Bagikan, lalu File ke laptop. Dari laptop ke HP butuh mode Debug aktif.</T>
+        </>
+      ) : (
         <>
           <div
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}

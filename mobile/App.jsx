@@ -520,11 +520,42 @@ export default function App() {
     if (!state.code) setAnswered(null);
   }, [state.code]);
 
-  const answer = (match) => {
-    setAnswered(match);
-    OneLink.answer(match);
+  // Mode Tanpa debug: cari laptop di WiFi, cocokkan kode lewat WiFi
+  const mode = state.mode ?? 'debug';
+  const [laptops, setLaptops] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [lanCode, setLanCode] = useState(null); // {code, name}
+  const [lanMsg, setLanMsg] = useState(null);
+  const findLaptops = async () => {
+    setSearching(true);
+    setLanMsg(null);
+    setLaptops(await OneLink.discover());
+    setSearching(false);
   };
-  const waiting = state.code && answered === null;
+  const pairLaptop = async (l) => {
+    setLanMsg(`Menghubungi ${l.name}…`);
+    const code = await OneLink.lanPair(l.name, l.host, l.port);
+    if (!code) return setLanMsg(`${l.name} tidak menjawab. Pastikan Tanpa debug dipilih di halaman Sambung laptop.`);
+    setLanMsg(null);
+    setAnswered(null);
+    setLanCode({ code, name: l.name });
+  };
+  const chooseMode = (m) => {
+    if (m === mode) return;
+    OneLink.setMode(m);
+    setLaptops(null);
+    setState((st) => ({ ...st, mode: m, paired: false, link: 'unpaired' }));
+  };
+
+  const answer = async (match) => {
+    setAnswered(match);
+    if (!lanCode) return OneLink.answer(match);
+    const ok = await OneLink.lanConfirm(match);
+    setLanCode(null);
+    setLanMsg(ok ? null : match ? 'Laptop tidak mencocokkan kode. Coba lagi.' : 'Dibatalkan.');
+  };
+  const sheetCode = state.code ?? lanCode?.code ?? null;
+  const waiting = sheetCode && answered === null;
   const paired = state.paired;
   // Dipasangkan belum tentu tersambung: laptop bisa mati atau kabel/WiFi putus. Status ini diperiksa di latar oleh app.
   const link = paired ? (state.link ?? 'unknown') : 'unpaired';
@@ -537,8 +568,11 @@ export default function App() {
     unpaired: ['Belum dipasangkan', c.mist, false],
   };
   const [statusText, statusColor, statusFilled] = STATUS[link] ?? STATUS.unknown;
-  const ready = [state.usbDebug, state.notifications, paired && state.sms, paired && state.answerCalls].filter(Boolean).length;
-  const total = paired ? 4 : 2;
+  // Izin yang relevan: Debug USB hanya untuk mode Debug aktif
+  const perms = [mode === 'debug' && ['usb', state.usbDebug], ['notif', state.notifications],
+    paired && ['sms', state.sms], paired && ['calls', state.answerCalls], paired && ['post', state.postNotifications]].filter(Boolean);
+  const ready = perms.filter(([, on]) => on).length;
+  const total = perms.length;
   const model = device.Model ?? 'HP ini';
   const lowBattery = state.battery >= 0 && state.battery <= 15;
 
@@ -624,6 +658,33 @@ export default function App() {
                   <View style={[s.fact, s.factRule]}>
                     <Text style={s.factLabel}>Android</Text>
                     <Text style={s.factValue}>{device.Release ?? '–'}</Text>
+                  </View>
+                </View>
+              ) : mode === 'lan' ? (
+                <View style={s.steps}>
+                  <View style={[s.stepRow, s.rule]}>
+                    <Text style={s.stepNo}>一</Text>
+                    <Text style={[s.note, s.flex]}>Di laptop, buka oneLink dan pilih Tanpa debug di halaman Sambung.</Text>
+                  </View>
+                  <View style={[s.stepRow, s.rule]}>
+                    <Text style={s.stepNo}>二</Text>
+                    <Text style={[s.note, s.flex]}>{searching ? 'Mencari laptop di WiFi yang sama…' : 'Cari laptop di WiFi yang sama.'}</Text>
+                    <Act title={searching ? 'Mencari' : 'Cari laptop'} onPress={searching ? undefined : findLaptops} arrow={!searching} s={s} />
+                  </View>
+                  {laptops?.map((l) => (
+                    <Pressable key={l.host} onPress={() => pairLaptop(l)} accessibilityRole="button" style={({ pressed }) => [s.fileRow, s.rule, pressed && { opacity: 0.6 }]}>
+                      <Text style={s.fileKind}>機</Text>
+                      <Text style={[s.indexTitle, s.flex]} numberOfLines={1}>{l.name}</Text>
+                      <Text style={[s.act]}>Sambungkan  →</Text>
+                    </Pressable>
+                  ))}
+                  {laptops && laptops.length === 0 && (
+                    <Text style={[s.hintSmall, { paddingVertical: 10 }]}>Belum ada laptop. Pastikan HP dan laptop di WiFi yang sama dan Tanpa debug dipilih di laptop.</Text>
+                  )}
+                  {lanMsg ? <Text style={[s.hintSmall, { paddingVertical: 10, color: c.torii }]}>{lanMsg}</Text> : null}
+                  <View style={s.stepRow}>
+                    <Text style={s.stepNo}>三</Text>
+                    <Text style={[s.note, s.flex]}>Cocokkan kode yang tampil di HP dan laptop.</Text>
                   </View>
                 </View>
               ) : (
@@ -728,13 +789,35 @@ export default function App() {
           {/* Atur: izin, yang bisa dilakukan dari laptop, lupakan */}
           {tab === 'setup' && (
             <>
-              <PageHead kanji="設" title="Atur" hint="Izin di HP dan apa saja yang bisa dilakukan dari laptop." s={s} />
+              <PageHead kanji="設" title="Atur" hint="Cara tersambung, izin di HP, dan apa saja yang bisa dilakukan dari laptop." s={s} />
+              <Rise delay={20}>
+                <Mark kanji="接続" label="Mode sambungan" s={s} />
+                {[
+                  ['debug', 'Debug aktif', 'Kabel USB atau Proses debug nirkabel. Semua fitur, termasuk galeri, app dan mirroring dengan kontrol penuh.'],
+                  ['lan', 'Tanpa debug', 'WiFi biasa, tanpa Opsi Pengembang. Mirroring minta izin di HP tiap sesi; galeri, app dan rekam layar tidak tersedia.'],
+                ].map(([id, title, hint], i) => {
+                  const on = mode === id;
+                  return (
+                    <Pressable key={id} onPress={() => chooseMode(id)} accessibilityRole="radio" accessibilityState={{ checked: on }}
+                      style={({ pressed }) => [s.modeRow, on && s.modeOn, i === 0 && { marginBottom: 8 }, pressed && { opacity: 0.7 }]}>
+                      <View style={[s.permDot, on ? { backgroundColor: c.torii, borderColor: c.torii } : { borderColor: c.mist }]} />
+                      <View style={s.flex}>
+                        <Text style={s.rowTitle}>{title}</Text>
+                        <Text style={s.hintSmall}>{hint}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                <Text style={[s.hintSmall, { marginTop: 8 }]}>{paired ? 'Mengganti mode melupakan laptop yang sudah dicocokkan; cocokkan lagi di mode baru.' : `Dipakai: ${mode === 'lan' ? 'Tanpa debug' : 'Debug aktif'}.`}</Text>
+              </Rise>
           {/* Izin: lingkaran penuh berarti aktif */}
             <Rise delay={190}>
               <Mark kanji="設定" label="Izin" aside={`${ready} / ${total}`} s={s} />
+            {mode === 'debug' && (
               <Permission s={s} c={c} title="Debug USB"
                 hint="Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging."
                 on={state.usbDebug} action="Buka" onAction={() => OneLink.openSettings('developer')} />
+            )}
               <Permission s={s} c={c} title="Notifikasi ke laptop"
                 hint="Agar notifikasi dan panggilan tampil di laptop."
                 on={state.notifications} action="Atur" onAction={() => OneLink.openSettings('notifications')} last={!paired} />
@@ -751,7 +834,12 @@ export default function App() {
               {paired && (
                 <Permission s={s} c={c} title="Kabar file dari laptop"
                   hint="Notifikasi saat laptop mengirim file ke HP ini."
-                  on={state.postNotifications} action="Izinkan" onAction={allowPost} last />
+                  on={state.postNotifications} action="Izinkan" onAction={allowPost} last={mode !== 'lan'} />
+            )}
+            {paired && mode === 'lan' && (
+              <Permission s={s} c={c} title="Kontrol dari laptop saat mirroring"
+                hint="Nyalakan oneLink di Setelan, Aksesibilitas. Hanya untuk ketukan dan geseran; isi layar tidak dibaca."
+                on={state.touch} action="Buka" onAction={() => OneLink.openAccessibility?.()} last />
               )}
             </Rise>
   
@@ -797,14 +885,14 @@ export default function App() {
         )}
 
         {/* Pencocokan kode: lembar dari bawah, angka serif besar bergaris bawah, dua kelompok */}
-        {state.code && (
+        {sheetCode && (
           <View style={s.backdrop}>
-            <Rise key={state.code} distance={320} style={s.codeSheet}>
+            <Rise key={sheetCode} distance={320} style={s.codeSheet}>
               <View style={s.grabber} />
               <Text style={s.eyebrow}>照合 · Cocokkan kode</Text>
-              <Text style={[s.codeTitle, s.center]}>Sama dengan angka{'\n'}di laptop?</Text>
+              <Text style={[s.codeTitle, s.center]}>Sama dengan angka{'\n'}di {lanCode ? lanCode.name : 'laptop'}?</Text>
               <View style={s.digits}>
-                {[...state.code].map((d, i) => (
+                {[...sheetCode].map((d, i) => (
                   <Rise key={i} delay={150 + i * 55} style={[s.digit, i === 3 && { marginLeft: 22 }]}>
                     <Text style={s.digitText}>{d}</Text>
                   </Rise>
@@ -932,6 +1020,8 @@ const makeStyles = (c) => StyleSheet.create({
   codeActions: { flexDirection: 'row', gap: space.m, alignSelf: 'stretch' },
 
   pageHead: { gap: 4, marginBottom: -6 },
+  modeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, padding: 14, borderWidth: HAIR, borderColor: c.line },
+  modeOn: { borderColor: c.torii, borderLeftWidth: 3, backgroundColor: c.paper },
   pageTitle: { fontFamily: SERIF, fontSize: 34, lineHeight: 42, color: c.sumi },
   homeActs: { flexDirection: 'row', borderTopWidth: HAIR, borderBottomWidth: HAIR, borderColor: c.line },
   homeAct: { flex: 1, paddingVertical: 18, gap: 4 },

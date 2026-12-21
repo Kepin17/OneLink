@@ -3,8 +3,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const methods = ['state', 'pair', 'answerPairing', 'forget', 'wifiPair', 'wifiConnect', 'usbToWifi',
   'mirror', 'record', 'screenshot', 'listFiles', 'pushFiles', 'pullFile', 'openFolder',
-  'scan', 'getSettings', 'setMuted', 'setSetting', 'screenshotToClipboard', 'copyLog', 'setTheme', 'hotspot', 'pressKey', 'setConnectionMode', 'sendImageToPhone', 'health', 'connection', 'testConnection', 'listApps', 'appIcon', 'openApp', 'closeApp', 'appAction', 'trimCaches', 'replyNotification', 'sendClipboard', 'smsList', 'smsSend', 'mediaControl', 'callAction', 'ring', 'albums', 'listGallery', 'galleryThumb', 'galleryPreview', 'saveMedia', 'openSaved', 'getEq', 'setEq', 'pickAndPush', 'showFile'];
-const events = ['devices', 'sessions', 'code', 'notification', 'adb', 'clipboard', 'call', 'call-end', 'clip-sync', 'otp', 'eq', 'file'];
+  'scan', 'getSettings', 'setMuted', 'setSetting', 'screenshotToClipboard', 'copyLog', 'setTheme', 'hotspot', 'pressKey', 'setConnectionMode', 'sendImageToPhone', 'health', 'connection', 'testConnection', 'listApps', 'appIcon', 'openApp', 'closeApp', 'appAction', 'trimCaches', 'replyNotification', 'sendClipboard', 'smsList', 'smsSend', 'mediaControl', 'callAction', 'ring', 'albums', 'listGallery', 'galleryThumb', 'galleryPreview', 'saveMedia', 'openSaved', 'getEq', 'setEq', 'pickAndPush', 'showFile', 'lanAnswer', 'lanMirror'];
+const events = ['devices', 'sessions', 'code', 'notification', 'adb', 'clipboard', 'call', 'call-end', 'clip-sync', 'otp', 'eq', 'file', 'lan-code', 'lan-code-done'];
 
 const api = Object.fromEntries(
   methods.map((m) => [m, async (...args) => {

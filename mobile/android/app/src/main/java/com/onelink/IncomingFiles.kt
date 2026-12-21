@@ -33,6 +33,37 @@ object IncomingFiles {
     notify(context, clean)
   }
 
+  /**
+   * Mode Tanpa debug: ambil file dari laptop lewat WiFi (/lan/fetch) dan simpan di folder Download HP.
+   * Hasil "ok" atau "failed".
+   */
+  fun fetchLan(context: Context, id: String, name: String): String {
+    val safe = name.substringAfterLast('/').replace(Regex("[\\u0000-\\u001f<>:\"|?*\\\\]"), "_").trim().take(180).ifEmpty { "file" }
+    val r = LanLink.send(context, "/lan/fetch", JSONObject().put("id", id).toString().toByteArray(), timeoutMs = 180_000) ?: return "failed"
+    if (r.first != 200) return "failed"
+    val ok = runCatching {
+      if (Build.VERSION.SDK_INT >= 29) {
+        val values = android.content.ContentValues().apply {
+          put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safe)
+          put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return "failed"
+        resolver.openOutputStream(uri)?.use { it.write(r.second) } ?: return "failed"
+        values.clear()
+        values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+      } else {
+        @Suppress("DEPRECATION")
+        val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        java.io.File(dir, safe).writeBytes(r.second)
+      }
+    }.isSuccess
+    if (!ok) return "failed"
+    record(context, listOf(safe))
+    return "ok"
+  }
+
   fun list(context: Context): String =
     context.getSharedPreferences("onelink", Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
 
