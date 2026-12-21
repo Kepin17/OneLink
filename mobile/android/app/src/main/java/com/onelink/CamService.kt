@@ -18,6 +18,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.util.Range
+import android.view.OrientationEventListener
 import android.util.Size
 import android.view.Surface
 import java.nio.ByteBuffer
@@ -25,6 +26,8 @@ import java.nio.ByteBuffer
 /**
  * HP sebagai webcam laptop: kamera (Camera2) langsung ke encoder H.264, lalu dialirkan ("cam") dengan paket
  * yang sama seperti mirroring: jenis(1) | lebar(2) | tinggi(2) | data. Gambar mendatar 16:9, paling besar 1280x720.
+ * Byte jenis: 4 bit bawah = jenis paket, 4 bit atas = putaran searah jarum jam (x90 derajat) yang dibutuhkan agar gambar
+ * sensor tegak menurut posisi HP sekarang (portrait atau landscape). Laptop yang memutarnya.
  * Laptop menampilkannya di jendela Kamera HP, dan di Linux meneruskannya ke kamera virtual (v4l2loopback).
  * Harus dimulai dari app yang sedang terbuka (aturan Android untuk kamera di latar).
  */
@@ -34,6 +37,8 @@ class CamService : Service() {
   private var session: CameraCaptureSession? = null
   private var codec: MediaCodec? = null
   private var thread: HandlerThread? = null
+  private var orientation: OrientationEventListener? = null
+  @Volatile private var deviceDegrees = 0 // posisi HP, kelipatan 90, dari akselerometer (tidak bergantung app terkunci portrait)
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,6 +51,11 @@ class CamService : Service() {
       running = true
       error = null
       front = intent?.getBooleanExtra("front", false) == true
+      orientation = object : OrientationEventListener(this) {
+        override fun onOrientationChanged(degrees: Int) {
+          if (degrees != ORIENTATION_UNKNOWN) deviceDegrees = ((degrees + 45) / 90 * 90) % 360
+        }
+      }.also { if (it.canDetectOrientation()) it.enable() }
       Thread(::start, "oneLink-cam").start()
     }
     return START_NOT_STICKY
@@ -110,11 +120,11 @@ class CamService : Service() {
       }, handler)
     }.onFailure { stream.close(); return fail("Kamera HP tidak bisa dibuka.") }
 
-    pump(c, stream, size)
+    pump(c, stream, size, chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90)
   }
 
   /** Alirkan hasil encoder sampai dihentikan atau sambungan putus. */
-  private fun pump(c: MediaCodec, stream: LinkStream, size: Size) {
+  private fun pump(c: MediaCodec, stream: LinkStream, size: Size, sensor: Int) {
     val info = MediaCodec.BufferInfo()
     try {
       while (active) {
@@ -128,7 +138,8 @@ class CamService : Service() {
           info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 -> 1
           else -> 2
         }
-        stream.write(ByteBuffer.allocate(5 + bytes.size).put(kind.toByte()).putShort(size.width.toShort()).putShort(size.height.toShort()).put(bytes).array())
+        val turn = rotation(sensor, deviceDegrees, front) / 90
+        stream.write(ByteBuffer.allocate(5 + bytes.size).put((kind or (turn shl 4)).toByte()).putShort(size.width.toShort()).putShort(size.height.toShort()).put(bytes).array())
       }
     } catch (_: Exception) {
       if (active) error = "Sambungan ke laptop putus."
@@ -141,6 +152,7 @@ class CamService : Service() {
   override fun onDestroy() {
     active = false
     running = false
+    orientation?.disable()
     runCatching { session?.close() }
     runCatching { camera?.close() }
     runCatching { codec?.stop() }
@@ -153,6 +165,12 @@ class CamService : Service() {
     @Volatile var running = false
     @Volatile var front = false
     @Volatile var error: String? = null
+
+    /**
+     * Putaran searah jarum jam (0, 90, 180, 270) agar gambar sensor tegak. Rumus resmi Android untuk orientasi JPEG:
+     * sensor + posisi HP, dan posisi HP dibalik untuk kamera depan.
+     */
+    fun rotation(sensor: Int, device: Int, front: Boolean): Int = (sensor + (if (front) -device else device) + 360) % 360
 
     /** 1280x720 jika ada; selain itu 16:9 terbesar yang tidak lebih dari 1280 lebarnya; selain itu yang terkecil di atas 640. */
     fun pickSize(sizes: List<Size>): Size {

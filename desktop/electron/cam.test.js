@@ -41,3 +41,31 @@ test('tanpa kamera virtual: ffmpeg tidak dijalankan dan tidak dicari ulang tiap 
   assert.equal(spawned, 0);
   assert.equal(looked, 1);
 });
+
+test('rotateFilter memutar sensor sampai tegak dan menjaga keluaran 1280x720', () => {
+  assert.match(C.rotateFilter(0), /^scale=1280:720/);
+  assert.match(C.rotateFilter(1), /^transpose=1,scale/);
+  assert.match(C.rotateFilter(2), /^transpose=1,transpose=1,scale/);
+  assert.match(C.rotateFilter(3), /^transpose=2,scale/);
+  assert.ok(C.ffmpegArgs('/dev/video9', 1).includes(C.rotateFilter(1)));
+});
+
+test('putaran HP berubah: ffmpeg dimulai ulang dengan filter baru dan menunggu bingkai kunci', () => {
+  const written = [];
+  const spawned = [];
+  const spawn = (cmd, args) => {
+    spawned.push(args[args.indexOf('-vf') + 1].split(',')[0]);
+    const p = new EventEmitter();
+    p.stdin = Object.assign(new EventEmitter(), { writableLength: 0, write: (b) => written.push(b.toString()), end() {} });
+    p.stderr = new EventEmitter();
+    return p;
+  };
+  const cam = C.createLinuxCam({ spawn, devices: () => [{ path: '/dev/video9', name: 'oneLink' }] });
+  const pkt = (kind, rot, s) => Buffer.concat([Buffer.from([kind | (rot << 4), 0, 0, 0, 0]), Buffer.from(s)]);
+  cam.write(pkt(0, 1, 'SPS'));
+  cam.write(pkt(1, 1, 'K1'));
+  cam.write(pkt(2, 0, 'delta-sesudah-putar')); // HP diputar ke landscape: dibuang sampai kunci berikutnya
+  cam.write(pkt(1, 0, 'K2'));
+  assert.deepEqual(spawned, ['transpose=1', 'scale=1280:720:force_original_aspect_ratio=decrease']);
+  assert.deepEqual(written, ['SPS', 'K1', 'SPS', 'K2']);
+});

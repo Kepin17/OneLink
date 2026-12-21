@@ -7,7 +7,6 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
@@ -18,7 +17,9 @@ import android.os.Looper
  * HP sebagai mikrofon laptop: suara direkam (PCM 16-bit, 48 kHz, mono, potongan 20 md) dan dialirkan ("mic").
  * Laptop membuat mikrofon virtual dari aliran ini (Linux: oneLink-Mikrofon-HP; Windows: lewat VB-Cable).
  * Harus dimulai dari app yang sedang terbuka (aturan Android untuk mikrofon di latar), lalu tetap berjalan
- * dengan notifikasi selama dipakai. Sumber VOICE_COMMUNICATION memakai peredam gema dan derau HP jika ada.
+ * dengan notifikasi selama dipakai. Sumber VOICE_COMMUNICATION memakai peredam derau HP jika ada. Peredam gema sengaja
+ * tidak dipakai: HP tidak memutar suara laptop, jadi ia tidak punya acuan gema dan hanya mengecilkan suara.
+ * Volume otomatis dan pembersih dengung dikerjakan laptop (micdsp.js).
  */
 class MicService : Service() {
   @Volatile private var active = false
@@ -50,7 +51,6 @@ class MicService : Service() {
         AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4))
       if (rec.state != AudioRecord.STATE_INITIALIZED) { error = "Mikrofon HP sedang dipakai app lain."; return }
       if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.enabled = true }
-      if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.enabled = true }
       rec.startRecording()
       val buf = ByteArray(CHUNK)
       val silence = ByteArray(CHUNK)

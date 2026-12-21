@@ -29,10 +29,19 @@ export function listVideoDevices(root = '/sys/class/video4linux') {
   }
 }
 
+/**
+ * Filter ffmpeg: putar gambar sensor (rot x90 derajat searah jarum jam) sampai tegak, lalu muat ke 1280x720 dengan
+ * bingkai hitam di sisi. Ukuran keluaran tetap supaya Zoom/Meet tidak terganggu saat HP diputar.
+ */
+export function rotateFilter(rot) {
+  const turn = ['', 'transpose=1,', 'transpose=1,transpose=1,', 'transpose=2,'][rot & 3];
+  return `${turn}scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2`;
+}
+
 /** Argumen ffmpeg: H.264 Annex B dari stdin ke kamera virtual, dengan jeda sekecil mungkin. */
-export function ffmpegArgs(device) {
+export function ffmpegArgs(device, rot = 0) {
   return ['-hide_banner', '-loglevel', 'error', '-fflags', 'nobuffer', '-flags', 'low_delay', '-probesize', '65536',
-    '-analyzeduration', '0', '-f', 'h264', '-i', 'pipe:0', '-f', 'v4l2', '-pix_fmt', 'yuv420p', device];
+    '-analyzeduration', '0', '-f', 'h264', '-i', 'pipe:0', '-vf', rotateFilter(rot), '-f', 'v4l2', '-pix_fmt', 'yuv420p', device];
 }
 
 /**
@@ -45,6 +54,7 @@ export function createLinuxCam({ spawn, devices = listVideoDevices, onState = ()
   let gotKey = false;
   let configSent = false; // ffmpeg yang sedang berjalan sudah menerima SPS/PPS
   let failed = false;
+  let rot = 0; // putaran gambar dari HP; berubah berarti ffmpeg dimulai ulang dengan filter baru
 
   function start() {
     const device = findLoopback(devices());
@@ -54,7 +64,7 @@ export function createLinuxCam({ spawn, devices = listVideoDevices, onState = ()
       return false;
     }
     try {
-      ff = spawn('ffmpeg', ffmpegArgs(device), { stdio: ['pipe', 'ignore', 'pipe'] });
+      ff = spawn('ffmpeg', ffmpegArgs(device, rot), { stdio: ['pipe', 'ignore', 'pipe'] });
     } catch {
       failed = true;
       onState({ virtual: null, error: 'Kamera virtual butuh ffmpeg. Pasang: sudo apt install ffmpeg' });
@@ -81,8 +91,16 @@ export function createLinuxCam({ spawn, devices = listVideoDevices, onState = ()
   return {
     write(packet) {
       if (!packet || packet.length < 5 || failed) return;
-      const kind = packet[0];
+      const kind = packet[0] & 15; // 4 bit atas: putaran
+      const turn = packet[0] >> 4;
       const data = packet.subarray(5);
+      if (turn !== rot) {
+        rot = turn;
+        ff?.stdin.end();
+        ff = null;
+        gotKey = false;
+        configSent = false;
+      }
       if (kind === 0) config = Buffer.from(data);
       if (!ff && !start()) return;
       if (kind === 0) {

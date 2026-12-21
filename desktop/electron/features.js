@@ -8,6 +8,7 @@ import * as H from './health.js';
 import * as S from './shots.js';
 import { createInputDriver, inputTool, missingToolMessage, parseInput } from './input.js';
 import { createLinuxMic } from './mic.js';
+import { createMicDsp } from './micdsp.js';
 import { createLinuxCam, LOOPBACK_SETUP } from './cam.js';
 import { STREAM_KINDS } from './stream.js';
 import { imageKind } from './notify.js';
@@ -86,6 +87,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
 
   // ---------- Mikrofon ----------
   let linuxMic = null;
+  let micDsp = createMicDsp(); // volume otomatis, buang dengung, redam derau; dibuat baru tiap sesi
   let micWindow = null;
   function micOutWindow() {
     if (micWindow && !micWindow.isDestroyed()) return micWindow;
@@ -120,6 +122,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
     if (state.mic.phone !== modelOf(id)) {
       state.mic.phone = modelOf(id);
       state.mic.error = null;
+      micDsp = createMicDsp();
       if (linux) {
         linuxMic ??= createLinuxMic({ run });
         linuxMic.start().then(() => { state.mic.ready = true; state.mic.device = 'oneLink-Mikrofon-HP'; emit(); },
@@ -128,8 +131,9 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
       else { state.mic.ready = false; state.mic.error = 'Mikrofon HP baru mendukung Linux dan Windows.'; }
       emit();
     }
-    if (linux) linuxMic?.write(packet);
-    else if (micWindow && !micWindow.isDestroyed() && state.mic.ready) micWindow.webContents.send('pcm', packet);
+    const pcm = micDsp.process(packet);
+    if (linux) linuxMic?.write(pcm);
+    else if (micWindow && !micWindow.isDestroyed() && state.mic.ready) micWindow.webContents.send('pcm', pcm);
   }
 
   // ---------- Webcam ----------
@@ -159,8 +163,11 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
     }
     if (packet.length < 5) return;
     const w = cameraWindow(state.cam.phone);
-    if (!w.webContents.isLoading()) w.webContents.send('packet', { kind: packet[0], w: packet.readUInt16BE(1), h: packet.readUInt16BE(3), data: packet.subarray(5) });
-    else if (packet[0] === 0) w.webContents.once('did-finish-load', () => w.webContents.send('packet', { kind: 0, w: 0, h: 0, data: packet.subarray(5) }));
+    // Byte jenis: 4 bit bawah = jenis paket, 4 bit atas = putaran searah jarum jam (x90 derajat) supaya gambar tegak
+    const kind = packet[0] & 15;
+    const rot = packet[0] >> 4;
+    if (!w.webContents.isLoading()) w.webContents.send('packet', { kind, rot, w: packet.readUInt16BE(1), h: packet.readUInt16BE(3), data: packet.subarray(5) });
+    else if (kind === 0) w.webContents.once('did-finish-load', () => w.webContents.send('packet', { kind: 0, rot, w: 0, h: 0, data: packet.subarray(5) }));
     if (linux) {
       linuxCam ??= createLinuxCam({ spawn, onState: ({ virtual, error }) => { state.cam.virtual = virtual; state.cam.error = error; emit(); } });
       linuxCam.write(packet);

@@ -31,15 +31,24 @@ function codecFromConfig(data) {
   return 'avc1.42e01f';
 }
 
+let turn = 0; // putaran gambar (x90 derajat searah jarum jam), dari kamera HP; mirroring selalu 0
+
 function makeDecoder() {
   decoder?.close?.();
   decoder = new VideoDecoder({
     output: (frame) => {
-      if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-        canvas.width = frame.displayWidth;
-        canvas.height = frame.displayHeight;
+      const sideways = turn % 2 === 1;
+      const cw = sideways ? frame.displayHeight : frame.displayWidth;
+      const ch = sideways ? frame.displayWidth : frame.displayHeight;
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
       }
-      ctx.drawImage(frame, 0, 0);
+      ctx.save();
+      ctx.translate(cw / 2, ch / 2);
+      ctx.rotate((turn * Math.PI) / 2);
+      ctx.drawImage(frame, -frame.displayWidth / 2, -frame.displayHeight / 2);
+      ctx.restore();
       frame.close();
       canvas.style.display = 'block';
       wait.style.display = 'none';
@@ -49,7 +58,8 @@ function makeDecoder() {
   decoder.configure({ codec, optimizeForLatency: true });
 }
 
-window.mirror.onPacket(({ kind, data }) => {
+window.mirror.onPacket(({ kind, data, rot = 0 }) => {
+  turn = rot & 3;
   const bytes = new Uint8Array(data);
   if (kind === 0) {
     config = bytes;
