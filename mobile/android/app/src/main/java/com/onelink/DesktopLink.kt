@@ -46,8 +46,28 @@ object DesktopLink {
     }.getOrDefault(Result.UNREACHABLE)
   }
 
-  private fun open(url: String, readMs: Int = 1500) = (URL(url).openConnection() as HttpURLConnection).apply {
-    connectTimeout = 1500
+  /**
+   * Apakah laptop yang dicocokkan bisa dijangkau sekarang: GET /hello lewat adb reverse, dengan bukti token.
+   * SENT berarti tersambung. Laptop mati, kabel dicabut atau WiFi putus memberi UNREACHABLE
+   * (koneksi ditolak, atau tidak ada jawaban dalam batas waktu).
+   */
+  fun ping(context: Context, timeoutMs: Int = 1200): Result {
+    val store = Store(context)
+    val token = store.token ?: return Result.NOT_PAIRED
+    val id = store.deviceId ?: return Result.NOT_PAIRED
+    return runCatching {
+      val nonce = UUID.randomUUID().toString()
+      val hello = open("$BASE/hello?id=${URLEncoder.encode(id, "UTF-8")}&nonce=$nonce", timeoutMs, timeoutMs)
+      if (hello.responseCode != 200) return Result.REJECTED
+      val proof = hello.inputStream.bufferedReader().readText()
+      val expected = Store.hmac(token, "desktop:$nonce".toByteArray())
+      if (MessageDigest.isEqual(proof.toByteArray(), expected.toByteArray())) Result.SENT else Result.REJECTED
+    }.getOrDefault(Result.UNREACHABLE)
+  }
+
+  private fun open(url: String, readMs: Int = 1500, connectMs: Int = 1500) = (URL(url).openConnection() as HttpURLConnection).apply {
+    connectTimeout = connectMs
+    useCaches = false
     readTimeout = readMs
   }
 }

@@ -31,7 +31,8 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 25. Mode gelap: tombol di samping logo oneLink mengganti tampilan Ikuti sistem, Terang atau Gelap.
 26. Halaman Sambung: kondisi HP (baterai dan grafiknya, suhu, memori, penyimpanan per kategori, sinyal WiFi) dan panel koneksi (jalur kabel dan WiFi, alamat IP, tombol Uji koneksi dengan saran kualitas mirroring). HP yang tersambung lewat kabel dan WiFi sekaligus tampil sebagai satu kartu.
 27. Salin tempel gambar: dengan Clipboard otomatis, gambar yang disalin di komputer langsung ada di clipboard HP, jadi Ctrl+V di jendela mirror menempelkannya. Dari HP ke komputer: Bagikan gambar atau teks ke **Kirim ke PC** (oneLink), lalu langsung tempel di komputer.
-28. Halaman **Pintasan**:
+28. Status sambungan di app HP diperiksa sendiri tiap 2 detik selama app dibuka: **Tersambung** begitu laptop menjawab, **Tidak terhubung** dalam beberapa detik setelah laptop mati, oneLink di laptop ditutup, atau kabel dan WiFi putus. Ada tombol **Cek sekarang** untuk memeriksa saat itu juga.
+29. Halaman **Pintasan**:
     - **Mode presentasi**: di app HP, tombol besar Sebelumnya/Berikutnya mengganti slide di laptop (tombol panah), dengan timer, catatan pembicara, dan layar HP tetap menyala. **Laser**: geser jari di kotak laser, titik merah bercahaya muncul di layar laptop (jendela transparan di atas semua jendela, klik tembus). Linux butuh `xdotool` (X11) atau `ydotool` (Wayland).
     - **Hotspot satu klik**: USB tethering saat lewat kabel, atau nyalakan hotspot HP dan laptop langsung tersambung (nmcli di Linux, netsh di Windows). Jika HP menolak, halaman Hotspot di HP dibuka.
     - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.

@@ -209,7 +209,7 @@ const REMOTE_RESULT = {
  * Mode presentasi: timer besar, bidang laser berbingkai seperti slide, tombol Sebelumnya dan Berikutnya, catatan.
  * Geser jari di bidang laser, titik merah ikut bergerak di layar laptop. Layar HP tetap menyala selama terbuka.
  */
-function Presenter({ onClose, s, c }) {
+function Presenter({ onClose, online, s, c }) {
   const [sec, setSec] = useState(0);
   const [running, setRunning] = useState(false);
   const [notes, setNotes] = useState('');
@@ -259,6 +259,13 @@ function Presenter({ onClose, s, c }) {
         <Act title="‹ Selesai" onPress={onClose} s={s} arrow={false} />
         <Text style={s.markLabel}>発表 · Presentasi</Text>
       </View>
+
+      {!online && (
+        <View style={s.lostBand}>
+          <View style={[s.statusDot, { backgroundColor: c.torii }]} />
+          <Text style={[s.note, s.flex]}>Sambungan ke laptop terputus. Tombol aktif lagi begitu tersambung.</Text>
+        </View>
+      )}
 
       {/* Timer: angka serif besar, kontrolnya teks kecil di bawah */}
       <View style={[s.timerBlock, s.rule]}>
@@ -334,11 +341,20 @@ export default function App() {
   const [answered, setAnswered] = useState(null);
   const [clipMsg, setClipMsg] = useState(null);
   const [presenting, setPresenting] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const allowCalls = () => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ANSWER_PHONE_CALLS);
   const allowSms = async () => {
     const P = PermissionsAndroid.PERMISSIONS;
     await PermissionsAndroid.requestMultiple([P.READ_SMS, P.SEND_SMS, P.READ_CONTACTS]);
+  };
+
+  // Cek sekarang: periksa sambungan ke laptop saat itu juga (biasanya juga diperiksa otomatis tiap 2 detik)
+  const checkNow = async () => {
+    setChecking(true);
+    const link = await OneLink.checkLink();
+    setState((st) => ({ ...st, link }));
+    setChecking(false);
   };
 
   const sendClipboard = async () => {
@@ -364,6 +380,17 @@ export default function App() {
   };
   const waiting = state.code && answered === null;
   const paired = state.paired;
+  // Dipasangkan belum tentu tersambung: laptop bisa mati atau kabel/WiFi putus. Status ini diperiksa di latar oleh app.
+  const link = paired ? (state.link ?? 'unknown') : 'unpaired';
+  const online = link === 'connected';
+  const STATUS = {
+    connected: ['Tersambung', c.matcha, true],
+    offline: ['Tidak terhubung', c.mist, false],
+    rejected: ['Ditolak laptop', c.torii, false],
+    unknown: ['Memeriksa…', c.mist, false],
+    unpaired: ['Belum dipasangkan', c.mist, false],
+  };
+  const [statusText, statusColor, statusFilled] = STATUS[link] ?? STATUS.unknown;
   const ready = [state.usbDebug, state.notifications, paired && state.sms, paired && state.answerCalls].filter(Boolean).length;
   const total = paired ? 4 : 2;
   const model = device.Model ?? 'HP ini';
@@ -373,7 +400,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={c.washi} />
       <SafeAreaView style={s.screen}>
-        {presenting && paired ? <Presenter onClose={() => setPresenting(false)} s={s} c={c} /> : (
+        {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} s={s} c={c} /> : (
         <ScrollView contentContainerStyle={s.content}>
           {/* Kepala: logo, nama, status sebagai teks */}
           <Rise style={s.header}>
@@ -381,9 +408,9 @@ export default function App() {
               <Enso size={22} ink={c.sumi} dot={c.torii} />
               <Text style={s.wordmark}>oneLink</Text>
             </View>
-            <View style={s.status}>
-              <View style={[s.statusDot, { backgroundColor: paired ? c.matcha : c.mist }]} />
-              <Text style={[s.statusText, { color: paired ? c.matcha : c.mist }]}>{paired ? 'Tersambung' : 'Belum tersambung'}</Text>
+            <View style={s.status} accessibilityLiveRegion="polite">
+              <View style={[s.statusDot, statusFilled ? { backgroundColor: statusColor } : { borderWidth: 1.5, borderColor: statusColor }]} />
+              <Text style={[s.statusText, { color: statusColor }]}>{statusText}</Text>
             </View>
           </Rise>
 
@@ -402,12 +429,26 @@ export default function App() {
           {/* Bagian utama: judul serif besar, gambar garis sambungan, lalu angka-angka HP */}
           <Rise delay={40} style={s.hero}>
             <Waves c={c} />
-            <Text style={s.eyebrow}>{paired ? '縁 · Terhubung' : '縁 · Langkah pertama'}</Text>
+            <Text style={s.eyebrow}>{!paired ? '縁 · Langkah pertama' : online ? '縁 · Terhubung' : link === 'unknown' ? '縁 · Memeriksa' : link === 'rejected' ? '縁 · Ditolak' : '縁 · Terputus'}</Text>
             <Text style={s.headline}>
               {paired ? model : 'Hubungkan'}{'\n'}
-              <Text style={s.headlineSoft}>{paired ? 'tersambung ke laptop.' : 'HP ini ke laptop.'}</Text>
+              <Text style={s.headlineSoft}>
+                {!paired ? 'HP ini ke laptop.' : online ? 'tersambung ke laptop.' : link === 'rejected' ? 'tidak dikenali laptop.' : link === 'unknown' ? 'memeriksa laptop…' : 'belum terhubung ke laptop.'}
+              </Text>
             </Text>
-            <LinkArt paired={paired} c={c} s={s} />
+            <LinkArt paired={online} c={c} s={s} />
+
+            {/* Dipasangkan tapi laptop tidak terjangkau: penyebab umum dan Cek sekarang */}
+            {paired && (link === 'offline' || link === 'rejected') && (
+              <View style={s.offline}>
+                <Text style={s.note}>
+                  {link === 'rejected'
+                    ? 'Laptop menjawab, tapi tidak mengenali HP ini. Cocokkan ulang dari laptop: Sambung, lalu Cocokkan kode.'
+                    : 'Laptop mati, oneLink di laptop tertutup, atau kabel dan WiFi terputus. Status berubah sendiri begitu laptop terjangkau lagi.'}
+                </Text>
+                <Act title={checking ? 'Memeriksa…' : 'Cek sekarang'} onPress={checking ? undefined : checkNow} s={s} arrow={!checking} />
+              </View>
+            )}
 
             {paired ? (
               <View style={s.facts}>
@@ -444,7 +485,7 @@ export default function App() {
           </Rise>
 
           {/* Lakukan sekarang: presentasi sebagai baris utama, lalu clipboard dan Lanjut di laptop */}
-          {paired && (
+          {paired && online && (
             <Rise delay={90}>
               <Mark kanji="操作" label="Lakukan sekarang" s={s} />
               <Pressable onPress={() => setPresenting(true)} accessibilityRole="button" style={({ pressed }) => [s.lead, pressed && { opacity: 0.7 }]}>
@@ -563,6 +604,8 @@ const makeStyles = (c) => StyleSheet.create({
   statusText: { fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },
 
   hero: { gap: 6 },
+  offline: { gap: 10, alignItems: 'flex-start', marginTop: 10, paddingVertical: 14, paddingHorizontal: 16, borderLeftWidth: 3, borderColor: c.mist, backgroundColor: c.paper },
+  lostBand: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderLeftWidth: 3, borderColor: c.torii, backgroundColor: c.paper },
   eyebrow: { color: c.torii, fontFamily: SERIF, fontSize: 12.5, letterSpacing: 2.5 },
   headline: { fontFamily: SERIF, fontSize: 34, lineHeight: 42, color: c.sumi, marginTop: 4 },
   headlineSoft: { color: c.mist },
