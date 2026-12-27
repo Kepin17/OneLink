@@ -1,3 +1,6 @@
+<!-- Warna latar dari shared/theme.js. Mode gelap ada di values-night. icon_bg: latar logo, sama di kedua mode. -->
 <resources>
-    <color name="washi">#F5F0E6</color>
+    <color name="window">#EEF0F4</color>
+    <color name="icon_bg">#FFFFFF</color>
+    <bool name="light_bars">true</bool>
 </resources>

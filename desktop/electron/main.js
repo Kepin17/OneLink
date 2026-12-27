@@ -4,17 +4,21 @@ import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { hostname, tmpdir } from 'node:os';
+import { idleWatch } from './idle.js';
 import * as R from './remote.js';
 import { extractOtp, maskCode } from './otp.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as dev from './device.js';
-import { startNotifyServer } from './notify.js';
+import { startNotifyServer, createNoticeFilter } from './notify.js';
 import * as EQ from './eq.js';
 import * as BT from './bluetooth.js';
-import { startLan } from './lan.js';
+import * as PC from './laptop.js';
+import { startBtLink } from './btlink.js';
+import { LAN_PORT, startLan } from './lan.js';
 import { createFeatures } from './features.js';
+import * as OneDesk from './onedesk.js';
 import { BATTERY_FULL, BATTERY_LOW } from './health.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -43,10 +47,12 @@ function loadSettings() {
       eq: { enabled: s.eq?.enabled === true, gains: EQ.cleanGains(s.eq?.gains) ?? EQ.PRESETS.datar[1] },
       batteryAlerts: cleanBatteryAlerts(s.batteryAlerts),
       phoneInput: s.phoneInput === true,
+      phonePower: s.phonePower === true,
+      callPause: s.callPause !== false,
     };
   } catch {
     settings = { lanEnabled: false, mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null,
-      eq: { enabled: false, gains: EQ.PRESETS.datar[1] }, batteryAlerts: cleanBatteryAlerts(), phoneInput: false };
+      eq: { enabled: false, gains: EQ.PRESETS.datar[1] }, batteryAlerts: cleanBatteryAlerts(), phoneInput: false, phonePower: false, callPause: true };
   }
   return settings;
 }
@@ -96,6 +102,7 @@ async function pickAndPush(serial) {
 // Server WiFi (lan.js) hanya menyala jika dipilih di halaman Sambung. HP mencocokkan kode lewat WiFi.
 
 let lanServer = null;
+let stopBtLink = null; // jalur Bluetooth ke server WiFi yang sama (btlink.js)
 let features = null; // fitur dari HP: lihat features.js
 function setLanEnabled(on) {
   if (on && !lanServer) {
@@ -117,7 +124,9 @@ function setLanEnabled(on) {
       fetchFile: (id) => dev.lanFetch(id),
     });
     dev.setLan(lanServer);
+    stopBtLink = startBtLink(LAN_PORT);
   } else if (!on && lanServer) {
+    stopBtLink?.();
     lanServer.close();
     lanServer = null;
     dev.setLan(null);
@@ -132,7 +141,7 @@ function lanMirrorWindow(phoneId, model) {
   let w = lanMirrors.get(phoneId);
   if (w && !w.isDestroyed()) return w;
   w = new BrowserWindow({
-    width: 440, height: 880, minWidth: 300, minHeight: 500, title: `${model ?? 'HP'} · oneLink`, backgroundColor: '#151413', autoHideMenuBar: true,
+    width: 440, height: 880, minWidth: 300, minHeight: 500, title: `${model ?? 'HP'} · oneLink`, backgroundColor: '#1B1C1F', autoHideMenuBar: true,
     webPreferences: { preload: path.join(here, 'lan-mirror-preload.cjs'), contextIsolation: true, sandbox: true },
   });
   w.loadFile(path.join(here, 'lan-mirror.html'));
@@ -180,6 +189,7 @@ ipcMain.on('lan-input', (e, input) => {
 // Diatur dari halaman Pintasan atau dari app oneLink di HP (POST /eq). Mati secara bawaan.
 
 async function eqState(error = null) {
+  if (OneDesk.hasSound()) return OneDesk.soundState(await OneDesk.readSound(), error);
   const s = loadSettings().eq;
   return {
     ...(await EQ.detect()), enabled: s.enabled, gains: s.gains, preset: EQ.presetOf(s.gains), error,
@@ -191,6 +201,11 @@ async function eqState(error = null) {
 let eqQueue = Promise.resolve();
 function setEq(patch = {}) {
   const job = eqQueue.then(async () => {
+    if (OneDesk.hasSound()) {
+      const state = await OneDesk.writeSound(patch).then((x) => OneDesk.soundState(x), (e) => eqState(e.message));
+      send('eq', state);
+      return state;
+    }
     const s = loadSettings();
     const before = JSON.stringify(s.eq);
     if (typeof patch.enabled === 'boolean') s.eq.enabled = patch.enabled;
@@ -217,6 +232,18 @@ function setEq(patch = {}) {
   return job;
 }
 
+/** Pakai equalizer OneDesk: matikan yang lama supaya suara tidak diolah dua kali, lalu ikuti perubahan dari Control Center. */
+async function joinOneDeskSound() {
+  if (!OneDesk.hasSound()) return;
+  const s = loadSettings();
+  if (s.eq.enabled) {
+    if (await EQ.running()) await EQ.apply(s.eq.gains, false).catch(() => {});
+    s.eq.enabled = false;
+    saveSettings();
+  }
+  OneDesk.watchSound(() => eqState().then((state) => send('eq', state), () => {}));
+}
+
 /** Ubah satu pengaturan yang dikenal. */
 function setSetting(key, value) {
   const s = loadSettings();
@@ -225,6 +252,8 @@ function setSetting(key, value) {
   else if (key === 'batteryAlerts' && value && typeof value === 'object') s.batteryAlerts = cleanBatteryAlerts({ ...s.batteryAlerts, ...value });
   // Touchpad dari HP mengendalikan laptop: mati secara bawaan
   else if (key === 'phoneInput' && typeof value === 'boolean') s.phoneInput = value;
+  // Tidur dan matikan laptop dari HP: mati secara bawaan. Jeda musik saat telepon: menyala secara bawaan
+  else if (['phonePower', 'callPause'].includes(key) && typeof value === 'boolean') s[key] = value;
   // Fitur peka keamanan: semuanya mati secara bawaan dan hanya menyala atas pilihan pengguna
   else if (key === 'lanEnabled' && typeof value === 'boolean') {
     s.lanEnabled = value;
@@ -266,6 +295,7 @@ function syncClipboard() {
     return;
   }
   for (const serial of ready) {
+    if (dev.isLan(serial)) continue; // Tanpa debug: tidak ada adb, HP mengirim sendiri lewat /clip
     dev.startClipWatch(serial, onPhoneClip).catch((e) => send('clip-sync', { error: e.message }));
   }
   if (!clipTimer) {
@@ -316,6 +346,7 @@ function setMuted(id, muted) {
   writeFileSync(settingsFile(), JSON.stringify(s), { mode: 0o600 });
   return s;
 }
+const noticeSkip = createNoticeFilter(dev.mediaOf);
 const isMuted = (n) => loadSettings().mutedApps.some((x) => x === n.pkg || x === n.app);
 
 // Hanya fungsi di daftar ini yang bisa dipanggil antarmuka
@@ -354,13 +385,21 @@ const api = {
   },
   pressKey: dev.pressKey,
   health: dev.health,
-  bluetooth: BT.connected,
+  bluetooth: async (serial) => btState(typeof serial === 'string' ? await dev.phoneBluetooth(serial) : null),
+  // Sambungkan (ambil dari HP) atau lepas headset laptop
+  bluetoothSet: (mac, on) => BT.setConnected(mac, on === true),
   connection: dev.connection,
   testConnection: dev.testConnection,
   // Ikutkan dialog dan bingkai jendela sistem ke tema yang dipilih
   setTheme: (t) => {
     if (!['system', 'light', 'dark'].includes(t)) throw new Error('Tema tidak dikenal');
     nativeTheme.themeSource = t;
+  },
+  // Tombol jendela yang digambar oneLink sendiri di Linux (Lights di App.jsx)
+  windowAction: (a) => {
+    if (a === 'close') window.close();
+    else if (a === 'minimize') window.minimize();
+    else if (a === 'maximize') window[window.isMaximized() ? 'unmaximize' : 'maximize']();
   },
   screenshot: dev.screenshot,
   listFiles: dev.listFiles,
@@ -415,11 +454,12 @@ const api = {
 
 function createWindow() {
   window = new BrowserWindow({
-    width: 980,
-    height: 680,
+    width: 1080,
+    height: 780,
     minWidth: 520, // di bawah 900 px bilah samping jadi rel ikon (lihat useBreakpoint di ui.jsx)
     minHeight: 480,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151413' : '#F5F0E6',
+    // Linux: tanpa bingkai dan tembus pandang, supaya tombol dan sudut bulatnya sama dengan aplikasi OneDesk
+    ...(process.platform === 'linux' ? { frame: false, transparent: true } : { backgroundColor: nativeTheme.shouldUseDarkColors ? '#1B1C1F' : '#EEF0F4' }),
     title: 'oneLink',
     icon: path.join(here, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
@@ -436,6 +476,9 @@ function createWindow() {
   // Saat jendela disembunyikan atau diperkecil, pemantauan media dan baterai dijeda supaya ringan
   for (const [ev, idle] of [['minimize', true], ['hide', true], ['restore', false], ['show', false], ['focus', false]]) {
     window.on(ev, () => dev.setIdle(idle));
+  }
+  for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
+    window.on(ev, () => send('window', window.isMaximized() || window.isFullScreen()));
   }
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   if (process.env.VITE_URL) window.loadURL(process.env.VITE_URL);
@@ -459,6 +502,16 @@ function createTray() {
   ]));
   tray.on('click', showWindow);
 }
+
+// ---------- OneDesk dan program lain di laptop (onedesk.js) ----------
+const door = OneDesk.createDoor({
+  devices: () => [...dev.devices.values()],
+  mirror: (serial) => (dev.isLan(serial) ? lanMirror(serial) : api.mirror(serial)),
+  push: (serial, files) => dev.pushFiles(serial, files),
+  tell: (title, body) => new Notification({ title, body }).show(),
+  show: () => showWindow(),
+}, process.env.ONELINK_SMOKE ? null : undefined); // uji luncur tidak menyentuh status oneLink yang sedang dipakai
+const request = OneDesk.parseRequest(process.argv.slice(1), process.cwd());
 
 // ---------- Panggilan masuk ----------
 // HP meneruskan notifikasi panggilan; desktop memastikan HP memang berdering lewat adb,
@@ -492,7 +545,7 @@ async function handleCall(n) {
   new Notification({ title: `Panggilan masuk: ${n.title || 'Tidak dikenal'}`, body: 'Buka oneLink untuk mengangkat, menolak atau membisukan' }).show();
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock({ request })) app.quit();
 else {
   app.whenReady().then(() => {
     for (const [name, fn] of Object.entries(api)) {
@@ -506,6 +559,7 @@ else {
       });
     }
     createWindow();
+    if (request) window.hide(); // dibuka untuk satu perintah: cukup di tray
     if (!process.env.ONELINK_SMOKE) createTray();
     features = createFeatures({
       electron: { app, BrowserWindow, Notification, clipboard, nativeImage, shell, ipcMain, session },
@@ -517,19 +571,26 @@ else {
     dev.watchAdb((error) => send('adb', error));
     dev.watchDevices((list) => {
       send('devices', list);
+      door.write();
+      callPause.prune((id) => Boolean(dev.serialById(id)));
       syncClipboard();
     });
     dev.watchSessions((sessions, error) => send('sessions', { sessions, error }));
     startNotifyServer({
       port: dev.PORT,
       tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
-      onNotification: (n) => {
-        if (n.call) return void handleCall(n);
+      onNotification: async (n) => {
+        if (n.call) {
+          callPause.event(n, loadSettings().callPause);
+          return void handleCall(n);
+        }
+        const skip = await noticeSkip(n);
+        if (skip === 'media') return; // kartu pemutar, bukan kabar baru
         if (!n.removed) maybeOtp(n);
         const muted = isMuted(n);
         send('notification', { ...n, muted });
         // App yang dibisukan tetap masuk riwayat, tapi tidak memunculkan notifikasi sistem
-        if (!n.removed && !muted) new Notification({ title: n.title || n.app, body: n.text }).show();
+        if (!n.removed && !muted && !skip) new Notification({ title: n.title || n.app, body: n.text }).show();
       },
       onClipboard: ({ text }) => {
         lastClip = text;
@@ -547,6 +608,19 @@ else {
       takeImage: dev.takeImage,
       onRemote: handleRemote,
       onEq: ({ patch }) => setEq(patch),
+      onPc: async ({ action, value, at, nonce }) => {
+        const power = loadSettings().phonePower;
+        let error = null;
+        if (action !== undefined) {
+          if (!freshPc({ at, nonce })) error = 'Perintah kedaluwarsa. Pastikan jam HP dan laptop sama, lalu coba lagi.';
+          else await PC.perform({ action, value }, { power, lock: () => dev.sessionLock(true) }).catch((e) => { error = e.message; });
+        }
+        return PC.state(power, error);
+      },
+      onBt: async ({ action, mac, phone }) => {
+        const error = action ? await BT.setConnected(mac, action === 'connect').then(() => null, (e) => e.message) : null;
+        return btState(phone, error);
+      },
       onFile: receiveFile,
       onShot: (f) => features.onShot(f),
       onStream: (p) => features.onStream(p),
@@ -560,9 +634,13 @@ else {
       },
     });
     setLanEnabled(loadSettings().lanEnabled);
+    if (request) door.run(request);
+    if (!process.env.ONELINK_SMOKE) joinOneDeskSound().catch((e) => console.error('Equalizer OneDesk:', e.message));
   });
-  app.on('second-instance', showWindow); // membuka oneLink lagi saat tersembunyi: tampilkan jendelanya
+  // Membuka oneLink lagi saat tersembunyi: tampilkan jendelanya, kecuali yang datang adalah perintah
+  app.on('second-instance', (_e, _argv, _cwd, data) => (data?.request ? door.run(data.request) : showWindow()));
   app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => door.close());
   app.on('window-all-closed', () => {
     for (const serial of dev.devices.keys()) dev.stopAll(serial);
     Promise.resolve(features?.close()).catch(() => {}).finally(() => app.quit());
@@ -670,12 +748,47 @@ async function joinWifi({ ssid, pass }) {
   } else throw new Error('Sambungkan laptop ke hotspot secara manual');
 }
 
+// ---------- Kendali laptop dari HP (laptop.js) ----------
+const freshPc = PC.createFresh();
+const callPause = PC.createCallPause({ pause: PC.pausePlaying, play: PC.resume });
+
+// ---------- Bluetooth laptop dan HP ----------
+/** Keadaan gabungan untuk halaman Sambung dan app HP. `phone`: daftar dari HP, 'noperm', atau null. */
+async function btState(phone, error = null) {
+  const { supported, devices } = await BT.list();
+  return { supported, phonePermission: phone !== 'noperm', error, devices: BT.merge(devices, BT.cleanPhone(phone)) };
+}
+
+// Headset, mouse atau keyboard laptop hampir habis: ikut pengaturan peringatan baterai HP (nyala dan batas persennya)
+const btTold = new Set();
+setInterval(async () => {
+  const alerts = app.isReady() ? loadSettings().batteryAlerts : null;
+  if (!alerts?.enabled) return;
+  for (const d of BT.lowBattery(btTold, (await BT.list()).devices, alerts.low)) {
+    new Notification({ title: `Baterai ${d.name} tinggal ${d.battery}%`, body: 'Isi daya perangkat Bluetooth ini sebentar lagi.' }).show();
+  }
+}, 120_000).unref?.();
+
 // ---------- Kunci otomatis (Linux) ----------
 let lockState = {};
+const touched = idleWatch(() => powerMonitor.getSystemIdleTime());
+const lockFailed = (e) => send('sessions', { sessions: dev.sessions(), error: `Kunci otomatis: ${e.message}` });
+// Jika wajah pemilik terdaftar di OneDesk, HP saja tidak cukup untuk membuka kunci
+const opener = R.createOpener({
+  face: () => OneDesk.readFace(), locked: dev.sessionLocked, unlock: () => dev.sessionLock(false), present: dev.trustedPresent,
+  allowed: () => loadSettings().autolock && loadSettings().autounlock, busy: () => touched.busy(),
+});
 setInterval(() => {
   const set = loadSettings();
   if (process.platform !== 'linux' || !app.isReady()) return;
-  const r = R.autolockStep(lockState, { present: dev.trustedPresent(), now: Date.now(), enabled: set.autolock, unlockEnabled: set.autounlock });
+  const r = R.autolockStep(lockState, { present: dev.trustedPresent(), now: Date.now(), enabled: set.autolock, unlockEnabled: set.autounlock, busy: touched.busy() });
   lockState = r.state;
-  if (r.action) dev.sessionLock(r.action === 'lock').catch((e) => send('sessions', { sessions: dev.sessions(), error: `Kunci otomatis: ${e.message}` }));
+  if (r.action === 'unlock' && OneDesk.hasFace()) opener.begin();
+  else if (r.action) {
+    opener.stop();
+    dev.sessionLock(r.action === 'lock').catch(lockFailed);
+  }
+  // Penjaganya melapor "disentuh" selama 20 detik pertama, jadi wajah langsung dicek begitu HP kembali
+  if ((lockState.goneSince && !lockState.lockedByUs) || opener.waiting()) touched.start(); else touched.stop();
+  opener.step().catch(lockFailed);
 }, 2000).unref?.();

@@ -1,6 +1,6 @@
 # oneLink
 
-Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel USB atau WiFi yang sama. Tema Washi Zen.
+Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel USB atau WiFi yang sama. Tampilannya sama dengan OneDesk: kartu membulat, satu aksen biru, ikon garis, terang dan gelap.
 
 ## Fitur
 
@@ -9,7 +9,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 3. Pencocokan kode 6 digit saat pertama kali tersambung.
 4. Screenshot dan rekam layar.
 5. Kirim dan ambil file di folder Download.
-6. Notifikasi HP tampil di desktop, dan bisa dibalas langsung dari desktop jika app pengirim punya tombol Balas.
+6. Notifikasi HP tampil di desktop, dan bisa dibalas langsung dari desktop jika app pengirim punya tombol Balas. Kartu pemutar video dan musik (misalnya YouTube yang sedang ditonton) tidak ikut dikirim, dan isi yang sama dalam 10 detik hanya muncul sekali.
 7. Clipboard bersama: kirim clipboard komputer ke HP, atau dari app oneLink di HP ke komputer.
 8. Mode koneksi per HP: **Turbo** (kabel dan WiFi bersamaan; kabel untuk mirroring dan file, WiFi cadangan), **Kabel**, atau **WiFi**. HP yang pernah lewat WiFi disambung ulang otomatis, kecuali yang memilih Kabel.
 9. Baterai HP tampil di bilah samping.
@@ -33,14 +33,14 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 27. Salin tempel gambar: dengan Clipboard otomatis, gambar yang disalin di komputer langsung ada di clipboard HP, jadi Ctrl+V di jendela mirror menempelkannya. Dari HP ke komputer: Bagikan gambar atau teks ke **Kirim ke PC** (oneLink), lalu langsung tempel di komputer.
 28. Status sambungan di app HP diperiksa sendiri tiap 2 detik selama app dibuka: **Tersambung** begitu laptop menjawab, **Tidak terhubung** dalam beberapa detik setelah laptop mati, oneLink di laptop ditutup, atau kabel dan WiFi putus. Ada tombol **Cek sekarang** untuk memeriksa saat itu juga.
 29. **Kirim file dua arah**: dari HP, Bagikan file apa pun ke **File ke laptop** (atau tab Kirim di app) dan file masuk ke Unduhan/oneLink di laptop. Dari laptop, tombol **Kirim file ke HP** atau seret file ke jendela; HP memberi kabar dan mencatatnya di tab Kirim.
-30. **Equalizer laptop**: preset Datar, Bass, Vokal, Film, Malam dan tujuh pita, diatur dari halaman Pintasan atau tab Remote di app HP. Windows lewat Equalizer APO, Linux lewat EasyEffects; mati secara bawaan.
+30. **Equalizer laptop**: preset Datar, Bass, Vokal, Film, Malam dan tujuh pita (lima pita dan preset milik OneDesk jika OneDesk terpasang), diatur dari halaman Pintasan atau tab Remote di app HP. Windows lewat Equalizer APO, Linux lewat EasyEffects; mati secara bawaan.
 31. Pemutar musik di bilah samping: ikon app, posisi lagu yang bisa digeser, tombol putar/jeda yang langsung berganti, dan volume yang bisa diklik.
-32. Splash screen saat app dibuka (Enso tergambar, lalu nama oneLink), hilang sendiri dalam sekitar 1,7 detik.
+32. Splash screen saat app dibuka (logo tergambar, lalu nama oneLink), hilang sendiri dalam sekitar 1,7 detik.
 33. Halaman **Pintasan**:
     - **Mode presentasi**: di app HP, tombol besar Sebelumnya/Berikutnya mengganti slide di laptop (tombol panah), dengan timer, catatan pembicara, dan layar HP tetap menyala. **Laser**: geser jari di kotak laser, titik merah bercahaya muncul di layar laptop (jendela transparan di atas semua jendela, klik tembus). Linux butuh `xdotool` (X11), atau `python3` dengan izin `/dev/uinput` (Wayland).
     - **Hotspot satu klik**: USB tethering saat lewat kabel, atau nyalakan hotspot HP dan laptop langsung tersambung (nmcli di Linux, netsh di Windows). Jika HP menolak, halaman Hotspot di HP dibuka.
     - **Lanjut di laptop**: di HP, Bagikan video YouTube atau artikel ke **Buka di laptop**. Halamannya terbuka di browser laptop, video YouTube lanjut dari detik yang sama.
-    - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi; bisa juga membuka kunci saat HP kembali. Memutuskan HP sendiri lewat tombol Lupakan tidak ikut mengunci: kunci otomatis ditahan sampai HP terdeteksi lagi. Hanya HP yang hilang (kabel dicabut, WiFi putus, jauh) yang memicu kunci.
+    - **Kunci otomatis** (Linux, pilihan, mati secara bawaan): laptop terkunci 30 detik setelah HP tidak tersambung lagi, kecuali laptop masih disentuh dalam 20 detik terakhir (`desktop/electron/idle.js`). Kalau begitu yang putus dianggap HP-nya, dan kunci ditahan sampai HP terdeteksi lagi; bisa juga membuka kunci saat HP kembali. Memutuskan HP sendiri lewat tombol Lupakan tidak ikut mengunci: kunci otomatis ditahan sampai HP terdeteksi lagi. Hanya HP yang hilang (kabel dicabut, WiFi putus, jauh) yang memicu kunci.
     - **OTP otomatis** (pilihan, mati secara bawaan): kode OTP dari notifikasi HP langsung disalin ke clipboard laptop dan dihapus setelah 30 detik.
 34. **Touchpad dan keyboard dari HP** (mati secara bawaan, nyalakan di Pintasan): di app HP buka Remote, Touchpad. Satu jari menggerakkan penunjuk (makin cepat makin jauh), ketuk untuk klik, ketuk lalu ketuk-tahan untuk menyeret; dua jari menggulir, ketuk dua jari untuk klik kanan. Ada keyboard dan tombol Esc, Tab, panah, Salin, Tempel, Batal, Alt+Tab. Jika sambungan putus selagi pad terbuka (app laptop dimulai ulang, laptop tidur, WiFi sempat putus), HP menyambung ulang sendiri. Linux lewat `xdotool` (X11) atau mouse dan keyboard virtual `/dev/uinput` dengan `python3` (Wayland, tanpa paket tambahan; huruf, angka dan tanda baca tata letak US), Windows lewat SendInput tanpa pasang apa pun.
 35. **Peringatan baterai HP** di laptop: hampir habis (10, 15, 20 atau 30%) dan penuh saat diisi (80, 90 atau 100%), sekali per kejadian, juga saat jendela oneLink diperkecil.
@@ -49,7 +49,7 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 38. **HP sebagai mikrofon laptop** (tab Remote di app HP): suara 48 kHz dengan peredam gema dan derau HP. Linux: muncul sebagai mikrofon `oneLink-Mikrofon-HP` (PulseAudio atau PipeWire, butuh `pactl`). Windows: butuh VB-Audio Virtual Cable, lalu pilih mikrofon "CABLE Output". Suara diolah di laptop: volume naik otomatis ke tingkat bicara yang nyaman, dengung rendah dibuang, derau antar kata diredam, dan puncak dibatasi halus supaya tidak pecah.
 39. **HP sebagai webcam laptop** (tab Remote di app HP): 720p H.264, kamera belakang atau depan, tampil di jendela Kamera HP. Linux: dengan v4l2loopback dan ffmpeg juga muncul sebagai kamera "oneLink" di Zoom/Meet (`sudo apt install v4l2loopback-dkms ffmpeg && sudo modprobe v4l2loopback exclusive_caps=1 card_label=oneLink`). Windows: tangkap jendela Kamera HP dengan OBS lalu Start Virtual Camera. Gambar selalu tegak: HP mengirim posisi putarnya (portrait atau landscape, dari akselerometer) dan laptop memutarnya, juga untuk kamera virtual.
 40. **Jalan di latar**: menutup jendela oneLink hanya menyembunyikannya, jadi sambungan HP, notifikasi, clipboard, mirror dan equalizer tetap jalan. Ikon oneLink di tray (dekat jam) membuka jendelanya lagi atau memilih **Keluar** untuk benar-benar menutup. Membuka oneLink lagi dari menu aplikasi juga menampilkan jendela yang tersembunyi.
-41. **Tampilan responsif**: di bawah 900 px lebar jendela, bilah samping menjadi rel ikon (kanji, pemutar musik disembunyikan, tombol tema di bawah); di bawah 640 px jarak dirapatkan. Jendela bisa diperkecil sampai 520 px.
+41. **Tampilan responsif**: di bawah 900 px lebar jendela, bilah samping menjadi rel ikon (pemutar musik disembunyikan, tombol tema di bawah); di bawah 640 px jarak dirapatkan. Jendela bisa diperkecil sampai 520 px.
 42. **Bluetooth laptop**: halaman Sambung menampilkan perangkat Bluetooth yang sedang tersambung ke laptop (headset, speaker, mouse, keyboard, HP) dengan persen baterainya jika perangkat melaporkan, diperbarui tiap 30 detik. Linux lewat `bluetoothctl` (BlueZ); Windows dan macOS belum.
 43. **Getaran halus (haptic) di HP**: tiap tombol di app bergetar singkat saat disentuh; di touchpad ada getaran berbeda untuk ketuk, klik kanan (dua kali), mulai menyeret (berat), dan tiap langkah gulir (ringan). Memakai efek bawaan Android 10 ke atas dan mengikuti pengaturan getar HP.
 44. **Mirroring lebih stabil di WiFi**: lewat WiFi, scrcpy memakai penyangga video 40 ms dan suara 120 ms supaya gambar tidak patah dan suara tidak berderak; lewat kabel penyangga nol agar delay terendah. Jika HP terputus mendadak (WiFi hilang atau kabel tersenggol), mirroring menyambung ulang sendiri sampai 3 kali. Tutup jendela atau tombol Berhenti tidak memicu sambung ulang.
@@ -57,6 +57,14 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 46. **Sisa waktu kode pencocokan**: lembar Cocokkan kode di desktop dan di HP menampilkan hitung mundur "Berlaku 0:42". Lewat kabel 60 detik, lewat WiFi (Tanpa debug) 90 detik. Setelah habis tampil "Kode kedaluwarsa" dan pencocokan diulang dari awal.
 47. **Statistik hari ini**: kartu "Hari ini" di beranda HP dan layar Statistik di desktop menampilkan waktu layar menyala, jumlah dan lama mengisi charger, persen baterai yang turun, grafik baterai tiap 30 menit (hijau saat mengisi), dan lima app terlama dipakai. Waktu layar dan app butuh izin khusus Akses penggunaan (tombol Izinkan di kartu). Baterai dan charger dicatat oneLink sendiri tiap sekitar 15 menit dan saat charger dicolok atau dicabut, disimpan 7 hari di HP; Android tidak menyediakan riwayat ini, jadi grafik baru lengkap setelah app berjalan seharian dan bisa bolong jika sistem menghentikan app. Perhitungan ringkasan ada di shared/usage.js (ada tesnya).
 48. **Halaman Sambung lebih rapi saat belum ada HP**: kartu Tanpa kabel dan Bluetooth pindah ke kolom kanan sehingga dua kolom seimbang, gambar HP dan laptop sejajar kolom itu, dan petunjuk "Belum ada HP terdeteksi" dipisah per cara (kabel, WiFi, tanpa debug).
+49. **Ekosistem Bluetooth**: halaman Sambung di laptop dan tab Remote di HP menampilkan perangkat Bluetooth kedua sisi dalam satu daftar (di laptop, di HP, baterainya). Headset dan speaker yang sudah dipasangkan ke laptop bisa disambungkan atau dilepas dari kedua layar. Android tidak mengizinkan app menyambungkan headset, jadi memindahkannya kembali ke HP dilakukan dengan Lepas, lalu headset tersambung sendiri atau dipilih di Setelan HP. Mouse dan keyboard sengaja tidak bisa dilepas dari jauh. Laptop memberi kabar saat baterai perangkat Bluetooth hampir habis, mengikuti batas peringatan baterai HP. Linux saja.
+50. **Salin tempel lewat Bluetooth**: di mode Tanpa debug, saat WiFi tidak terjangkau, HP otomatis pindah ke Bluetooth, jadi clipboard teks, notifikasi, SMS, remote dan file kecil (sampai 10 MB) tetap jalan. Syarat: HP dan laptop sudah dipasangkan di Setelan Bluetooth, kode oneLink sudah dicocokkan sekali lewat WiFi, dan izin Bluetooth diberikan di app HP (Atur, Izin). Begitu laptop tersambung lewat Bluetooth, layanan oneLink di HP dinyalakan lagi sendiri jika sempat dimatikan Android (`LaptopNearReceiver`), lalu mencoba WiFi dulu. Ini tidak berlaku jika app HP dihentikan paksa atau dimasukkan ke daftar tidur nyenyak Samsung. Mirroring, touchpad, mikrofon dan webcam tetap butuh WiFi atau kabel. Linux saja, butuh `python3-dbus` dan `python3-gi`.
+51. **Salin ke laptop dari menu teks**: pilih teks di app mana pun di HP, lalu ketuk **Salin ke laptop** (kadang di balik titik tiga). Berlaku di semua cara sambung.
+52. **Kendali laptop dari HP** (tab Remote): lihat baterai laptop, kunci layar, tidurkan, atau matikan. Tidur dan matikan mati secara bawaan; izinkan di Pintasan, Kendali dari HP, dan HP tetap meminta konfirmasi tiap kali. Linux saja.
+53. **Remote media laptop** (tab Remote): judul yang sedang diputar, putar, jeda, lagu berikutnya atau sebelumnya, dan volume laptop. Berlaku untuk browser, Spotify, VLC dan app lain yang mendukung MPRIS.
+54. **Jeda otomatis saat ada telepon**: musik dan video di laptop berhenti saat HP berdering, lalu lanjut setelah telepon selesai. Hanya yang dijeda oneLink yang dilanjutkan. Menyala secara bawaan, bisa dimatikan di Pintasan.
+55. **Tombol Setelan Cepat di HP**: Kunci laptop, Clipboard ke laptop, dan Touchpad laptop. Tambahkan lewat ikon pensil di panel Setelan Cepat HP.
+56. **Pintu untuk OneDesk** (`desktop/electron/onedesk.js`, Linux): tema OneDesk dan program lain di laptop bisa membaca status HP serta meminta mirroring dan kirim file. Status ada di `$XDG_RUNTIME_DIR/onelink/status.json` selama oneLink berjalan. Perintahnya `onelink-desktop --mirror` dan `onelink-desktop --send -- FILE...`, keduanya boleh ditambah `--phone=ID` dari berkas status. Perintah diteruskan ke oneLink yang sudah berjalan, atau membukanya di tray lalu menunggu HP sampai 20 detik. Tanpa debug tetap meminta izin mirroring di HP. Equalizer juga memakai mesin suara OneDesk jika tema itu terpasang, jadi pita dan presetnya mengikuti OneDesk (lima pita), dan setelan di laptop, di HP, dan di Control Center selalu sama.
 
 Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofon dan webcam harus dinyalakan dari app HP yang sedang terbuka, karena Android melarang mikrofon dan kamera dimulai dari latar.
 
@@ -67,7 +75,7 @@ Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofo
   - Bisa: notifikasi dan balas, SMS, angkat dan tolak panggilan, clipboard teks, kirim file dua arah (sampai 100 MB per file), Cari HP, pemutar musik, presentasi dan laser, equalizer laptop, Lanjut di laptop.
   - Mirroring: HP merekam layar dengan izin Android (MediaProjection), yang selalu diminta di HP tiap sesi. Hanya laptop yang sudah dicocokkan yang bisa meminta, dan namanya tampil sebelum izin. Ketuk dan geser dari laptop lewat Aksesibilitas oneLink (dinyalakan sendiri di Setelan HP); mengetik belum bisa.
   - Butuh Debug aktif: galeri, daftar folder Download, buka dan kelola app, screenshot dan rekam layar, kondisi HP lengkap, clipboard gambar otomatis, suara HP.
-  - Laptop membuka port 47801 (TCP) dan 47802 (UDP) di jaringan lokal selama Tanpa debug dipilih.
+  - Laptop membuka port 47801 (TCP) dan 47802 (UDP) di jaringan lokal selama Tanpa debug dipilih. Tanpa WiFi ada jalur cadangan lewat Bluetooth (`desktop/electron/btlink.js` dan `BtLink.kt`). Isinya tetap amplop terenkripsi yang sama, dan hanya perangkat yang sudah dipasangkan ke laptop yang bisa membuka sambungan.
 
 ## Isi project
 
@@ -75,7 +83,13 @@ Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofo
 | --- | --- |
 | `desktop/` | Electron, Vite, React Native Web |
 | `mobile/` | App Android (React Native dan Kotlin) |
-| `shared/` | Tema bersama |
+| `shared/` | Warna (`theme.js`) dan ikon garis (`icons.js`) untuk laptop dan HP |
+
+Catatan tampilan:
+
+1. Ubah warna di `shared/theme.js`; laptop dan HP mengikutinya. Warna latar jendela Android ada di `res/values/colors.xml` dan `res/values-night/colors.xml`.
+2. Setelah mengubah `shared/icons.js`, jalankan `npm run icons` di folder `desktop` untuk membuat ulang `mobile/icons` dan logo.
+3. Di Linux jendela laptop tanpa bingkai sistem; tombol tutup, perkecil dan perbesar digambar oneLink sendiri.
 
 ## Yang dibutuhkan
 
@@ -126,9 +140,11 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 
 8. Perintah presentasi, laser, dan Buka di laptop dari HP juga membawa HMAC token; Buka di laptop hanya menerima alamat http/https.
 9. OTP otomatis tidak berjalan saat laptop terkunci, notifikasinya hanya menampilkan dua angka terakhir, dan clipboard dikosongkan setelah 30 detik (jika isinya masih kode itu).
-10. Buka kunci otomatis hanya membuka kunci yang dibuat oneLink. Siapa pun yang membawa HP-mu ke dekat laptop bisa membukanya, jadi pakai hanya di tempat yang kamu percaya.
+10. Buka kunci otomatis hanya membuka kunci yang dibuat oneLink. Jika wajahmu terdaftar di OneDesk, HP saja tidak cukup: laptop baru terbuka setelah wajahmu juga terlihat kamera inframerah (`createOpener` di `desktop/electron/remote.js`). Kameranya hanya dipakai saat laptop disentuh, dan berhenti setelah lima kali melihat orang lain. Tanpa wajah yang terdaftar, siapa pun yang membawa HP-mu ke dekat laptop bisa membukanya, jadi pakai hanya di tempat yang kamu percaya.
 11. Touchpad, mikrofon dan webcam dari HP memakai satu aliran per fitur yang setiap paketnya dienkripsi AES-256-GCM dengan token HP dan diikat ke jenisnya, di kedua mode. Laptop hanya menerima aliran dari HP yang sudah dicocokkan, dan touchpad hanya jika diizinkan di Pintasan. Teks yang diketik dikirim ke PowerShell sebagai base64, tidak pernah sebagai perintah.
 12. Screenshot otomatis hanya disimpan di folder oneLink Screenshot; pembersihan tiap jam hanya menghapus file biasa di folder itu yang lebih tua dari 24 jam, tanpa masuk subfolder atau mengikuti tautan.
+13. Perintah kendali laptop (kunci, tidur, matikan, musik) membawa waktu dan nilai acak sekali pakai, jadi paket yang direkam tidak bisa dikirim ulang.
+14. Pintu untuk OneDesk tidak membuka port. Berkas statusnya (nama, ID, dan baterai HP) berizin 0600, dan perintahnya hanya bisa datang dari program yang berjalan di akunmu. File hanya dikirim ke HP yang sudah dicocokkan, dan hasilnya selalu tampil sebagai notifikasi.
 
 Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm. Tombol **Angkat** butuh izin Angkat panggilan di app HP; tanpa izin itu oneLink mencoba tombol keras Android. Dengarkan di laptop memakai sumber suara panggilan scrcpy, yang ditolak oleh sebagian HP. Menyalakan hotspot bisa memutus sambungan WiFi adb HP, dan USB tethering bisa memutus adb kabel sebentar.
 

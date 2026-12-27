@@ -1,7 +1,7 @@
 // Kirim dan ambil file di folder Download HP, dengan filter dan pencarian cerdas.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Card, Chips, SearchBar, T, Title, color, radius, space, useDebounced, NeedsDebug } from '../ui.jsx';
+import { Badge, Button, Card, Chips, SearchBar, T, TextButton, Title, color, radius, space, useDebounced, NeedsDebug } from '../ui.jsx';
 import { isLanDevice } from '../devices.js';
 import { Locked } from './Screen.jsx';
 import { DATE_FILTERS, KINDS, applyFilters, formatSize, kindOf, smartSearch } from '../search.js';
@@ -9,6 +9,9 @@ import { formatDate } from '../format.js';
 
 const link = window.oneLink;
 const KIND_FILTERS = [['all', 'Semua'], ...Object.entries(KINDS).map(([id, k]) => [id, k.label]), ['lainnya', 'Lainnya']];
+
+// Ikon tiap jenis file; yang tidak disebut memakai ikon folder
+const KIND_ICON = { foto: 'picture', video: 'play', audio: 'music', dokumen: 'text', apk: 'apps' };
 
 export default function Files({ device, act }) {
   const [files, setFiles] = useState([]);
@@ -43,11 +46,11 @@ export default function Files({ device, act }) {
 
   return (
     <View>
-      <Title kanji="書類" label="Download" hint="Folder Download di HP.">File</Title>
+      <Title hint="Folder Download di HP.">File</Title>
       {!device ? <Locked /> : isLanDevice(device) ? (
         <>
           <NeedsDebug what="Daftar folder Download HP" />
-          <T style={{ color: color.mist, marginTop: space.s }}>Kirim file tetap bisa: di HP lewat Bagikan, lalu File ke laptop. Dari laptop ke HP butuh mode Debug aktif.</T>
+          <T style={{ color: color.muted, marginTop: space.s }}>Kirim file tetap bisa: di HP lewat Bagikan, lalu File ke laptop. Dari laptop ke HP butuh mode Debug aktif.</T>
         </>
       ) : (
         <>
@@ -56,12 +59,21 @@ export default function Files({ device, act }) {
             onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); send(e.dataTransfer.files); }}>
             <View style={{
-              borderWidth: 2, borderStyle: 'dashed', borderRadius: radius.l, padding: space.xl, alignItems: 'center', marginBottom: space.m,
-              borderColor: over ? color.torii : color.line, transform: [{ scale: over ? 1.02 : 1 }],
+              flexDirection: 'row', flexWrap: 'wrap', gap: 20, borderRadius: 22, padding: 24, alignItems: 'center', marginBottom: space.m,
+              backgroundColor: color.wash, boxShadow: over ? `inset 0 0 0 2px ${color.accent}` : 'none', transform: [{ scale: over ? 1.01 : 1 }],
               transitionProperty: 'transform', transitionDuration: '300ms',
             }}>
-              <T style={{ fontWeight: '700' }}>{busy ? 'Mengirim…' : 'Seret file ke sini'}</T>
-              <T style={{ color: color.mist }}>File dikirim ke folder Download HP. Dari HP: Bagikan, lalu File ke laptop; file masuk ke Unduhan/oneLink di laptop.</T>
+              <Badge name="send" size={52} solid />
+              <View style={{ flex: 1, minWidth: 240 }}>
+                <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>{busy ? 'Mengirim…' : 'Seret file ke sini'}</T>
+                <T style={{ color: color.muted, fontSize: 13 }}>Masuk ke folder Download HP. Dari HP: Bagikan, lalu File ke laptop.</T>
+              </View>
+              <Button title="Pilih file" disabled={busy} onPress={async () => {
+                setBusy(true);
+                const n = await act(() => link.pickAndPush(serial), (k) => (k ? `${k} file terkirim ke HP` : null));
+                setBusy(false);
+                if (n) refresh();
+              }} />
             </View>
           </div>
           <Card>
@@ -71,24 +83,20 @@ export default function Files({ device, act }) {
           </Card>
           <Card>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Button title="Pilih file untuk dikirim" onPress={async () => {
-                setBusy(true);
-                const n = await act(() => link.pickAndPush(serial), (k) => (k ? `${k} file terkirim ke HP` : null));
-                setBusy(false);
-                if (n) refresh();
-              }} />
-              <Button kind="ghost" title="Muat ulang" onPress={refresh} />
-              <Button kind="ghost" title="File dari HP" onPress={() => act(() => link.openFolder('downloads'))} />
-              <T style={{ color: color.mist, marginLeft: 'auto' }}>{results.length} dari {files.length} file</T>
+              <T style={{ fontWeight: '600', fontSize: 15 }}>Folder Download HP</T>
+              <T style={{ color: color.muted, fontSize: 12.5, flex: 1 }}>{results.length} dari {files.length} file</T>
+              <TextButton title="Muat ulang" onPress={refresh} />
+              <TextButton title="Buka file dari HP" onPress={() => act(() => link.openFolder('downloads'))} />
             </View>
-            {files.length === 0 && <T style={{ color: color.mist }}>Folder kosong.</T>}
-            {files.length > 0 && results.length === 0 && <T style={{ color: color.mist }}>Tidak ada yang cocok dengan pencarian atau filter.</T>}
+            {files.length === 0 && <T style={{ color: color.muted }}>Folder kosong.</T>}
+            {files.length > 0 && results.length === 0 && <T style={{ color: color.muted }}>Tidak ada yang cocok dengan pencarian atau filter.</T>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(420px, 100%), 1fr))', columnGap: space.xl, rowGap: space.m }}>
             {results.map((f) => (
               <View key={f.name} dataSet={{ item: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ flex: 1 }}>
+                <Badge name={KIND_ICON[kindOf(f.name)] ?? 'folder'} />
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <T numberOfLines={1}>{f.name}</T>
-                  <T style={{ fontSize: 12, color: color.mist }}>{formatDate(f.mtime)} · {formatSize(f.size)}</T>
+                  <T style={{ fontSize: 12, color: color.muted }}>{formatDate(f.mtime)}, {formatSize(f.size)}</T>
                 </View>
                 <Button kind="ghost" title="Ambil" onPress={() => act(() => link.pullFile(serial, f.name), (p) => `Disimpan: ${p}`)} />
               </View>

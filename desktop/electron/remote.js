@@ -102,13 +102,47 @@ export function wlanProfile(ssid, pass) {
 // ---------- Kunci otomatis (Linux) ----------
 
 /**
+ * HP sudah kembali, tetapi laptop baru dibuka setelah wajah pemiliknya dikenali OneDesk. Tanpa ini, siapa pun yang membawa HP bisa membukanya.
+ * - `face()`: 'owner', 'other', 'no' (belum dikenali), atau 'service' (OneDesk sendiri yang membuka dengan wajah).
+ * - `busy()`: laptop sedang disentuh. Kamera hanya dipakai saat itu, jadi laptop yang didiamkan tidak terus menyalakannya.
+ * - `allowed()`: pilihannya masih menyala. `present()`: HP masih ada. `locked()`: layar masih terkunci.
+ * Setelah `tries` kali terlihat orang lain, berhenti sampai kunci berikutnya. Kata sandi selalu bisa.
+ */
+export function createOpener({ face, locked, unlock, present, allowed, busy, tries = 5 }) {
+  let left = 0;
+  let looking = false;
+  return {
+    waiting: () => left > 0,
+    begin() { left = tries; },
+    stop() { left = 0; },
+    async step() {
+      if (!left || looking) return;
+      if (!allowed()) { left = 0; return; }
+      if (!present() || !busy()) return;
+      looking = true;
+      try {
+        if (!(await locked())) { left = 0; return; } // sudah dibuka dengan kata sandi
+        const who = await face();
+        if (who === 'other') left = Math.max(0, left - 1);
+        else if (who === 'service') left = 0;
+        // Melihat butuh beberapa detik, jadi syaratnya diperiksa lagi sebelum membuka
+        else if (who === 'owner' && left && present() && allowed()) { left = 0; await unlock(); }
+      } finally {
+        looking = false;
+      }
+    },
+  };
+}
+
+/**
  * Putuskan langkah kunci otomatis. Murni: dipanggil tiap putaran dengan keadaan sekarang.
  * - HP terpercaya hilang lebih dari `awayMs` -> 'lock' (sekali).
+ * - `busy` (laptop masih disentuh saat itu): pemiliknya tidak pergi, HP-nya yang putus. Ditahan sampai HP terdeteksi lagi.
  * - HP kembali, layar dikunci oneLink, dan buka otomatis diizinkan -> 'unlock'.
  * - `held` (pengguna memutuskan HP sendiri lewat Lupakan): tidak mengunci sampai HP terdeteksi lagi.
  * Mengembalikan { action: 'lock' | 'unlock' | null, state } dengan state baru.
  */
-export function autolockStep(state, { present, now, enabled, unlockEnabled, awayMs = 30_000 }) {
+export function autolockStep(state, { present, now, enabled, unlockEnabled, busy = false, awayMs = 30_000 }) {
   const s = { lockedByUs: false, goneSince: null, ...state };
   if (!enabled) return { action: null, state: { lockedByUs: false, goneSince: null } };
   if (s.held && !present) return { action: null, state: { lockedByUs: false, goneSince: null, held: true } };
@@ -117,6 +151,7 @@ export function autolockStep(state, { present, now, enabled, unlockEnabled, away
     return { action, state: { lockedByUs: false, goneSince: null } };
   }
   const goneSince = s.goneSince ?? now;
+  if (!s.lockedByUs && now - goneSince >= awayMs && busy) return { action: null, state: { lockedByUs: false, goneSince: null, held: true } };
   if (!s.lockedByUs && now - goneSince >= awayMs) return { action: 'lock', state: { lockedByUs: true, goneSince } };
   return { action: null, state: { ...s, goneSince } };
 }

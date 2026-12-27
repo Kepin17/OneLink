@@ -45,6 +45,12 @@ object Commands {
         verified(store, intent, "usage", "nonce") ?: return "denied"
         return "ok:" + Base64.encodeToString(UsageLog.json(context).toByteArray(), Base64.NO_WRAP)
       }
+      // Perangkat Bluetooth HP untuk halaman Sambung di laptop
+      "com.onelink.BT_LIST" -> {
+        verified(store, intent, "bt-list", "nonce") ?: return "denied"
+        val list = BtLink.devices(context) ?: return "noperm"
+        return "ok:" + Base64.encodeToString(list.toString().toByteArray(), Base64.NO_WRAP)
+      }
       "com.onelink.APP_ICON" -> {
         val (pkg) = verified(store, intent, "icon", "pkg") ?: return "denied"
         return Apps.icon(context, pkg)?.let { "ok:$it" } ?: "gone"

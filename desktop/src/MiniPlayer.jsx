@@ -2,7 +2,7 @@
 // Tombol langsung berubah saat diklik (putar/jeda), lalu menyesuaikan dengan keadaan pemutar yang dibaca dari HP.
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { T, color, serif } from './ui.jsx';
+import { Icon as LineIcon, T, color } from './ui.jsx';
 
 const link = window.oneLink;
 
@@ -15,7 +15,7 @@ const ICON = {
   waves: 'M15 8.5a5 5 0 0 1 0 7M17.5 6a8.5 8.5 0 0 1 0 12',
 };
 
-const Icon = ({ d, size = 18, fill = color.sumi, waves }) => (
+const Icon = ({ d, size = 18, fill = color.text, waves }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
     <path d={d} style={{ fill }} />
     {waves ? <path d={ICON.waves} style={{ fill: 'none', stroke: fill, strokeWidth: 1.6, strokeLinecap: 'round' }} /> : null}
@@ -26,7 +26,7 @@ function IconButton({ icon, label, onPress, disabled, busy }) {
   return (
     <Pressable role="button" aria-label={label} onPress={onPress} disabled={disabled}
       style={({ hovered, pressed }) => ({ padding: 7, borderRadius: 999, opacity: disabled ? 0.35 : busy ? 0.5 : 1,
-        backgroundColor: hovered && !disabled ? color.hover : 'transparent', transform: [{ scale: pressed ? 0.9 : 1 }],
+        backgroundColor: hovered && !disabled ? color.tile : 'transparent', transform: [{ scale: pressed ? 0.9 : 1 }],
         transitionProperty: 'transform, opacity', transitionDuration: '160ms' })}>
       <Icon d={ICON[icon]} />
     </Pressable>
@@ -39,7 +39,7 @@ const clock = (ms) => {
 };
 
 /** Bilah tipis yang bisa diklik untuk memilih posisi (0..1). */
-function Bar({ value, onPick, label, tint = color.torii }) {
+function Bar({ value, onPick, label, tint = color.accent }) {
   const ref = useRef(null);
   const pick = (e) => {
     const r = ref.current?.getBoundingClientRect?.();
@@ -50,15 +50,15 @@ function Bar({ value, onPick, label, tint = color.torii }) {
   return (
     <Pressable role={onPick ? 'slider' : undefined} aria-label={label} aria-valuenow={Math.round(v * 100)} onPress={pick} disabled={!onPick}
       style={{ paddingVertical: 6, cursor: onPick ? 'pointer' : 'default' }}>
-      <View ref={ref} style={{ height: 3, borderRadius: 3, backgroundColor: color.line }}>
-        <View style={{ width: `${v * 100}%`, height: 3, borderRadius: 3, backgroundColor: tint }} />
-        {onPick && <View style={{ position: 'absolute', left: `${v * 100}%`, top: -3, width: 9, height: 9, marginLeft: -4.5, borderRadius: 5, backgroundColor: tint }} />}
+      <View ref={ref} style={{ height: 4, borderRadius: 2, backgroundColor: color.tile }}>
+        <View style={{ width: `${v * 100}%`, height: 4, borderRadius: 2, backgroundColor: tint }} />
+        {onPick && <View style={{ position: 'absolute', left: `${v * 100}%`, top: -2.5, width: 9, height: 9, marginLeft: -4.5, borderRadius: 5, backgroundColor: tint }} />}
       </View>
     </Pressable>
   );
 }
 
-/** Ikon app pemutar dari HP; kanji 音 sebagai pengganti selama dimuat atau jika tidak ada. */
+/** Ikon app pemutar dari HP; ikon nada sebagai pengganti selama dimuat atau jika tidak ada. */
 function AppMark({ serial, pkg }) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
@@ -68,9 +68,9 @@ function AppMark({ serial, pkg }) {
     return () => { live = false; };
   }, [serial, pkg]);
   return (
-    <View style={{ width: 38, height: 38, borderRadius: 9, overflow: 'hidden', backgroundColor: color.washi, borderWidth: 1, borderColor: color.line, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: 38, height: 38, borderRadius: 11, overflow: 'hidden', backgroundColor: color.wash, alignItems: 'center', justifyContent: 'center' }}>
       {url ? <img src={url} alt="" width={38} height={38} style={{ display: 'block' }} />
-        : <T style={{ fontFamily: serif, color: color.torii, fontSize: 16 }}>音</T>}
+        : <LineIcon name="music" tint={color.link} />}
     </View>
   );
 }
@@ -121,12 +121,12 @@ export default function MiniPlayer({ device, act }) {
   const setVolume = (level) => run('volume', level, { volume: { ...vol, level } });
 
   return (
-    <View dataSet={{ item: 1 }} style={{ backgroundColor: color.paper, borderWidth: 1, borderColor: color.line, borderRadius: 12, padding: 12, gap: 8, marginBottom: 12 }}>
+    <View dataSet={{ item: 1 }} style={{ backgroundColor: color.card, borderRadius: 16, padding: 12, gap: 8, marginBottom: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <AppMark serial={device.serial} pkg={m.app} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T numberOfLines={1} style={{ fontWeight: '700', fontSize: 13, lineHeight: 18 }}>{m.title || 'Tidak ada yang diputar'}</T>
-          <T numberOfLines={1} style={{ color: color.mist, fontSize: 11.5, lineHeight: 16 }}>
+          <T numberOfLines={1} style={{ fontWeight: '600', fontSize: 13, lineHeight: 18 }}>{m.title || 'Tidak ada yang diputar'}</T>
+          <T numberOfLines={1} style={{ color: color.muted, fontSize: 11.5, lineHeight: 16 }}>
             {busy ? (busy === 'next' ? 'Lagu berikutnya…' : 'Lagu sebelumnya…') : m.artist || (m.playing ? 'Sedang diputar' : 'Dijeda')}
           </T>
         </View>
@@ -137,8 +137,8 @@ export default function MiniPlayer({ device, act }) {
           <Bar value={pos / m.duration} label="Posisi lagu"
             onPick={m.canSeek ? (f) => run('seek', Math.round(f * m.duration), { position: Math.round(f * m.duration), at: Date.now() }) : undefined} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <T style={{ fontSize: 10.5, lineHeight: 14, color: color.mist, fontVariant: ['tabular-nums'] }}>{clock(pos)}</T>
-            <T style={{ fontSize: 10.5, lineHeight: 14, color: color.mist, fontVariant: ['tabular-nums'] }}>{clock(m.duration)}</T>
+            <T style={{ fontSize: 10.5, lineHeight: 14, color: color.muted, fontVariant: ['tabular-nums'] }}>{clock(pos)}</T>
+            <T style={{ fontSize: 10.5, lineHeight: 14, color: color.muted, fontVariant: ['tabular-nums'] }}>{clock(m.duration)}</T>
           </View>
         </View>
       )}
@@ -148,7 +148,7 @@ export default function MiniPlayer({ device, act }) {
           <IconButton icon="previous" label="Sebelumnya" busy={busy === 'previous'} disabled={m.canPrevious === false} onPress={() => skip('previous')} />
           <Pressable role="button" aria-label={m.playing ? 'Jeda' : 'Putar'} onPress={togglePlay}
             style={({ hovered, pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
-              backgroundColor: color.torii, opacity: hovered ? 0.9 : 1, transform: [{ scale: pressed ? 0.92 : 1 }],
+              backgroundColor: color.accent, opacity: hovered ? 0.9 : 1, transform: [{ scale: pressed ? 0.92 : 1 }],
               transitionProperty: 'transform, opacity', transitionDuration: '160ms' })}>
             <Icon d={ICON[m.playing ? 'pause' : 'play']} size={20} fill={color.onAccent} />
           </Pressable>
@@ -159,13 +159,13 @@ export default function MiniPlayer({ device, act }) {
       {vol && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <Pressable role="button" aria-label="Kecilkan volume" onPress={() => setVolume(Math.max(0, vol.level - 1))} style={{ padding: 3 }}>
-            <Icon d={ICON.speaker} size={16} fill={color.mist} />
+            <Icon d={ICON.speaker} size={16} fill={color.muted} />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <Bar value={vol.level / vol.max} label="Volume" tint={color.sumi} onPick={(f) => setVolume(Math.round(f * vol.max))} />
+            <Bar value={vol.level / vol.max} label="Volume" tint={color.text} onPick={(f) => setVolume(Math.round(f * vol.max))} />
           </View>
           <Pressable role="button" aria-label="Besarkan volume" onPress={() => setVolume(Math.min(vol.max, vol.level + 1))} style={{ padding: 3 }}>
-            <Icon d={ICON.speaker} size={16} fill={color.mist} waves />
+            <Icon d={ICON.speaker} size={16} fill={color.muted} waves />
           </Pressable>
         </View>
       )}

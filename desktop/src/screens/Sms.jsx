@@ -75,11 +75,11 @@ export default function Sms({ device, act }) {
     }
   };
 
-  if (!device) return (<View><Title kanji="文" hint="SMS di HP.">SMS</Title><Locked /></View>);
+  if (!device) return (<View><Title hint="SMS di HP.">SMS</Title><Locked /></View>);
 
   return (
     <View style={{ flex: 1 }}>
-      <Title kanji="文" label="Pesan" hint="Baca dan kirim SMS lewat HP. Pesan dikirim dari nomor HP dan bisa dikenai tarif operator.">SMS</Title>
+      <Title hint="Baca dan kirim SMS lewat HP. Pesan dikirim dari nomor HP dan bisa dikenai tarif operator.">SMS</Title>
       <View style={{ flex: 1, flexDirection: 'row', gap: space.m }}>
         <Card style={{ width: narrow ? 210 : 300, gap: space.s, marginBottom: 0, overflow: 'hidden' }}>
           <SearchBar value={query} onChange={setQuery} placeholder="Cari nama, nomor, isi" />
@@ -87,20 +87,20 @@ export default function Sms({ device, act }) {
             <Button title="Pesan baru" onPress={() => { setOpen('baru'); setText(''); }} />
             <Button kind="ghost" title="Muat ulang" onPress={() => load()} />
           </View>
-          {threads === null && <T style={{ color: color.mist }}>Memuat…</T>}
-          {threads?.length === 0 && <T style={{ color: color.mist }}>Belum ada SMS.</T>}
+          {threads === null && <T style={{ color: color.muted }}>Memuat…</T>}
+          {threads?.length === 0 && <T style={{ color: color.muted }}>Belum ada SMS.</T>}
           <div
             onScroll={(e) => atBottom(e.currentTarget) && moreThreads()}
             onWheel={(e) => e.deltaY > 0 && atBottom(e.currentTarget) && moreThreads()}
             style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
             {results.slice(0, shownThreads).map((t) => (
               <Pressable key={t.thread} role="button" onPress={() => setOpen(t.thread)}
-                style={({ hovered }) => ({ padding: 10, borderRadius: radius.m, backgroundColor: open === t.thread ? color.washi : hovered ? color.washi : 'transparent' })}>
+                style={({ hovered }) => ({ padding: 10, borderRadius: radius.m, backgroundColor: open === t.thread ? color.wash : hovered ? color.tile : 'transparent' })}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <T numberOfLines={1} style={{ flex: 1, fontWeight: t.unread ? '700' : '400' }}>{t.name || t.address}</T>
-                  <T style={{ fontSize: 11, color: color.mist }}>{when(t.last)}</T>
+                  <T numberOfLines={1} style={{ flex: 1, fontWeight: t.unread ? '600' : '400' }}>{t.name || t.address}</T>
+                  <T style={{ fontSize: 11, color: color.muted }}>{when(t.last)}</T>
                 </View>
-                <T numberOfLines={1} style={{ fontSize: 12, color: color.mist }}>{t.messages.at(-1)?.body}</T>
+                <T numberOfLines={1} style={{ fontSize: 12, color: color.muted }}>{t.messages.at(-1)?.body}</T>
               </Pressable>
             ))}
           </div>
@@ -109,13 +109,13 @@ export default function Sms({ device, act }) {
         <Card style={{ flex: 1, marginBottom: 0, overflow: 'hidden' }}>
           {open === 'baru' ? (
             <>
-              <T style={{ fontWeight: '700' }}>Pesan baru</T>
+              <T style={{ fontWeight: '600' }}>Pesan baru</T>
               <Input value={to} onChangeText={setTo} placeholder="Nomor tujuan, mis. 0812 3456 7890" />
             </>
           ) : current ? (
             <>
-              <T style={{ fontWeight: '700' }}>{current.name || current.address}</T>
-              {current.name ? <T style={{ color: color.mist, marginTop: -12 }}>{current.address}</T> : null}
+              <T style={{ fontWeight: '600' }}>{current.name || current.address}</T>
+              {current.name ? <T style={{ color: color.muted, marginTop: -12 }}>{current.address}</T> : null}
               {/* column-reverse: mulai dari pesan terbaru dan posisi gulir tetap saat pesan lama masuk */}
               <div
                 key={current.thread}
@@ -124,16 +124,16 @@ export default function Sms({ device, act }) {
                 style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column-reverse', gap: 8 }}>
                 {current.messages.slice(-shownMessages).reverse().map((m) => (
                   <View key={m.id ?? m.date} style={{ alignSelf: m.incoming ? 'flex-start' : 'flex-end', maxWidth: '78%' }}>
-                    <View style={{ backgroundColor: m.incoming ? color.washi : color.ai, borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 }}>
-                      <T style={{ color: m.incoming ? color.sumi : color.onAccent }}>{m.body}</T>
+                    <View style={{ backgroundColor: m.incoming ? color.tile : color.accent, borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 }}>
+                      <T style={{ color: m.incoming ? color.text : color.onAccent }}>{m.body}</T>
                     </View>
-                    <T style={{ fontSize: 11, color: color.mist, alignSelf: m.incoming ? 'flex-start' : 'flex-end' }}>{when(m.date)}</T>
+                    <T style={{ fontSize: 11, color: color.muted, alignSelf: m.incoming ? 'flex-start' : 'flex-end' }}>{when(m.date)}</T>
                   </View>
                 ))}
               </div>
             </>
           ) : (
-            <Empty kanji="文" title="Pilih percakapan" hint="Pesan dari HP tampil di sini. Tekan Pesan baru untuk menulis SMS dari laptop." />
+            <Empty icon="chat" title="Pilih percakapan" hint="Pesan dari HP tampil di sini. Tekan Pesan baru untuk menulis SMS dari laptop." />
           )}
           {(open === 'baru' || current) && (
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 'auto' }}>

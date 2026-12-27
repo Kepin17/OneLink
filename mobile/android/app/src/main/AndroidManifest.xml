@@ -32,6 +32,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Bluetooth: daftar perangkat HP, dan jalur cadangan ke laptop saat WiFi tidak ada (BtLink) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
     <!-- Daftar app di desktop: hanya app yang punya ikon di peluncur -->
     <queries>
       <intent>
@@ -79,6 +84,12 @@
           <category android:name="android.intent.category.DEFAULT" />
           <data android:mimeType="text/plain" />
         </intent-filter>
+        <!-- Pilih teks di app mana pun > Salin ke laptop -->
+        <intent-filter android:label="@string/copy_to_pc">
+          <action android:name="android.intent.action.PROCESS_TEXT" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:mimeType="text/plain" />
+        </intent-filter>
       </activity>
       <!-- Bagikan > Buka di laptop: tautan (mis. YouTube) dibuka di browser laptop -->
       <activity-alias
@@ -92,9 +103,45 @@
           <data android:mimeType="text/plain" />
         </intent-filter>
       </activity-alias>
+      <!-- Tombol di Setelan Cepat (Laptop.kt) -->
+      <service
+        android:name=".LockTile"
+        android:exported="true"
+        android:icon="@drawable/tile_lock"
+        android:label="@string/tile_lock"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+        <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+      </service>
+      <service
+        android:name=".ClipTile"
+        android:exported="true"
+        android:icon="@drawable/tile_clip"
+        android:label="@string/tile_clip"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+        <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+      </service>
+      <service
+        android:name=".PadTile"
+        android:exported="true"
+        android:icon="@drawable/tile_pad"
+        android:label="@string/tile_pad"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+        <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+      </service>
+      <activity
+        android:name=".ClipToPc"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
       <!-- Mode Tanpa debug -->
       <receiver android:name=".BootReceiver" android:exported="false">
         <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+      </receiver>
+      <!-- Laptop tersambung lewat Bluetooth. Harus exported: siaran Bluetooth tidak dikirim oleh UID sistem.
+           Aksinya dilindungi Android, dan isinya diperiksa lagi di LaptopNearReceiver. -->
+      <receiver android:name=".LaptopNearReceiver" android:exported="true">
+        <intent-filter><action android:name="android.bluetooth.device.action.ACL_CONNECTED" /></intent-filter>
       </receiver>
       <!-- Catat baterai saat charger dicolok atau dicabut, dan tiap ~15 menit (UsageLog) -->
       <receiver android:name=".UsageReceiver" android:exported="false">

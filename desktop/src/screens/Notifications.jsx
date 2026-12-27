@@ -52,21 +52,21 @@ function History({ history }) {
       <Card>
         <SearchBar value={query} onChange={setQuery} placeholder="Cari di riwayat: app, pengirim, isi, atau tanggal" />
         {apps.length > 1 && <Chips options={[['all', 'Semua app'], ...apps]} value={app} onChange={setApp} />}
-        <T style={{ color: color.mist, fontSize: 12 }}>Riwayat hanya disimpan selama oneLink terbuka, paling banyak 500 notifikasi.</T>
+        <T style={{ color: color.muted, fontSize: 12 }}>Riwayat hanya disimpan selama oneLink terbuka, paling banyak 500 notifikasi.</T>
       </Card>
-      {results.length === 0 && <Card><T style={{ color: color.mist }}>{history.length ? 'Tidak ada yang cocok.' : 'Riwayat masih kosong.'}</T></Card>}
-      {results.slice(0, 200).map((n) => (
-        <View key={n.key} dataSet={{ item: 1 }} style={{ paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderColor: color.line, gap: 2 }}>
+      {results.length === 0 && <Card><T style={{ color: color.muted }}>{history.length ? 'Tidak ada yang cocok.' : 'Riwayat masih kosong.'}</T></Card>}
+      {results.length > 0 && <Card style={{ gap: 0, paddingVertical: 4 }}>{results.slice(0, 200).map((n, i) => (
+        <View key={n.key} dataSet={{ item: 1 }} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderColor: color.line, gap: 2 }}>
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            <T style={{ color: color.torii, fontSize: 12, flex: 1 }}>
-              {n.app}{n.muted ? ' · dibisukan' : ''}{n.removed ? ' · sudah dibaca di HP' : ''}
+            <T style={{ color: color.link, fontSize: 12, flex: 1 }}>
+              {n.app}{n.muted ? ', dibisukan' : ''}{n.removed ? ', sudah dibaca di HP' : ''}
             </T>
-            <T style={{ color: color.mist, fontSize: 11 }}>{ago(n.at)}</T>
+            <T style={{ color: color.muted, fontSize: 11 }}>{ago(n.at)}</T>
           </View>
-          {n.title ? <T style={{ fontWeight: '700' }}>{n.title}</T> : null}
+          {n.title ? <T style={{ fontWeight: '600' }}>{n.title}</T> : null}
           {n.text ? <T numberOfLines={2}>{n.text}</T> : null}
         </View>
-      ))}
+      ))}</Card>}
     </>
   );
 }
@@ -80,16 +80,16 @@ function AppSettings({ history, muted, setMuted }) {
     <>
       <Card>
         <SearchBar value={query} onChange={setQuery} placeholder="Cari app" />
-        <T style={{ color: color.mist, fontSize: 12 }}>App yang dibisukan tidak memunculkan notifikasi di komputer, tapi tetap tercatat di Riwayat. App muncul di sini setelah mengirim notifikasi.</T>
+        <T style={{ color: color.muted, fontSize: 12 }}>App yang dibisukan tidak memunculkan notifikasi di komputer, tapi tetap tercatat di Riwayat. App muncul di sini setelah mengirim notifikasi.</T>
       </Card>
-      {apps.length === 0 && <Card><T style={{ color: color.mist }}>{query ? 'Tidak ada yang cocok.' : 'Belum ada app yang mengirim notifikasi.'}</T></Card>}
+      {apps.length === 0 && <Card><T style={{ color: color.muted }}>{query ? 'Tidak ada yang cocok.' : 'Belum ada app yang mengirim notifikasi.'}</T></Card>}
       {apps.length > 0 && (
         <Card style={{ gap: 0, paddingVertical: space.s }}>
           {apps.map((a) => (
             <View key={a.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
               <View style={{ flex: 1 }}>
-                <T style={{ fontWeight: a.muted ? '400' : '700', color: a.muted ? color.mist : color.sumi }}>{a.label}</T>
-                <T style={{ color: color.mist, fontSize: 12 }}>{a.muted ? 'Dibisukan' : 'Aktif'}{a.count ? ` · ${a.count} notifikasi` : ''}</T>
+                <T style={{ fontWeight: a.muted ? '400' : '600', color: a.muted ? color.muted : color.text }}>{a.label}</T>
+                <T style={{ color: color.muted, fontSize: 12 }}>{a.muted ? 'Dibisukan' : 'Aktif'}{a.count ? `, ${a.count} notifikasi` : ''}</T>
               </View>
               <TextButton title={a.muted ? 'Nyalakan' : 'Bisukan'} onPress={() => setMuted(a.id, !a.muted)} />
             </View>
@@ -102,13 +102,13 @@ function AppSettings({ history, muted, setMuted }) {
 
 export default function Notifications({ device, devices = [], multi, notes, clearNotes, dismissNote, history = [], muted = [], setMuted, act }) {
   // Dengan beberapa HP, tiap notifikasi diberi nama HP pengirimnya
-  const from = (n) => (multi ? ` · ${devices.find((d) => d.id === n.deviceId)?.model ?? 'HP lain'}` : '');
+  const from = (n) => (multi ? `, ${devices.find((d) => d.id === n.deviceId)?.model ?? 'HP lain'}` : '');
   const [replying, setReplying] = useState(null); // key notifikasi yang sedang dibalas
   const [tab, setTab] = useState('now');
 
   return (
     <View>
-      <Title kanji="通知" label="Dari HP" hint="Aktifkan akses notifikasi di app oneLink pada HP.">Notifikasi</Title>
+      <Title hint="Aktifkan akses notifikasi di app oneLink pada HP.">Notifikasi</Title>
       {!device ? <Locked /> : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
@@ -117,14 +117,14 @@ export default function Notifications({ device, devices = [], multi, notes, clea
           </View>
           {tab === 'history' && <History history={history} />}
           {tab === 'apps' && <AppSettings history={history} muted={muted} setMuted={setMuted} />}
-          {tab === 'now' && notes.length === 0 && <Card><Empty kanji="知" title="Belum ada notifikasi" hint="Notifikasi baru dari HP tampil di sini dan bisa dibalas langsung." /></Card>}
+          {tab === 'now' && notes.length === 0 && <Card><Empty icon="bell" title="Belum ada notifikasi" hint="Notifikasi baru dari HP tampil di sini dan bisa dibalas langsung." /></Card>}
           {tab === 'now' && notes.map((n) => (
             <Card key={n.key} style={{ gap: 2, paddingBottom: 12 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <T style={{ color: color.torii, fontSize: 12, flex: 1 }}>{n.app}{from(n)}</T>
-                {n.at ? <T style={{ color: color.mist, fontSize: 11 }}>{ago(n.at)}</T> : null}
+                <T style={{ color: color.link, fontSize: 12, flex: 1 }}>{n.app}{from(n)}</T>
+                {n.at ? <T style={{ color: color.muted, fontSize: 11 }}>{ago(n.at)}</T> : null}
               </View>
-              {n.title ? <T style={{ fontWeight: '700' }}>{n.title}</T> : null}
+              {n.title ? <T style={{ fontWeight: '600' }}>{n.title}</T> : null}
               {n.text ? <T>{n.text}</T> : null}
               <View style={{ flexDirection: 'row', gap: 4, marginTop: 6, marginLeft: -8 }}>
                 {n.canReply && replying !== n.key && <TextButton title="Balas" onPress={() => setReplying(n.key)} />}

@@ -1,16 +1,23 @@
-// Komponen dasar bertema washi.
+// Komponen dasar bergaya OneDesk: kartu putih membulat tanpa garis, satu aksen biru, ikon garis, dan font Inter.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import theme from '../../shared/theme.js';
+import ICONS from '../../shared/icons.js';
 
 export const { space, radius, motion } = theme;
 
 /**
- * Warna desktop memakai variabel CSS (lihat styles.css), jadi mode terang dan gelap
- * cukup mengganti atribut data-theme tanpa merender ulang. onAccent: teks di atas warna aksen.
+ * Warna memakai variabel CSS, jadi mode terang dan gelap cukup mengganti atribut data-theme tanpa merender ulang.
+ * Nilainya dari shared/theme.js; light-dark() memilih sendiri menurut color-scheme (lihat styles.css).
  */
-export const color = Object.fromEntries([...Object.keys(theme.color), 'onAccent', 'hover'].map((k) => [k, `var(--c-${k})`]));
+export const color = Object.fromEntries(Object.keys(theme.light).map((k) => [k, `var(--c-${k})`]));
+document.head.append(Object.assign(document.createElement('style'), {
+  textContent: `:root{${Object.keys(theme.light).map((k) => `--c-${k}:light-dark(${theme.light[k]},${theme.dark[k]})`).join(';')}}`,
+}));
+
+/** Di Linux oneLink menggambar tombol jendelanya sendiri, sama seperti aplikasi OneDesk (lihat createWindow di main.js). */
+export const ownFrame = navigator.userAgent.includes('Linux');
 
 /** Tema tampilan: 'system' (ikuti sistem), 'light' atau 'dark'. Disimpan di perangkat ini. */
 export const THEMES = ['system', 'light', 'dark'];
@@ -27,8 +34,7 @@ export function useBreakpoint() {
   const { width } = useWindowDimensions();
   return { width, compact: width < 900, narrow: width < 640 };
 }
-export const serif = '"Shippori Mincho", serif';
-export const sans = '"Zen Kaku Gothic New", sans-serif';
+export const sans = 'Inter, "Segoe UI", sans-serif';
 
 const smooth = {
   transitionProperty: 'transform, opacity',
@@ -38,65 +44,88 @@ const smooth = {
 
 export const T = ({ style, ...p }) => <Text style={[s.text, style]} {...p} />;
 
-/**
- * Ombak seigaiha dari garis tipis: setengah lingkaran bertumpuk dua baris, motif yang sama dengan bilah samping.
- * Lingkaran terluar diisi warna latar supaya baris depan menutupi baris belakang seperti ombak.
- */
-export function Waves({ width = 240, style }) {
-  const rows = [[0, 52, [0, 48, 96, 144, 192, 240]], [1, 74, [24, 72, 120, 168, 216]]];
-  return (
-    <svg aria-hidden="true" width={width} height={width * 0.42} viewBox="0 0 240 100"
-      style={{ position: 'absolute', right: 0, top: -6, pointerEvents: 'none', overflow: 'visible', ...style }}>
-      {rows.map(([r, y, xs]) => xs.map((x) => [22, 15, 8].map((rad) => (
-        <path key={`${r}-${x}-${rad}`} d={`M ${x - rad} ${y} A ${rad} ${rad} 0 0 1 ${x + rad} ${y}`}
-          style={{ fill: rad === 22 ? 'var(--c-washi)' : 'none', stroke: 'var(--c-line)', strokeWidth: 1.1 }} />
-      ))))}
-    </svg>
-  );
-}
+/** Ikon garis dari shared/icons.js. */
+export const Icon = ({ name, size = 18, tint = 'currentColor', style }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ flex: 'none', ...style }}>
+    <path d={ICONS[name]} style={{ fill: 'none', stroke: tint, strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }} />
+  </svg>
+);
 
-/** Kepala halaman: kanji merah dan garis tipis, judul serif besar, keterangan; ombak garis di kanan atas. */
-export function Title({ kanji, children, hint, label }) {
-  const { compact, narrow } = useBreakpoint();
-  return (
-    <View style={{ marginBottom: narrow ? space.l : space.xl, position: 'relative' }}>
-      {!compact && <Waves />}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10, paddingRight: compact ? 0 : 260 }}>
-        <T style={s.kanji}>{kanji}</T>
-        {label ? <T style={s.markLabel}>{label}</T> : null}
-        <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
-      </View>
-      <T style={s.title}>{children}</T>
-      {hint ? <T style={s.hint}>{hint}</T> : null}
-    </View>
-  );
-}
-
-/** Tanda bagian: kanji merah, label kapital kecil, garis tipis sampai tepi, keterangan opsional di kanan. */
-export const Mark = ({ kanji, label, aside, style }) => (
-  <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: space.l, marginBottom: space.m }, style]}>
-    <T style={s.kanji}>{kanji}</T>
-    {label ? <T style={s.markLabel}>{label}</T> : null}
-    <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
-    {aside ? <T style={{ color: color.mist, fontSize: 12 }}>{aside}</T> : null}
+/** Ikon di dalam lingkaran biru muda. `solid`: lingkaran biru penuh, untuk kartu utama. */
+export const Badge = ({ name, size = 40, solid }) => (
+  <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', flexShrink: 0, backgroundColor: solid ? color.accent : color.wash }}>
+    <Icon name={name} size={Math.round(size * 0.48)} tint={solid ? color.onAccent : color.link} />
   </View>
+);
+
+/** Kepala halaman: judul dan satu kalimat keterangan. */
+export const Title = ({ children, hint }) => (
+  <View style={{ marginBottom: space.m + 2, gap: 2 }}>
+    <T role="heading" style={s.title}>{children}</T>
+    {hint ? <T style={s.hint}>{hint}</T> : null}
+  </View>
+);
+
+/** Kepala kartu: judul di kiri, keterangan pendek atau sakelar di kanan. */
+export const Head = ({ title, aside }) => (
+  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m, minHeight: 25 }}>
+    <T style={{ fontWeight: '600', fontSize: 15 }}>{title}</T>
+    {typeof aside === 'string' ? <T style={{ color: color.muted, fontSize: 12.5 }}>{aside}</T> : aside}
+  </View>
+);
+
+/** Satu baris di kartu berisi daftar: ikon, judul, keterangan, lalu pilihan atau tombol di kanan. */
+export const Row = ({ icon, title, hint, children, first, below }) => (
+  <View style={{ paddingVertical: 13, gap: 10, borderTopWidth: first ? 0 : 1, borderColor: color.line }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, rowGap: 10 }}>
+      {icon ? <Badge name={icon} /> : null}
+      <View style={{ flex: 1, minWidth: 120 }}>
+        <T style={{ fontWeight: '600' }}>{title}</T>
+        {hint ? <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>{hint}</T> : null}
+      </View>
+      {children}
+    </View>
+    {below}
+  </View>
+);
+
+/** Sakelar nyala dan mati. */
+export const Switch = ({ value, onChange, disabled, label }) => (
+  <Pressable role="switch" aria-checked={Boolean(value)} aria-label={label} disabled={disabled} onPress={() => onChange(!value)}
+    style={{ width: 42, height: 25, borderRadius: 13, padding: 3, backgroundColor: value ? color.accent : color.tile, opacity: disabled ? 0.45 : 1,
+      boxShadow: value ? 'none' : `inset 0 0 0 1px ${color.line}`, transitionProperty: 'background-color', transitionDuration: '200ms' }}>
+    <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: '#FFFFFF', boxShadow: '0 0 0 1px rgba(0,0,0,0.1)',
+      transform: [{ translateX: value ? 17 : 0 }], transitionProperty: 'transform', transitionDuration: '200ms', transitionTimingFunction: motion.ease }} />
+  </Pressable>
+);
+
+/** Kotak aksi: ikon di atas, judul dan keterangan di bawah. */
+export const Tile = ({ icon, title, hint, onPress, disabled }) => (
+  <Pressable role="button" onPress={onPress} disabled={disabled}
+    style={({ hovered, pressed }) => [s.card, { flex: 1, marginBottom: 0, justifyContent: 'space-between', gap: 18, minHeight: 128, opacity: disabled ? 0.5 : 1,
+      boxShadow: hovered && !disabled ? `inset 0 0 0 1.5px ${color.line}` : 'none' }, smooth, pressed && { transform: [{ scale: 0.98 }] }]}>
+    <Badge name={icon} />
+    <View>
+      <T style={{ fontWeight: '600' }}>{title}</T>
+      <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>{hint}</T>
+    </View>
+  </Pressable>
 );
 
 /** Penanda fitur yang hanya ada di mode Debug aktif (HP sedang memakai mode Tanpa debug). */
 export const NeedsDebug = ({ what }) => (
-  <View dataSet={{ item: 1 }} style={[s.card, { padding: 0 }]}>
-    <Empty kanji="鍵" title={`${what} butuh mode Debug aktif`}
+  <View dataSet={{ item: 1 }} style={s.card}>
+    <Empty icon="lock" title={`${what} butuh mode Debug aktif`}
       hint="HP ini tersambung tanpa debug, lewat WiFi biasa. Fitur ini membaca HP lewat USB debugging. Ganti ke Debug aktif di app oneLink HP (Atur, lalu Mode) bila perlu." />
   </View>
 );
 
-/** Keadaan kosong: kanji besar samar di atas garis, kalimat serif, keterangan. Untuk panel yang belum berisi. */
-export const Empty = ({ kanji, title, hint, children }) => (
-  <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: space.xl, minHeight: 260 }}>
-    <T style={{ fontFamily: serif, fontSize: 64, lineHeight: 76, color: color.line }}>{kanji}</T>
-    <View style={{ width: 48, height: 2, backgroundColor: color.torii, marginBottom: 8 }} />
-    <T style={{ fontFamily: serif, fontSize: 20, lineHeight: 28, textAlign: 'center' }}>{title}</T>
-    {hint ? <T style={{ color: color.mist, textAlign: 'center', maxWidth: 380 }}>{hint}</T> : null}
+/** Keadaan kosong: ikon, satu kalimat, keterangan. Untuk panel yang belum berisi. */
+export const Empty = ({ icon, title, hint, children }) => (
+  <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6, padding: space.xl, minHeight: 260 }}>
+    <View style={{ marginBottom: 10 }}><Badge name={icon} size={64} /></View>
+    <T style={{ fontWeight: '600', fontSize: 17, lineHeight: 24, textAlign: 'center' }}>{title}</T>
+    {hint ? <T style={{ color: color.muted, textAlign: 'center', maxWidth: 400 }}>{hint}</T> : null}
     {children}
   </View>
 );
@@ -118,24 +147,24 @@ export function Button({ title, onPress, kind = 'primary', disabled }) {
         pressed && { transform: [{ scale: 0.96 }] },
         disabled && { opacity: 0.4 },
       ]}>
-      <T style={[s.buttonText, kind === 'ghost' && { color: color.sumi }]}>{title}</T>
+      <T numberOfLines={1} style={[s.buttonText, kind === 'ghost' && { color: color.text }]}>{title}</T>
     </Pressable>
   );
 }
 
-/** Tombol teks ringkas ala aksi notifikasi Android: BALAS, HAPUS. */
+/** Tombol teks ringkas untuk aksi kedua, mis. Balas atau Hapus. */
 export function TextButton({ title, onPress, disabled, light, big }) {
   return (
     <Pressable role="button" disabled={disabled} onPress={onPress}
       style={({ hovered, pressed }) => [
-        { paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8 },
-        hovered && { backgroundColor: light ? 'rgba(255,255,255,0.12)' : 'rgba(178,58,46,0.08)' },
+        { paddingVertical: 6, paddingHorizontal: 11, borderRadius: 16 },
+        hovered && { backgroundColor: light ? 'rgba(255,255,255,0.12)' : color.tile },
         pressed && { transform: [{ scale: 0.96 }] },
         disabled && { opacity: 0.3 },
       ]}>
       <T style={big
-        ? { color: light ? color.onAccent : color.torii, fontSize: 40, lineHeight: 44 }
-        : { color: light ? color.onAccent : color.torii, fontWeight: '700', fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase' }}>
+        ? { color: light ? color.onAccent : color.link, fontSize: 40, lineHeight: 44 }
+        : { color: light ? color.onAccent : color.link, fontWeight: '600', fontSize: 13 }}>
         {title}
       </T>
     </Pressable>
@@ -153,11 +182,11 @@ export function ConfirmDialog({ title, message, confirm = 'Hapus', onConfirm, on
     return () => window.removeEventListener('keydown', key);
   }, [onCancel]);
   return createPortal(
-    <View dataSet={{ backdrop: 1 }} style={{ position: 'fixed', inset: 0, zIndex: 60, backgroundColor: 'rgba(31,29,27,0.32)', justifyContent: 'center', alignItems: 'center' }}>
+    <View dataSet={{ backdrop: 1 }} style={{ position: 'fixed', inset: 0, zIndex: 60, backgroundColor: 'rgba(0,0,0,0.32)', justifyContent: 'center', alignItems: 'center' }}>
       <View dataSet={{ sheet: 1 }} role="alertdialog" aria-label={title}
-        style={{ backgroundColor: color.paper, borderRadius: 24, padding: space.l, gap: space.m, width: 400, maxWidth: '90%' }}>
-        <T style={{ fontFamily: serif, fontSize: 20 }}>{title}</T>
-        <T style={{ color: color.mist }}>{message}</T>
+        style={{ backgroundColor: color.card, borderRadius: 24, padding: space.l, gap: space.m, width: 400, maxWidth: '90%' }}>
+        <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>{title}</T>
+        <T style={{ color: color.muted }}>{message}</T>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
           <Button kind="ghost" title="Batal" onPress={onCancel} />
           <Button title={confirm} onPress={onConfirm} />
@@ -168,22 +197,13 @@ export function ConfirmDialog({ title, message, confirm = 'Hapus', onConfirm, on
   );
 }
 
-export const Input = (p) => <TextInput placeholderTextColor={color.mist} style={s.input} {...p} />;
+export const Input = (p) => <TextInput placeholderTextColor={color.muted} style={s.input} {...p} />;
 
-/** Logo oneLink "Enso terbuka": lingkaran yang belum tertutup, titik merah menutup celahnya. */
+/** Logo oneLink: lingkaran yang belum tertutup, titik biru menutup celahnya. */
 export const Logo = ({ size = 26 }) => (
   <svg width={size} height={size} viewBox="20 20 60 60" aria-hidden="true">
-    <path d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" style={{ fill: 'none', stroke: color.sumi, strokeWidth: 7.5, strokeLinecap: 'round' }} />
-    <circle cx="50" cy="24" r="5" style={{ fill: color.torii }} />
-  </svg>
-);
-
-/** Enso: lingkaran kuas sebagai penanda status. */
-export const Enso = ({ active, size = 44 }) => (
-  <svg key={String(active)} className="enso" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-    <circle cx="20" cy="20" r="16" fill="none" pathLength="100" strokeWidth="3.5" strokeLinecap="round"
-      strokeDashoffset="0" transform="rotate(-70 20 20)"
-      style={{ strokeDasharray: '90 100', stroke: active ? color.torii : color.line }} />
+    <path d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" style={{ fill: 'none', stroke: color.text, strokeWidth: 7.5, strokeLinecap: 'round' }} />
+    <circle cx="50" cy="24" r="5" style={{ fill: color.accent }} />
   </svg>
 );
 
@@ -201,34 +221,32 @@ export function useDebounced(value, delay = 250) {
 export function Chip({ label, active, onPress }) {
   return (
     <Pressable role="button" aria-pressed={active} onPress={onPress}
-      style={({ hovered }) => [s.chip, active && s.chipActive, hovered && !active && { borderColor: color.mist }]}>
-      <T style={[{ fontSize: 13 }, active && { color: color.onAccent, fontWeight: '700' }]}>{label}</T>
+      style={({ hovered }) => [s.chip, active && s.chipActive, hovered && !active && { boxShadow: `inset 0 0 0 1px ${color.line}` }]}>
+      <T style={[{ fontSize: 13 }, active && { color: color.onAccent, fontWeight: '600' }]}>{label}</T>
     </Pressable>
   );
 }
 
 /**
- * Pilihan bersegmen: satu jalur tipis, pilihan aktif terangkat seperti kertas di atas meja.
- * Untuk pengaturan yang pilihannya sedikit dan saling meniadakan. Pilihan ketiga di tiap opsi: true = tidak bisa dipilih.
+ * Pilihan bersegmen: satu jalur lembut, pilihan aktif terangkat. Untuk pengaturan yang pilihannya sedikit dan
+ * saling meniadakan. Isi ketiga di tiap opsi: true = tidak bisa dipilih. `fill`: selebar wadahnya.
  */
-export function Segmented({ options, value, onChange, label }) {
+export function Segmented({ options, value, onChange, label, fill }) {
   return (
     <View role="radiogroup" aria-label={label}
-      style={{ flexDirection: 'row', alignSelf: 'flex-start', flexWrap: 'wrap', padding: 3, gap: 2, borderRadius: 12,
-        backgroundColor: color.washi, borderWidth: 1, borderColor: color.line }}>
+      style={{ flexDirection: 'row', alignSelf: fill ? 'stretch' : 'flex-start', padding: 2, borderRadius: 18, backgroundColor: color.tile, maxWidth: '100%' }}>
       {options.map(([v, text, off]) => {
         const on = v === value;
         return (
           <Pressable key={v} role="radio" aria-checked={on} aria-disabled={off} disabled={off} onPress={() => onChange(v)}
             style={({ hovered, pressed }) => ({
-              paddingVertical: 6, paddingHorizontal: 14, borderRadius: 9,
-              backgroundColor: on ? color.paper : hovered ? color.hover : 'transparent',
-              borderWidth: 1, borderColor: on ? color.line : 'transparent',
-              boxShadow: on ? '0 1px 2px rgba(31,29,27,0.08)' : 'none',
-              transform: [{ scale: pressed ? 0.97 : 1 }], opacity: off ? 0.4 : 1, cursor: off ? 'not-allowed' : 'pointer',
+              flexGrow: fill ? 1 : 0, flexBasis: fill ? 0 : 'auto', alignItems: 'center', justifyContent: 'center', height: 32, paddingHorizontal: 14, borderRadius: 16,
+              backgroundColor: on ? color.thumb : hovered && !off ? color.tile : 'transparent',
+              boxShadow: on ? `0 0 0 1px ${color.line}` : 'none',
+              transform: [{ scale: pressed ? 0.97 : 1 }], opacity: off && !on ? 0.4 : 1, cursor: off ? 'not-allowed' : 'pointer',
               transitionProperty: 'background-color, transform', transitionDuration: '180ms',
             })}>
-            <T style={{ fontSize: 13, fontWeight: on ? '700' : '400', color: on ? color.sumi : color.mist }}>{text}</T>
+            <T numberOfLines={1} style={{ fontSize: 13, fontWeight: on ? '600' : '400' }}>{text}</T>
           </Pressable>
         );
       })}
@@ -251,38 +269,19 @@ export const SearchBar = ({ value, onChange, placeholder }) => (
 );
 
 const s = StyleSheet.create({
-  chip: { borderWidth: 1, borderColor: color.line, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 12, backgroundColor: color.paper },
-  chipActive: { backgroundColor: color.ai, borderColor: color.ai },
-  text: { fontFamily: sans, color: color.sumi, fontSize: 14, lineHeight: 21 },
-  kanji: { color: color.torii, fontFamily: serif, fontSize: 13, letterSpacing: 4 },
-  title: { fontFamily: serif, fontSize: 38, lineHeight: 50 },
-  markLabel: { color: color.mist, fontSize: 11, fontWeight: '700', letterSpacing: 1.8, textTransform: 'uppercase' },
-  hint: { color: color.mist, maxWidth: 560, marginTop: 4 },
-  card: {
-    backgroundColor: color.paper,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: color.line,
-    padding: space.l,
-    gap: space.m,
-    marginBottom: space.m,
-  },
-  button: { borderRadius: radius.m, paddingVertical: 10, paddingHorizontal: 18, alignItems: 'center' },
-  primary: { backgroundColor: color.torii },
-  dark: { backgroundColor: color.ai },
-  ghost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: color.line },
-  buttonText: { color: color.onAccent, fontWeight: '700' },
+  chip: { borderRadius: 999, paddingVertical: 5, paddingHorizontal: 13, backgroundColor: color.tile },
+  chipActive: { backgroundColor: color.accent },
+  text: { fontFamily: sans, color: color.text, fontSize: 14, lineHeight: 20 },
+  title: { fontSize: 22, lineHeight: 30, fontWeight: '600', letterSpacing: -0.3 },
+  hint: { color: color.muted, fontSize: 13, maxWidth: 640 },
+  card: { backgroundColor: color.card, borderRadius: radius.l, padding: 18, gap: space.m, marginBottom: space.m },
+  button: { borderRadius: 18, height: 36, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
+  primary: { backgroundColor: color.accent },
+  ghost: { backgroundColor: color.tile },
+  buttonText: { color: color.onAccent, fontWeight: '600', fontSize: 13 },
   input: {
-    fontFamily: sans,
-    fontSize: 14,
-    color: color.sumi,
-    borderWidth: 1,
-    borderColor: color.line,
-    borderRadius: radius.m,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: color.washi,
-    flexGrow: 1,
+    fontFamily: sans, fontSize: 14, color: color.text, borderWidth: 0, borderRadius: 18, height: 36, paddingHorizontal: 15,
+    backgroundColor: color.tile, flexGrow: 1, minWidth: 0,
   },
 });
 

@@ -10,7 +10,7 @@ if (CAM) {
   document.getElementById('bar').remove();
   document.getElementById('stage').style.bottom = '0';
   canvas.style.cursor = 'default';
-  wait.innerHTML = '<b><span class="k">写真</span>Menunggu kamera HP</b>Di app oneLink HP, buka Remote lalu Webcam.';
+  wait.innerHTML = '<b>Menunggu kamera HP</b>Di app oneLink HP, buka Remote lalu Webcam.';
 }
 let decoder = null;
 let config = null; // SPS/PPS terakhir, ditempel di depan bingkai kunci
@@ -85,8 +85,8 @@ window.mirror.onStatus((s) => {
     canvas.style.display = 'none';
     wait.style.display = 'block';
     wait.innerHTML = CAM
-      ? '<b><span class="k">写真</span>Kamera berhenti</b>Webcam dimatikan di HP atau sambungan putus. Jendela ini menunggu kamera dinyalakan lagi.'
-      : '<b><span class="k">画面</span>Mirroring berhenti</b>HP berhenti merekam layar atau sambungan WiFi putus. Tutup jendela ini lalu mulai lagi dari oneLink.';
+      ? '<b>Kamera berhenti</b>Webcam dimatikan di HP atau sambungan putus. Jendela ini menunggu kamera dinyalakan lagi.'
+      : '<b>Mirroring berhenti</b>HP berhenti merekam layar atau sambungan WiFi putus. Tutup jendela ini lalu mulai lagi dari oneLink.';
   } else if (s.text) {
     wait.lastChild.textContent = s.text;
   }

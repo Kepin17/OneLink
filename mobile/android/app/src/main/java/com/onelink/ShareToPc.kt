@@ -22,12 +22,13 @@ class ShareToPc : Activity() {
     val app = applicationContext
     val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
       else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
-    val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+    // ACTION_PROCESS_TEXT: "Salin ke laptop" di menu yang muncul saat teks dipilih di app mana pun
+    val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
 
     // Alias "File ke laptop": satu atau beberapa file apa pun, disimpan di Unduhan/oneLink laptop
     if (intent.component?.className?.endsWith("FileToPc") == true) return sendFiles()
 
-    if (intent.action != Intent.ACTION_SEND || (stream == null && text.isNullOrEmpty())) return finish()
+    if (intent.action !in listOf(Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT) || (stream == null && text.isNullOrEmpty())) return finish()
 
     // Alias "Buka di laptop": tautan dibuka di browser laptop, video YouTube lanjut dari detik yang sama
     val open = intent.component?.className?.endsWith("OpenOnPc") == true

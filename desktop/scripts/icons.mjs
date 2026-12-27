@@ -1,0 +1,42 @@
+// Membuat semua gambar ikon dari satu sumber: ikon garis app HP (dari shared/icons.js) dan logo oneLink.
+// Jalankan `npm run icons` di folder desktop setelah mengubah shared/icons.js atau warna logo.
+// Electron dipakai sebagai penggambar SVG supaya tidak perlu paket tambahan.
+import { app, BrowserWindow } from 'electron';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import icons from '../../shared/icons.js';
+import theme from '../../shared/theme.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { text, card, accent } = theme.light;
+const line = (d) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${d}" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Logo: lingkaran yang belum tertutup, titik biru menutup celahnya. rx = kelengkungan latar.
+const logo = (rx) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="${rx}" fill="${card}"/><path d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" fill="none" stroke="${text}" stroke-width="7.5" stroke-linecap="round"/><circle cx="50" cy="24" r="5" fill="${accent}"/></svg>`;
+
+const jobs = Object.entries(icons).map(([name, d]) => [`mobile/icons/${name}.png`, line(d), 96]);
+jobs.push(['desktop/build/icon.png', logo(22), 1024]);
+for (const [dpi, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi', 144], ['xxxhdpi', 192]]) {
+  jobs.push([`mobile/android/app/src/main/res/mipmap-${dpi}/ic_launcher.png`, logo(22), size]);
+  jobs.push([`mobile/android/app/src/main/res/mipmap-${dpi}/ic_launcher_round.png`, logo(50), size]);
+}
+
+// Tidak memakai await di tingkat atas: Electron baru siap setelah berkas ini selesai dimuat
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false });
+  await win.loadURL('data:text/html,<meta charset=utf-8>');
+  mkdirSync(path.join(root, 'mobile/icons'), { recursive: true });
+  for (const [file, svg, size] of jobs) {
+    const url = await win.webContents.executeJavaScript(`new Promise((ok, no) => {
+      const i = new Image();
+      i.onerror = no;
+      i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = ${size}; c.getContext('2d').drawImage(i, 0, 0, ${size}, ${size}); ok(c.toDataURL()); };
+      i.src = 'data:image/svg+xml,' + encodeURIComponent(${JSON.stringify(svg)});
+    })`);
+    writeFileSync(path.join(root, file), Buffer.from(url.split(',')[1], 'base64'));
+  }
+  writeFileSync(path.join(root, 'mobile/icons/index.js'),
+    `// Dibuat oleh desktop/scripts/icons.mjs, jangan diubah dengan tangan.\n${Object.keys(icons).map((n) => `export { default as ${n} } from './${n}.png';`).join('\n')}\n`);
+  console.log(`${jobs.length} gambar dibuat`);
+  app.quit();
+}).catch((e) => { console.error(e); app.exit(1); });

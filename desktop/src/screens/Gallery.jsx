@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable, View } from 'react-native';
-import { Button, Card, Chips, SearchBar, Sentinel, T, TextButton, Title, color, radius, serif, space, useDebounced, NeedsDebug } from '../ui.jsx';
+import { Button, Card, Chips, SearchBar, Sentinel, T, TextButton, Title, color, radius, space, useDebounced, NeedsDebug } from '../ui.jsx';
 import { isLanDevice } from '../devices.js';
 import { Locked } from './Screen.jsx';
 import { DATE_FILTERS, applyFilters, formatSize, smartSearch } from '../search.js';
@@ -69,14 +69,14 @@ function Thumb({ serial, album, item, onOpen }) {
     <Pressable role="button" aria-label={`Buka ${item.name}`} onPress={onOpen}>
       {({ hovered }) => (
         <div ref={box} className={thumb ? 'thumb' : item.preview && !failed ? 'thumb skeleton' : 'thumb'}
-          style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: radius.m, overflow: 'hidden', background: color.washi, position: 'relative' }}>
+          style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: radius.m, overflow: 'hidden', background: color.tile, position: 'relative' }}>
           {thumb ? (
             <img src={thumb.url} alt={item.name} decoding="async" className="fade-in"
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'transform 300ms', ...rotation(thumb.rotate),
                 scale: hovered ? '1.04' : '1' }} />
           ) : (
             <View style={{ height: '100%', alignItems: 'center', justifyContent: 'center' }}>
-              <T style={{ color: color.mist, fontSize: 12 }}>{item.preview ? (failed ? 'Gagal memuat' : '') : ext}</T>
+              <T style={{ color: color.muted, fontSize: 12 }}>{item.preview ? (failed ? 'Gagal memuat' : '') : ext}</T>
             </View>
           )}
         </div>
@@ -119,11 +119,11 @@ function Viewer({ serial, album, list, index, setIndex, save }) {
   if (!item) return null;
   return (
     <View dataSet={{ backdrop: 1 }} role="dialog" aria-modal="true" aria-label={item.name}
-      style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(31,29,27,0.86)', zIndex: 50, padding: space.l, gap: space.m, overscrollBehavior: 'contain' }}>
+      style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(16,17,20,0.9)', zIndex: 50, padding: space.l, gap: space.m, overscrollBehavior: 'contain' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
         <View style={{ flex: 1 }}>
-          <T numberOfLines={1} style={{ color: color.onAccent, fontWeight: '700' }}>{item.name}</T>
-          <T style={{ color: '#CFC7B8', fontSize: 12 }}>{formatDate(item.mtime)} · {formatSize(item.size)} · {index + 1} dari {list.length}</T>
+          <T numberOfLines={1} style={{ color: color.onAccent, fontWeight: '600' }}>{item.name}</T>
+          <T style={{ color: '#C4C7CE', fontSize: 12 }}>{formatDate(item.mtime)}, {formatSize(item.size)}, {index + 1} dari {list.length}</T>
         </View>
         <TextButton light title="Simpan" onPress={() => save(item, false)} />
         <TextButton light title="Buka" onPress={() => save(item, true)} />
@@ -136,7 +136,7 @@ function Viewer({ serial, album, list, index, setIndex, save }) {
             <img src={big.url} alt={item.name} className="fade-in"
               style={{ maxWidth: big.rotate % 180 ? '70vh' : '100%', maxHeight: big.rotate % 180 ? '70vw' : '100%', objectFit: 'contain', ...rotation(big.rotate) }} />
           ) : (
-            <T style={{ color: '#CFC7B8', fontFamily: serif, fontSize: 18 }}>
+            <T style={{ color: '#C4C7CE', fontWeight: '600', fontSize: 18 }}>
               {item.preview ? (loading ? 'Memuat gambar…' : 'Gambar tidak bisa dimuat') : 'Pratinjau belum tersedia untuk file ini. Tekan Buka untuk melihatnya di komputer.'}
             </T>
           )}
@@ -181,12 +181,12 @@ export default function Gallery({ device, act }) {
     if (file && openIt) act(() => link.openSaved(file));
   };
 
-  if (!device) return (<View><Title kanji="写真" hint="Foto dan video di HP.">Galeri</Title><Locked /></View>);
-  if (isLanDevice(device)) return (<View><Title kanji="写真" label="Foto dan video" hint="Foto dan video di HP.">Galeri</Title><NeedsDebug what="Galeri" /></View>);
+  if (!device) return (<View><Title hint="Foto dan video di HP.">Galeri</Title><Locked /></View>);
+  if (isLanDevice(device)) return (<View><Title hint="Foto dan video di HP.">Galeri</Title><NeedsDebug what="Galeri" /></View>);
 
   return (
     <View>
-      <Title kanji="写真" label="Foto dan video" hint="Foto dan video di HP. Klik foto untuk melihat lebih besar.">Galeri</Title>
+      <Title hint="Foto dan video di HP. Klik foto untuk melihat lebih besar.">Galeri</Title>
       <Card>
         <Chips options={albums.map((a) => [a.id, a.label])} value={album} onChange={setAlbum} />
         <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, tanggal (mis. des 2026), atau jenis" />
@@ -199,18 +199,18 @@ export default function Gallery({ device, act }) {
       {items === null ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: space.s }}>
           {Array.from({ length: 12 }, (_, i) => (
-            <div key={i} className="thumb skeleton" style={{ aspectRatio: '1 / 1', borderRadius: radius.m, background: color.washi }} />
+            <div key={i} className="thumb skeleton" style={{ aspectRatio: '1 / 1', borderRadius: radius.m, background: color.tile }} />
           ))}
         </div>
       ) : results.length === 0 ? (
         <Card>
-          <T style={{ color: color.mist }}>{items.length ? 'Tidak ada yang cocok dengan pencarian atau filter.' : 'Album ini kosong atau tidak ada di HP.'}</T>
+          <T style={{ color: color.muted }}>{items.length ? 'Tidak ada yang cocok dengan pencarian atau filter.' : 'Album ini kosong atau tidak ada di HP.'}</T>
           <Button kind="ghost" title="Muat ulang" onPress={load} />
         </Card>
       ) : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: space.s }}>
-            <T style={{ color: color.mist, flex: 1 }}>{results.length} dari {items.length} file</T>
+            <T style={{ color: color.muted, flex: 1 }}>{results.length} dari {items.length} file</T>
             <TextButton title="Muat ulang" onPress={load} />
           </View>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: space.s }}>
@@ -218,7 +218,7 @@ export default function Gallery({ device, act }) {
               <View key={item.name} style={{ gap: 4 }}>
                 <Thumb serial={serial} album={album} item={item} onOpen={() => setOpen(i)} />
                 <T numberOfLines={1} style={{ fontSize: 12 }}>{item.name}</T>
-                <T style={{ fontSize: 11, color: color.mist }}>{formatDate(item.mtime)} · {formatSize(item.size)}</T>
+                <T style={{ fontSize: 11, color: color.muted }}>{formatDate(item.mtime)}, {formatSize(item.size)}</T>
               </View>
             ))}
           </div>

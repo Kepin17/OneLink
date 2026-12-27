@@ -6,6 +6,8 @@
 // POST /remote          : {action: next|prev|laser|laser-end, x, y}, MAC "remote:": mode presentasi di HP
 // POST /open            : {url}, MAC "open:": Bagikan > Buka di laptop dari HP
 // POST /eq            : {enabled?, preset?, gains?} atau {} untuk membaca, MAC "eq:"; jawaban JSON keadaan equalizer laptop
+// POST /bt            : {action?: connect|disconnect, mac?, phone?: [...]}, MAC "bt:"; jawaban JSON perangkat Bluetooth laptop dan HP
+// POST /pc            : {action?, value?, at, nonce}, MAC "pc:"; jawaban JSON keadaan laptop (lihat laptop.js)
 // POST /file          : isi = byte file, x-name = base64(nama), MAC = HMAC(token, "file:" + x-name + ":" + isi); file dari HP
 // POST /shot          : sama seperti /file dengan MAC "shot:": screenshot HP otomatis (paling besar 25 MB, PNG/JPEG)
 // POST /stream-ok     : {kind}, MAC "stream:"; jawaban "ok" atau alasan (409) sebelum HP membuka aliran
@@ -43,7 +45,7 @@ const MAX_CLIP = 4000;
  * Buat server tanpa langsung mendengar.
  * tokenFor(id) mengembalikan token jika perangkat itu terpercaya dan sedang tersambung, selain itu null.
  */
-export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
+export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onBt = null, onPc = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
   const onFileDep = onFile;
   const tokenOf = (id) => (typeof id === 'string' && id ? tokenFor(id) : null);
 
@@ -120,7 +122,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       return;
     }
 
-    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/stream-ok'].includes(url.pathname)) return end(404);
+    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/stream-ok'].includes(url.pathname)) return end(404);
     const limit = url.pathname === '/clip-image' ? MAX_IMAGE : MAX_BODY;
     const chunks = [];
     let size = 0;
@@ -136,7 +138,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const token = tokenOf(id);
       const body = Buffer.concat(chunks);
       // Path ikut di-MAC supaya notifikasi tidak bisa diputar ulang sebagai clipboard
-      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/stream-ok': 'stream:' }[url.pathname];
+      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/stream-ok': 'stream:' }[url.pathname];
       const signed = prefix ? Buffer.concat([Buffer.from(prefix), body]) : body;
       if (!token || !sameMac(req.headers['x-mac'], hmac(token, signed))) return end(403);
       if (url.pathname === '/clip-image') {
@@ -154,6 +156,21 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
           if (typeof n.preset === 'string') patch.preset = n.preset.slice(0, 20);
           if (Array.isArray(n.gains)) patch.gains = n.gains.slice(0, 20);
           Promise.resolve(onEq({ deviceId: id, patch }))
+            .then((state) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state)); })
+            .catch(() => end(500));
+          return;
+        }
+        if (url.pathname === '/pc') {
+          if (!onPc || typeof n !== 'object' || n === null) return end(404);
+          Promise.resolve(onPc({ deviceId: id, action: n.action, value: n.value, at: n.at, nonce: n.nonce }))
+            .then((state) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state)); })
+            .catch(() => end(500));
+          return;
+        }
+        if (url.pathname === '/bt') {
+          if (!onBt || typeof n !== 'object' || n === null) return end(404);
+          if (n.action !== undefined && !['connect', 'disconnect'].includes(n.action)) return end(400);
+          Promise.resolve(onBt({ deviceId: id, action: n.action, mac: n.mac, phone: n.phone }))
             .then((state) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state)); })
             .catch(() => end(500));
           return;
@@ -184,6 +201,38 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       }
     });
   });
+}
+
+// App yang biasanya punya kartu pemutar di laci notifikasi HP
+const PLAYER = /youtube|music|spotify|video|player|vlc|netflix|tiktok|podcast|soundcloud|deezer|joox|vidio/i;
+
+/**
+ * Notifikasi yang tidak perlu dimunculkan. Kartu pemutar HP dikirim ulang tiap jeda, iklan, dan ganti video,
+ * jadi tanpa saringan ini menonton YouTube di HP membanjiri laptop.
+ * mediaOf(deviceId) membaca pemutar yang aktif di HP: {app, title} atau null.
+ * check() menjawab 'media' (kartu pemutar, buang), 'repeat' (isi sama baru saja tampil), atau null (tampilkan).
+ */
+export function createNoticeFilter(mediaOf) {
+  const cards = new Set(); // key yang sudah pernah datang dari app pemutar
+  const shown = new Map(); // key -> { body, at }
+  return async function check(n, now = Date.now()) {
+    const id = `${n.deviceId}|${n.key}`;
+    if (n.removed) { shown.delete(id); return null; }
+    if (PLAYER.test(n.pkg)) {
+      // Video baru dari kanal punya key sendiri, sedangkan kartu pemutar memakai key yang sama terus
+      const again = cards.has(id);
+      if (cards.size > 500) cards.clear();
+      cards.add(id);
+      if (again) return 'media';
+      const media = await mediaOf(n.deviceId).catch(() => null);
+      if (media && media.app === n.pkg && media.title === n.title) return 'media';
+    }
+    const body = `${n.title}\n${n.text}`;
+    const last = shown.get(id);
+    if (shown.size > 500) shown.clear();
+    shown.set(id, { body, at: now });
+    return last && last.body === body && now - last.at < 10_000 ? 'repeat' : null;
+  };
 }
 
 export function startNotifyServer({ port, ...deps }) {

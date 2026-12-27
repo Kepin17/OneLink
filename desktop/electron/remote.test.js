@@ -41,6 +41,18 @@ test('autolockStep: putus manual (held) tidak mengunci, sampai HP muncul lagi', 
   assert.equal(o.action, 'lock'); // setelah HP terdeteksi lagi, aturan normal berlaku
 });
 
+test('autolockStep: laptop yang masih dipakai tidak dikunci saat HP putus', () => {
+  const opt = { enabled: true, unlockEnabled: true };
+  let o = r.autolockStep({}, { ...opt, present: false, now: 1 });
+  o = r.autolockStep(o.state, { ...opt, present: false, now: 31_000, busy: true });
+  assert.equal(o.action, null);
+  o = r.autolockStep(o.state, { ...opt, present: false, now: 90_000 }); // didiamkan belakangan: tetap tidak mengunci
+  assert.equal(o.action, null);
+  o = r.autolockStep(o.state, { ...opt, present: true, now: 91_000 });
+  o = r.autolockStep(o.state, { ...opt, present: false, now: 92_000 });
+  assert.equal(r.autolockStep(o.state, { ...opt, present: false, now: 130_000 }).action, 'lock');
+});
+
 test('autolockStep: kunci sekali setelah 30 detik, buka hanya jika diizinkan', () => {
   const opt = { enabled: true, unlockEnabled: true, awayMs: 30_000 };
   let st = {};
@@ -60,6 +72,40 @@ test('autolockStep: kunci sekali setelah 30 detik, buka hanya jika diizinkan', (
   // Layar dikunci sendiri oleh pengguna (bukan oneLink): tidak pernah dibuka
   assert.equal(r.autolockStep({}, { ...opt, present: true, now: 5 }).action, null);
   assert.equal(r.autolockStep({ lockedByUs: true }, { ...opt, enabled: false, present: true, now: 5 }).action, null);
+});
+
+test('createOpener: HP saja tidak cukup, wajah pemilik harus terlihat', async () => {
+  const w = { who: 'no', locked: true, present: true, allowed: true, busy: true, opened: 0, looks: 0 };
+  const o = r.createOpener({
+    face: async () => { w.looks++; w.during?.(); return w.who; }, locked: async () => w.locked, unlock: async () => { w.opened++; },
+    present: () => w.present, allowed: () => w.allowed, busy: () => w.busy,
+  });
+  const steps = async (n = 1) => { while (n--) await o.step(); };
+  w.who = 'owner';
+  await steps();
+  assert.equal(w.looks, 0); // belum ada kunci yang perlu dibuka
+  o.begin(); w.who = 'no';
+  await steps(9);
+  assert.deepEqual([w.opened, o.waiting()], [0, true]);
+  w.looks = 0; w.who = 'owner'; w.busy = false; await steps();
+  w.busy = true; w.present = false; await steps();
+  assert.deepEqual([w.looks, w.opened], [0, 0]); // didiamkan atau HP pergi lagi: kamera mati
+  w.present = true; w.during = () => { w.present = false; };
+  await steps();
+  assert.equal(w.opened, 0); // HP pergi selama kamera melihat
+  w.present = true; w.during = null;
+  await steps();
+  assert.deepEqual([w.opened, o.waiting()], [1, false]);
+  // Orang lain: berhenti setelah lima kali, walau kemudian pemiliknya terlihat
+  o.begin(); w.who = 'other'; await steps(5); w.who = 'owner'; await steps();
+  assert.equal(w.opened, 1);
+  // Dibuka dengan kata sandi, dimatikan, atau OneDesk yang membuka: selesai tanpa membuka
+  for (const patch of [{ locked: false }, { allowed: false }, { who: 'service' }]) {
+    const before = { locked: w.locked, allowed: w.allowed, who: w.who };
+    o.begin(); Object.assign(w, patch); await steps();
+    assert.deepEqual([w.opened, o.waiting()], [1, false]);
+    Object.assign(w, before);
+  }
 });
 
 test('clamp01', () => {

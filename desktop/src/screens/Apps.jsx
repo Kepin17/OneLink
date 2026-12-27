@@ -1,7 +1,7 @@
 // Aplikasi HP: buka app di jendela sendiri (seperti Phone Link) dan kelola app (ukuran, info, hapus).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Card, Chips, ConfirmDialog, SearchBar, Segmented, T, TextButton, Title, color, radius, serif, space, useDebounced, NeedsDebug } from '../ui.jsx';
+import { Card, Chips, ConfirmDialog, SearchBar, Segmented, T, TextButton, Title, color, radius, space, useDebounced, NeedsDebug } from '../ui.jsx';
 import { isLanDevice } from '../devices.js';
 import { Locked } from './Screen.jsx';
 import { formatSize, smartSearch } from '../search.js';
@@ -49,45 +49,45 @@ function Icon({ serial, app, size = 44 }) {
     };
   }, [serial, app.pkg]);
   return (
-    <div ref={ref} style={{ width: size, height: size, borderRadius: size * 0.28, overflow: 'hidden', background: src ? 'transparent' : color.washi, flex: 'none',
+    <div ref={ref} style={{ width: size, height: size, borderRadius: size * 0.28, overflow: 'hidden', background: src ? 'transparent' : color.tile, flex: 'none',
       display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       {src ? <img src={src} alt="" className="fade-in" style={{ width: '100%', height: '100%' }} />
-        : <T style={{ color: color.mist, fontSize: size * 0.4 }}>{app.label.slice(0, 1).toUpperCase()}</T>}
+        : <T style={{ color: color.muted, fontSize: size * 0.4 }}>{app.label.slice(0, 1).toUpperCase()}</T>}
     </div>
   );
 }
 
-const PART = [['appSize', 'App', color.ai], ['dataSize', 'Data', color.torii], ['cacheSize', 'Cache', color.matcha]];
+const PART = [['appSize', 'App', color.accent], ['dataSize', 'Data', color.violet], ['cacheSize', 'Cache', color.good]];
 
 /** Kartu kelola: ikon, nama, total ukuran dengan bar komposisi, Buka, dan menu Lainnya. */
 function ManageCard({ serial, app: a, menuOpen, setMenu, open, info, stop, remove }) {
   const sum = total(a);
   return (
-    <View dataSet={{ item: 1 }} style={{ backgroundColor: color.paper, borderWidth: 1, borderColor: color.line, borderRadius: radius.l, padding: space.m, gap: 10 }}>
+    <View dataSet={{ item: 1 }} style={{ backgroundColor: color.card, borderRadius: radius.l, padding: space.m, gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Icon serial={serial} app={a} size={40} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T numberOfLines={1} style={{ fontWeight: '700' }}>{a.label}</T>
-          <T numberOfLines={1} style={{ color: color.mist, fontSize: 11 }}>{a.version ? `v${a.version}` : a.pkg}{a.system ? ' · bawaan' : ''}</T>
+          <T numberOfLines={1} style={{ fontWeight: '600' }}>{a.label}</T>
+          <T numberOfLines={1} style={{ color: color.muted, fontSize: 11 }}>{a.version ? `v${a.version}` : a.pkg}{a.system ? ', bawaan' : ''}</T>
         </View>
       </View>
       {sum > 0 ? (
         <View style={{ gap: 6 }}>
-          <T style={{ fontFamily: serif, fontSize: 20 }}>{formatSize(sum)}</T>
-          <View style={{ flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: color.line }}>
-            {PART.map(([k, , c]) => (a[k] ? <View key={k} style={{ width: `${(a[k] / sum) * 100}%`, backgroundColor: c }} /> : null))}
+          <T style={{ fontWeight: '600', fontSize: 20 }}>{formatSize(sum)}</T>
+          <View style={{ flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: color.tile, gap: 2 }}>
+            {PART.map(([k,, c]) => (a[k] ? <View key={k} style={{ width: `${(a[k] / sum) * 100}%`, backgroundColor: c }} /> : null))}
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10 }}>
             {PART.map(([k, label, c]) => (
               <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c }} />
-                <T style={{ fontSize: 11, color: color.mist }}>{label} {formatSize(a[k] ?? 0)}</T>
+                <T style={{ fontSize: 11, color: color.muted }}>{label} {formatSize(a[k] ?? 0)}</T>
               </View>
             ))}
           </View>
         </View>
       ) : (
-        <T style={{ color: color.mist, fontSize: 12 }}>Ukuran belum tersedia</T>
+        <T style={{ color: color.muted, fontSize: 12 }}>Ukuran belum tersedia</T>
       )}
       <View style={{ flexDirection: 'row', marginLeft: -8, marginBottom: -6 }}>
         <TextButton title="Buka" onPress={open} />
@@ -143,12 +143,12 @@ export default function Apps({ device, sessions, act }) {
     : `${a.label} dibuka di HP${r?.started ? ', mirroring dimulai' : ''}`));
   const ask = (title, message, confirmLabel, run) => setConfirm({ title, message, confirm: confirmLabel, run });
 
-  if (!device) return (<View><Title kanji="器" hint="App di HP.">Aplikasi</Title><Locked /></View>);
-  if (isLanDevice(device)) return (<View><Title kanji="器" label="App HP" hint="App di HP.">Aplikasi</Title><NeedsDebug what="Membuka dan mengelola app" /></View>);
+  if (!device) return (<View><Title hint="App di HP.">Aplikasi</Title><Locked /></View>);
+  if (isLanDevice(device)) return (<View><Title hint="App di HP.">Aplikasi</Title><NeedsDebug what="Membuka dan mengelola app" /></View>);
 
   return (
     <View>
-      <Title kanji="器" label="App HP" hint="Buka app HP dari komputer, atau kelola app yang terpasang.">Aplikasi</Title>
+      <Title hint="Buka app HP dari komputer, atau kelola app yang terpasang.">Aplikasi</Title>
       <Card>
         <Chips options={MODES} value={mode} onChange={setMode} />
         <SearchBar value={query} onChange={setQuery} placeholder="Cari app, mis. whatsap atau com.whatsapp" />
@@ -158,20 +158,20 @@ export default function Apps({ device, sessions, act }) {
           <View style={{ marginLeft: 'auto' }}><TextButton title="Muat ulang" onPress={load} /></View>
         </View>
         {apps?.some((a) => a.fallback) && (
-          <T style={{ color: color.mist, fontSize: 12 }}>Perbarui app oneLink di HP untuk melihat nama dan ikon app. Sekarang hanya nama paket yang tampil.</T>
+          <T style={{ color: color.muted, fontSize: 12 }}>Perbarui app oneLink di HP untuk melihat nama dan ikon app. Sekarang hanya nama paket yang tampil.</T>
         )}
       </Card>
 
       {apps === null ? (
-        <Card><T style={{ color: color.mist }}>Memuat daftar app…</T></Card>
+        <Card><T style={{ color: color.muted }}>Memuat daftar app…</T></Card>
       ) : results.length === 0 ? (
-        <Card><T style={{ color: color.mist }}>{apps.length ? 'Tidak ada app yang cocok.' : 'Tidak ada app.'}</T></Card>
+        <Card><T style={{ color: color.muted }}>{apps.length ? 'Tidak ada app yang cocok.' : 'Tidak ada app.'}</T></Card>
       ) : mode === 'open' ? (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.m, marginBottom: space.s }}>
-            <T style={{ color: color.mist }}>{results.length} app · klik untuk membuka</T>
+            <T style={{ color: color.muted }}>{results.length} app, klik untuk membuka</T>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
-              <T style={{ color: color.mist, fontSize: 12 }}>Buka di</T>
+              <T style={{ color: color.muted, fontSize: 12 }}>Buka di</T>
               <Segmented label="Buka app di" options={[['mirror', 'Layar HP'], ['window', 'Jendela terpisah']]} value={where} onChange={setWhere} />
             </View>
           </View>
@@ -179,14 +179,14 @@ export default function Apps({ device, sessions, act }) {
             {results.map((a) => (
               <Pressable key={a.pkg} role="button" aria-label={`Buka ${a.label}`} onPress={() => open(a)}
                 style={({ hovered, pressed }) => ({ alignItems: 'center', gap: 8, padding: 12, borderRadius: radius.m,
-                  backgroundColor: hovered ? color.paper : 'transparent', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+                  backgroundColor: hovered ? color.card : 'transparent', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
                 <Icon serial={serial} app={a} size={52} />
                 <T numberOfLines={2} style={{ fontSize: 12, textAlign: 'center' }}>{a.label}</T>
-                {isOpen(a.pkg) && <T style={{ fontSize: 10, color: color.matcha }}>Terbuka</T>}
+                {isOpen(a.pkg) && <T style={{ fontSize: 10, color: color.good }}>Terbuka</T>}
               </Pressable>
             ))}
           </div>
-          <T style={{ color: color.mist, fontSize: 12, marginTop: space.m }}>
+          <T style={{ color: color.muted, fontSize: 12, marginTop: space.m }}>
             {where === 'mirror'
               ? 'App dibuka di layar HP dan tampil di jendela mirror; mirroring dimulai jika belum berjalan.'
               : 'Jendela terpisah memakai layar virtual (Android 10+), jadi layar HP tidak ikut berubah. App yang sedang terbuka di HP dimulai ulang supaya pindah ke jendela itu.'}
@@ -196,7 +196,7 @@ export default function Apps({ device, sessions, act }) {
       ) : (
         <>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: space.s }}>
-            <T style={{ color: color.mist }}>{results.length} app · {formatSize(results.reduce((s, a) => s + total(a), 0))}</T>
+            <T style={{ color: color.muted }}>{results.length} app, {formatSize(results.reduce((s, a) => s + total(a), 0))}</T>
             <TextButton title="Bersihkan cache semua app" onPress={() => ask('Bersihkan cache semua app?',
               'Android menghapus file sementara milik semua app untuk mengosongkan ruang. Data, akun, dan chat tidak terhapus. Hapus cache per app tersedia di Info di HP.',
               'Bersihkan', () => act(() => link.trimCaches(serial), 'Cache app dibersihkan').then(load))} />

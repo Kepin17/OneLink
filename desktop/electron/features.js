@@ -142,7 +142,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
   function cameraWindow(model) {
     if (camWindow && !camWindow.isDestroyed()) return camWindow;
     camWindow = new BrowserWindow({
-      width: 800, height: 470, minWidth: 320, minHeight: 200, title: `Kamera ${model} · oneLink`, backgroundColor: '#151413', autoHideMenuBar: true,
+      width: 800, height: 470, minWidth: 320, minHeight: 200, title: `Kamera ${model} · oneLink`, backgroundColor: '#1B1C1F', autoHideMenuBar: true,
       webPreferences: { preload: path.join(here, 'lan-mirror-preload.cjs'), contextIsolation: true, sandbox: true },
     });
     camWindow.loadFile(path.join(here, 'lan-mirror.html'), { hash: 'cam' });

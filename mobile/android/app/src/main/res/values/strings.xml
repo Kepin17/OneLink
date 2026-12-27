@@ -1,8 +1,12 @@
 <resources>
     <string name="app_name">oneLink</string>
     <string name="share_to_pc">Kirim ke PC</string>
+    <string name="copy_to_pc">Salin ke laptop</string>
     <string name="open_on_pc">Buka di laptop</string>
     <string name="file_to_pc">File ke laptop</string>
+    <string name="tile_lock">Kunci laptop</string>
+    <string name="tile_clip">Clipboard ke laptop</string>
+    <string name="tile_pad">Touchpad laptop</string>
     <string name="touch_service">oneLink: kontrol dari laptop</string>
     <string name="touch_service_desc">Saat layar HP tampil di laptop (mode Tanpa debug), ketukan dan geseran dari laptop diteruskan ke HP. oneLink tidak membaca isi layar.</string>
 </resources>

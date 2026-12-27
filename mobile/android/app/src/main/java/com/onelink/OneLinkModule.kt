@@ -241,6 +241,29 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     }
   }
 
+  /** Kendali laptop: {} untuk membaca, atau {action, value} (lihat Laptop.kt). Hasil seperti eq(). */
+  @ReactMethod
+  fun laptop(request: String, promise: Promise) {
+    remoteQueue.execute {
+      val (result, reply) = Laptop.send(context, runCatching { JSONObject(request) }.getOrDefault(JSONObject()))
+      promise.resolve(if (result == DesktopLink.Result.SENT && reply != null) reply else result.name.lowercase())
+    }
+  }
+
+  /**
+   * Perangkat Bluetooth laptop dan HP. request: {} untuk membaca, atau {action: connect|disconnect, mac}
+   * untuk menyambungkan atau melepas headset di laptop. Daftar perangkat HP ikut dikirim. Hasil seperti eq().
+   */
+  @ReactMethod
+  fun bluetooth(request: String, promise: Promise) {
+    remoteQueue.execute {
+      val body = runCatching { JSONObject(request) }.getOrDefault(JSONObject())
+      body.put("phone", BtLink.devices(context) ?: "noperm")
+      val (result, reply) = DesktopLink.exchange(context, "/bt", body.toString().toByteArray(), macPrefix = "bt:")
+      promise.resolve(if (result == DesktopLink.Result.SENT && reply != null) reply else result.name.lowercase())
+    }
+  }
+
   @ReactMethod
   fun getUsage(promise: Promise) {
     Thread { promise.resolve(runCatching { UsageLog.json(context) }.getOrDefault("{}")) }.start()
@@ -303,7 +326,11 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putString("link", if (store.token == null) "unpaired" else LinkWatch.state)
       // Mode Tanpa debug
       putString("mode", store.mode)
+      putString("open", MainActivity.open)
+      MainActivity.open = null
       putString("lanName", store.lanName)
+      putBoolean("bluetooth", BtLink.allowed(context))
+      putBoolean("viaBluetooth", store.mode == "lan" && BtLink.active)
       putString("lanCode", LanLink.pairing?.code)
       putString("lanPairName", LanLink.pairing?.laptop?.name)
       putBoolean("touch", TouchService.enabled())

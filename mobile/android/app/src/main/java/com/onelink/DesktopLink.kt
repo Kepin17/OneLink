@@ -202,7 +202,8 @@ object DesktopLink {
   private fun uploadLan(context: Context, uri: Uri, target: String, nameOverride: String?): Result {
     val (described, size) = describe(context, uri)
     val name = nameOverride ?: described
-    if (size > LAN_FILE_MAX) return Result.REJECTED
+    // ponytail: Bluetooth sekitar 100 sampai 200 KB per detik dan satu saluran kirim, jadi dibatasi 10 MB
+    if (size > (if (BtLink.active) 10L * 1024 * 1024 else LAN_FILE_MAX)) return Result.REJECTED
     val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
       val out = java.io.ByteArrayOutputStream()
       val buf = ByteArray(256 * 1024)

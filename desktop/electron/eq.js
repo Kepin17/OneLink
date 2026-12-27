@@ -3,6 +3,7 @@
 // Linux: EasyEffects (PipeWire), lewat preset "oneLink" yang dimuat dengan `easyeffects -l`.
 // `-l` hanya menitip perintah ke EasyEffects yang sudah jalan; jika belum jalan, ia membuka jendela baru dan tidak selesai.
 // Jadi oneLink menyalakan EasyEffects dulu sebagai layanan latar (--service-mode), lalu memuat presetnya.
+// Di laptop dengan tema OneDesk berkas ini tidak dipakai: equalizernya milik OneDesk (lihat onedesk.js).
 // Tidak mengimpor electron supaya fungsi murninya bisa diuji (lihat eq.test.js).
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -115,6 +116,9 @@ export async function detect(platform = process.platform) {
   return { backend: null, ready: false, hint: 'Equalizer laptop baru tersedia di Windows dan Linux.' };
 }
 
+/** EasyEffects sedang berjalan? */
+export const running = () => run('pgrep', ['-x', 'easyeffects']).then(() => true, () => false);
+
 /** Terapkan EQ ke sistem. Melempar galat dengan pesan yang bisa dibaca jika gagal. */
 export async function apply(gains, enabled, platform = process.platform) {
   if (platform === 'win32') {
@@ -141,8 +145,7 @@ export async function apply(gains, enabled, platform = process.platform) {
     const dir = ee.dirs.find((d) => existsSync(path.dirname(d))) ?? ee.dirs[0];
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'oneLink.json'), json);
-    const alive = await run('pgrep', ['-x', 'easyeffects']).then(() => true, () => false);
-    if (!alive) {
+    if (!await running()) {
       spawn(ee.cmd[0], [...ee.cmd.slice(1), '--service-mode'], { detached: true, stdio: 'ignore' }).unref();
       await new Promise((r) => setTimeout(r, 4000)); // tunggu EasyEffects siap menerima perintah
     }

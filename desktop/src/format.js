@@ -1,10 +1,10 @@
 // Format teks untuk antarmuka. Fungsi murni, diuji di format.test.js.
 
-/** Teks singkat untuk bilah samping, mis. "Baterai 82% · Mengecas". */
+/** Teks singkat untuk bilah samping, mis. "Baterai 82%, mengisi". */
 export function batteryLabel(b) {
   if (!b) return null;
-  const state = b.full ? 'Penuh' : b.charging ? 'Mengecas' : null;
-  return `Baterai ${b.level}%${state ? ` · ${state}` : ''}`;
+  const state = b.full ? 'penuh' : b.charging ? 'mengisi' : null;
+  return `Baterai ${b.level}%${state ? `, ${state}` : ''}`;
 }
 
 const DATE = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });

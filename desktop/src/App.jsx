@@ -2,7 +2,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Button, Enso, Logo, T, THEMES, applyTheme, color, loadTheme, motion, radius, serif, space, useBreakpoint } from './ui.jsx';
+import { Badge, Button, Icon, T, THEMES, applyTheme, color, loadTheme, motion, ownFrame, radius, space, useBreakpoint } from './ui.jsx';
 import { Splash } from './Art.jsx';
 import Connect from './screens/Connect.jsx';
 import MiniPlayer from './MiniPlayer.jsx';
@@ -20,49 +20,27 @@ const Notifications = lazy(() => import('./screens/Notifications.jsx'));
 const Shortcuts = lazy(() => import('./screens/Shortcuts.jsx'));
 const Stats = lazy(() => import('./screens/Stats.jsx'));
 
-// [kanji, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
+// [ikon, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
 const PAGES = [
-  ['接続', 'Sambung', Connect],
-  ['画面', 'Layar', Screen],
-  ['写真', 'Galeri', Gallery],
-  ['書類', 'File', Files],
-  ['文', 'SMS', Sms, true],
-  ['器', 'Aplikasi', Apps],
-  ['通知', 'Notifikasi', Notifications],
-  ['統計', 'Statistik', Stats],
-  ['便利', 'Pintasan', Shortcuts],
+  ['link', 'Sambung', Connect],
+  ['monitor', 'Layar', Screen],
+  ['picture', 'Galeri', Gallery],
+  ['folder', 'File', Files],
+  ['chat', 'SMS', Sms, true],
+  ['apps', 'Aplikasi', Apps],
+  ['bell', 'Notifikasi', Notifications],
+  ['chart', 'Statistik', Stats],
+  ['spark', 'Pintasan', Shortcuts],
 ];
-const ITEM = 52;
+const ITEM = 40;
 // Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
 const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880, Statistik: 880 };
 const link = window.oneLink;
 
 const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
-/** Ikon tema digambar sendiri (font tidak selalu punya ☀ ☾ ◐). */
-function ThemeIcon({ theme }) {
-  const st = { stroke: color.sumi, fill: 'none', strokeWidth: 1.6, strokeLinecap: 'round' };
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      {theme === 'light' && (
-        <g style={st}>
-          <circle cx="8" cy="8" r="3" />
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-            <line key={a} x1="8" y1="1.6" x2="8" y2="3" transform={`rotate(${a} 8 8)`} />
-          ))}
-        </g>
-      )}
-      {theme === 'dark' && <path d="M12.5 10.2A5.5 5.5 0 0 1 5.8 3.5 5.5 5.5 0 1 0 12.5 10.2Z" style={st} />}
-      {theme === 'system' && (
-        <g>
-          <circle cx="8" cy="8" r="5.6" style={st} />
-          <path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" style={{ fill: color.sumi }} />
-        </g>
-      )}
-    </svg>
-  );
-}
+const THEME_ICON = { system: 'palette', light: 'sun', dark: 'moon' };
 
-/** Tombol kecil di bilah samping: ganti tampilan sistem → terang → gelap. */
+/** Tombol kecil di bilah samping: ganti tampilan sistem, terang, lalu gelap. */
 function ThemeToggle({ onChange }) {
   const [theme, setTheme] = useState(loadTheme);
   const next = () => {
@@ -71,13 +49,30 @@ function ThemeToggle({ onChange }) {
     onChange?.(t);
   };
   return (
-    <Pressable role="button" onPress={next} aria-label={`Tampilan: ${THEME_LABEL[theme]}. Klik untuk ganti`}
-      style={({ hovered, pressed }) => ({ width: 32, height: 32, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-        borderWidth: 1, borderColor: hovered ? color.mist : color.line, backgroundColor: color.paper, transform: [{ scale: pressed ? 0.92 : 1 }] })}>
-      <ThemeIcon theme={theme} />
+    <Pressable role="button" onPress={next} aria-label={`Tampilan: ${THEME_LABEL[theme]}. Klik untuk ganti`} title={`Tampilan: ${THEME_LABEL[theme]}`}
+      style={({ hovered, pressed }) => ({ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: hovered ? color.tile : 'transparent', transform: [{ scale: pressed ? 0.92 : 1 }] })}>
+      <Icon name={THEME_ICON[theme]} size={16} tint={color.muted} />
     </Pressable>
   );
 }
+
+// Tombol jendela OneDesk: [aksi, warna, garis tepi, warna tanda, gambar tanda, nama]
+const LIGHTS = [
+  ['close', '#FF5F57', '#CF3A32', '#4D0000', 'M4.5 4.500l5 5M9.500 4.500l-5 5', 'Tutup'],
+  ['minimize', '#FEBC2E', '#A87200', '#5C3A00', 'M4 7h6', 'Kecilkan'],
+  ['maximize', '#28C840', '#128526', '#0B3D00', 'M7 4v6M4 7h6', 'Besarkan'],
+];
+const Lights = ({ gap }) => (
+  <View dataSet={{ lights: 1 }} style={{ flexDirection: 'row', gap }}>
+    {LIGHTS.map(([action, fill, edge, ink, d, label]) => (
+      <Pressable key={action} dataSet={{ light: 1 }} role="button" aria-label={label} onPress={() => link.windowAction(action)}
+        style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: fill, boxShadow: `inset 0 0 0 1px ${edge}` }}>
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d={d} style={{ stroke: ink, strokeWidth: 1.4, strokeLinecap: 'round' }} /></svg>
+      </Pressable>
+    ))}
+  </View>
+);
 
 export default function App() {
   const { compact, narrow } = useBreakpoint(); // jendela sempit: bilah samping jadi rel ikon
@@ -103,6 +98,7 @@ export default function App() {
   const [settings, setSettings] = useState({ seamlessClipboard: false, quality: 'seimbang' });
   const [call, setCall] = useState(null);
   const [dropping, setDropping] = useState(false);
+  const [full, setFull] = useState(false); // jendela dibesarkan: sudutnya tidak dibulatkan
 
   useEffect(() => {
     link.getSettings().then((s) => {
@@ -115,6 +111,7 @@ export default function App() {
       setAdbError(s.adbError);
     });
     const off = [
+      link.on('window', setFull),
       link.on('devices', setDevices),
       link.on('adb', setAdbError),
       link.on('clipboard', (e) => setToast(e?.image ? 'Gambar dari HP ada di clipboard komputer, siap ditempel' : 'Clipboard dari HP sudah disalin ke komputer')),
@@ -221,101 +218,94 @@ export default function App() {
   const Page = PAGES[page][2];
   const fill = PAGES[page][3] === true;
 
+  const body = (
+    <View dataSet={{ page: 1 }} style={fill ? { flex: 1 } : null}>
+      <Suspense fallback={<T style={{ color: color.muted }}>Memuat…</T>}>
+        <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
+          pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
+          history={history} muted={muted} setMuted={setMuted} settings={settings} setSetting={setSetting} multi={ready.length > 1} />
+      </Suspense>
+    </View>
+  );
+  const gutter = narrow ? space.m : 21;
+
   return (
-    <View style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
-      <View dataSet={{ pattern: 1 }} style={{ width: compact ? 72 : 210, borderRightWidth: 1, borderColor: color.line, padding: compact ? space.s : space.m }}>
-        {compact ? (
-          <View style={{ alignItems: 'center', marginVertical: space.s, marginBottom: space.l }}><Logo size={26} /></View>
-        ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: space.s, marginBottom: space.l }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Logo size={24} />
-              <T style={{ fontFamily: serif, fontSize: 24, lineHeight: 34 }}>oneLink</T>
-            </View>
-            <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
-          </View>
-        )}
+    <View dataSet={{ frame: !ownFrame ? 'native' : full ? 'full' : 'own' }} style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
+      <View dataSet={{ drag: 1 }} style={{ width: compact ? 72 : 212, paddingHorizontal: 10, paddingTop: ownFrame ? 17 : 12, paddingBottom: space.m }}>
+        <View style={{ flexDirection: compact ? 'column' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 28, paddingHorizontal: compact ? 0 : 8, marginBottom: 12 }}>
+          {ownFrame ? <Lights gap={compact ? 5 : 8} /> : <T style={{ fontWeight: '600', fontSize: 16 }}>{compact ? '' : 'oneLink'}</T>}
+          <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
+        </View>
         <View>
           {/* Penanda meluncur mengikuti menu aktif */}
           <View
             style={{
-              position: 'absolute', left: 0, right: 0, height: ITEM - 6, borderRadius: 8,
-              backgroundColor: color.paper, borderWidth: 1, borderColor: color.line, borderLeftWidth: 3, borderLeftColor: color.torii,
+              position: 'absolute', left: 0, right: 0, height: ITEM - 2, borderRadius: 19, backgroundColor: color.accent,
               transform: [{ translateY: page * ITEM }],
               transitionProperty: 'transform', transitionDuration: `${motion.duration}ms`, transitionTimingFunction: motion.ease,
             }}
           />
-          {PAGES.map(([kanji, label], i) => (
-            <Pressable key={label} role="button" onPress={() => go(i)} aria-label={label}
-              style={{ height: ITEM, paddingHorizontal: compact ? 0 : space.m, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: compact ? 'center' : 'flex-start', gap: 12 }}>
-              <T style={{ fontFamily: serif, color: page === i ? color.torii : color.mist }}>{kanji}</T>
-              {!compact && <T style={{ fontWeight: page === i ? '700' : '400' }}>{label}</T>}
+          {PAGES.map(([icon, label], i) => (
+            <Pressable key={label} role="button" onPress={() => go(i)} aria-label={label} aria-current={page === i ? 'page' : undefined}
+              style={({ hovered }) => ({ height: ITEM - 2, marginBottom: 2, borderRadius: 19, paddingHorizontal: compact ? 0 : 13, flexDirection: 'row', alignItems: 'center',
+                justifyContent: compact ? 'center' : 'flex-start', gap: 11, backgroundColor: hovered && page !== i ? color.tile : 'transparent' })}>
+              <Icon name={icon} tint={page === i ? color.onAccent : color.link} />
+              {!compact && <T style={{ color: page === i ? color.onAccent : color.text }}>{label}</T>}
             </Pressable>
           ))}
         </View>
         <View style={{ marginTop: 'auto' }} />
         {!compact && <MiniPlayer device={active} act={act} />}
-        {compact && <View style={{ alignItems: 'center', marginBottom: space.m }}><ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} /></View>}
         {/* Satu HP: kartu status. Beberapa HP: daftar yang bisa diklik untuk berpindah */}
-        {ready.length > 1 && <T style={{ color: color.mist, fontSize: 11, letterSpacing: 1, marginBottom: 4 }}>PERANGKAT</T>}
-        {(ready.length ? ready : [null]).map((d) => (
-          <Pressable key={d?.serial ?? 'none'} role="button" disabled={!d || ready.length < 2} onPress={() => setSelected(d.serial)}
-            aria-label={d ? `Pakai ${d.model}` : 'Belum tersambung'}
-            style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: compact ? 'center' : 'flex-start', gap: 10, padding: ready.length > 1 ? 6 : 0, borderRadius: radius.m,
-              backgroundColor: ready.length > 1 && d?.serial === active?.serial ? color.paper : hovered && ready.length > 1 ? color.hover : 'transparent',
-              borderWidth: ready.length > 1 && d?.serial === active?.serial ? 1 : 0, borderColor: color.line })}>
-            <Enso active={Boolean(d) && d.serial === active?.serial} size={ready.length > 1 ? 32 : 44} />
-            {!compact && (
-              <View style={{ flex: 1 }}>
-                <T numberOfLines={1}>{d?.model ?? 'Belum tersambung'}</T>
-                <T numberOfLines={1} style={{ color: color.mist, fontSize: 12 }}>{d ? batteryLabel(d.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
-              </View>
-            )}
-          </Pressable>
-        ))}
+        <View style={{ backgroundColor: color.card, borderRadius: 16, padding: 4 }}>
+          {(ready.length ? ready : [null]).map((d) => {
+            const on = ready.length > 1 && d?.serial === active?.serial;
+            return (
+              <Pressable key={d?.serial ?? 'none'} role="button" disabled={!d || ready.length < 2} onPress={() => setSelected(d.serial)}
+                aria-label={d ? `Pakai ${d.model}` : 'Belum tersambung'}
+                style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: compact ? 'center' : 'flex-start', gap: 10, paddingVertical: 6, paddingHorizontal: compact ? 0 : 9,
+                  borderRadius: 13, cursor: ready.length > 1 ? 'pointer' : 'default', backgroundColor: on ? color.wash : hovered && ready.length > 1 ? color.tile : 'transparent' })}>
+                <Icon name="phone" tint={d ? color.link : color.muted} />
+                {!compact && (
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, fontWeight: '600' }}>{d?.model ?? 'Belum tersambung'}</T>
+                    <T numberOfLines={1} style={{ color: color.muted, fontSize: 12, lineHeight: 16 }}>{d ? batteryLabel(d.battery) ?? 'Terpercaya' : 'Hubungkan HP Anda'}</T>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      {/* Halaman "penuh" (SMS) mengisi jendela dan menggulir di dalam panelnya sendiri */}
-      {fill ? (
-        <View style={{ flex: 1, padding: narrow ? space.m : compact ? space.l : space.xl, overflow: 'hidden' }}>
-          <View dataSet={{ page: 1 }} style={{ flex: 1 }}>
-            <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
-              <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-                pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
-                history={history} muted={muted} setMuted={setMuted} settings={settings} setSetting={setSetting} multi={ready.length > 1} />
-            </Suspense>
-          </View>
-        </View>
-      ) : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: narrow ? space.m : compact ? space.l : space.xl, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%' }}>
-          <View dataSet={{ page: 1 }}>
-            <Suspense fallback={<T style={{ color: color.mist }}>Memuat…</T>}>
-              <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
-                pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
-                history={history} muted={muted} setMuted={setMuted} settings={settings} setSetting={setSetting} multi={ready.length > 1} />
-            </Suspense>
-          </View>
-        </ScrollView>
-      )}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View dataSet={{ drag: 1 }} style={{ height: 20 }} />
+        {/* Halaman penuh (SMS) mengisi jendela dan menggulir di dalam panelnya sendiri */}
+        {fill ? <View style={{ flex: 1, padding: gutter, paddingTop: 0, paddingLeft: 8, overflow: 'hidden' }}>{body}</View> : (
+          <ScrollView key={page} style={{ flex: 1 }} contentContainerStyle={{ padding: gutter, paddingTop: 0, paddingLeft: 8, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%' }}>
+            {body}
+          </ScrollView>
+        )}
+      </View>
 
       {code && (
-        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
+        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'center', alignItems: 'center' }}>
           <View dataSet={{ sheet: 1 }} role="dialog" aria-label="Cocokkan kode"
-            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 420, maxWidth: '92%' }}>
-            <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>照合</T>
-            <T style={{ fontFamily: serif, fontSize: 26, lineHeight: 34 }}>Cocokkan kode</T>
-            <T style={{ textAlign: 'center', color: color.mist }}>
+            style={{ backgroundColor: color.card, borderRadius: 24, padding: 28, gap: space.m, alignItems: 'center', width: 420, maxWidth: '92%' }}>
+            <Badge name="lock" size={52} />
+            <T style={{ fontWeight: '600', fontSize: 21, lineHeight: 28 }}>Cocokkan kode</T>
+            <T style={{ textAlign: 'center', color: color.muted }}>
               {lanPair ? `${lanPair.model} ingin tersambung tanpa debug lewat WiFi. ` : ''}Pastikan kode ini sama dengan yang tampil di HP, lalu tekan Cocok di kedua perangkat.
             </T>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[...code].map((digit, i) => (
-                <View key={i} dataSet={{ digit: 1 }} style={{ animationDelay: `${150 + i * 55}ms`, width: 40, marginLeft: i === 3 ? 18 : 0, borderBottomWidth: 2, borderColor: color.torii, alignItems: 'center', paddingBottom: 4 }}>
-                  <T style={{ fontFamily: serif, fontSize: 40, lineHeight: 52 }}>{digit}</T>
+                <View key={i} dataSet={{ digit: 1 }} style={{ animationDelay: `${150 + i * 55}ms`, width: 44, height: 54, marginLeft: i === 3 ? 12 : 0, borderRadius: 14, backgroundColor: color.tile, alignItems: 'center', justifyContent: 'center' }}>
+                  <T style={{ fontWeight: '600', fontSize: 26, lineHeight: 32, fontVariant: ['tabular-nums'] }}>{digit}</T>
                 </View>
               ))}
             </View>
-            <T data-tick={tick} style={{ color: Date.now() >= codeEnd ? color.torii : color.mist, fontVariant: ['tabular-nums'] }}>{codeLeft(codeEnd)}</T>
-            {agreed && <T style={{ color: color.matcha }}>Menunggu persetujuan di HP…</T>}
+            <T data-tick={tick} style={{ color: Date.now() >= codeEnd ? color.bad : color.muted, fontVariant: ['tabular-nums'] }}>{codeLeft(codeEnd)}</T>
+            {agreed && <T style={{ color: color.good }}>Menunggu persetujuan di HP…</T>}
             <View style={{ flexDirection: 'row', gap: 12 }}>
               <Button kind="ghost" title="Tidak cocok" onPress={() => {
                 if (lanPair) link.lanAnswer(lanPair.phoneId, false); else link.answerPairing(false);
@@ -332,22 +322,23 @@ export default function App() {
       )}
 
       {dropping && (
-        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(43,65,98,0.22)', justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' }}>
-          <View style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, borderWidth: 2, borderStyle: 'dashed', borderColor: color.ai, alignItems: 'center', gap: 6 }}>
-            <T style={{ fontFamily: serif, fontSize: 22 }}>Lepas untuk mengirim</T>
-            <T style={{ color: color.mist }}>File masuk ke folder Download di {active?.model ?? 'HP'}.</T>
+        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.24)', justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' }}>
+          <View style={{ backgroundColor: color.card, borderRadius: 24, padding: space.xl, borderWidth: 2, borderStyle: 'dashed', borderColor: color.accent, alignItems: 'center', gap: 6 }}>
+            <View style={{ marginBottom: 8 }}><Badge name="send" size={52} solid /></View>
+            <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>Lepas untuk mengirim</T>
+            <T style={{ color: color.muted }}>File masuk ke folder Download di {active?.model ?? 'HP'}.</T>
           </View>
         </View>
       )}
 
       {call && (
-        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(31,29,27,0.28)', justifyContent: 'center', alignItems: 'center' }}>
+        <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'center', alignItems: 'center' }}>
           <View dataSet={{ sheet: 1 }} role="alertdialog" aria-label="Panggilan masuk"
-            style={{ backgroundColor: color.paper, borderRadius: 28, padding: space.xl, gap: space.m, alignItems: 'center', width: 380, maxWidth: '92%' }}>
-            <T style={{ color: color.torii, letterSpacing: 4, fontFamily: serif }}>着信</T>
-            <T style={{ color: color.mist }}>{call.active ? 'Sedang menelepon' : 'Panggilan masuk'}</T>
-            <T style={{ fontFamily: serif, fontSize: 26, textAlign: 'center' }}>{call.title || 'Tidak dikenal'}</T>
-            {call.text ? <T style={{ color: color.mist, textAlign: 'center' }}>{call.text}</T> : null}
+            style={{ backgroundColor: color.card, borderRadius: 24, padding: 28, gap: space.m, alignItems: 'center', width: 380, maxWidth: '92%' }}>
+            <Badge name="call" size={52} solid />
+            <T style={{ color: color.muted }}>{call.active ? 'Sedang menelepon' : 'Panggilan masuk'}</T>
+            <T style={{ fontWeight: '600', fontSize: 21, lineHeight: 28, textAlign: 'center' }}>{call.title || 'Tidak dikenal'}</T>
+            {call.text ? <T style={{ color: color.muted, textAlign: 'center' }}>{call.text}</T> : null}
             {call.active ? (
               <>
                 <View style={{ flexDirection: 'row', gap: 12, marginTop: space.s }}>
@@ -356,7 +347,7 @@ export default function App() {
                     : <Button kind="ghost" title="Dengarkan di laptop" onPress={() => act(() => link.callAction(call.serial, 'listen'), 'Suara panggilan diputar di laptop')} />}
                   <Button title="Akhiri" onPress={async () => { await act(() => link.callAction(call.serial, 'end'), 'Panggilan diakhiri'); setCall(null); }} />
                 </View>
-                <T style={{ color: color.mist, fontSize: 12, textAlign: 'center', maxWidth: 320 }}>
+                <T style={{ color: color.muted, fontSize: 12, textAlign: 'center', maxWidth: 320 }}>
                   Bicara tetap lewat mikrofon HP. Android tidak mengizinkan suara dari laptop masuk ke panggilan, dan sebagian HP menolak suara panggilan diteruskan.
                 </T>
               </>
@@ -367,7 +358,7 @@ export default function App() {
                 <Button title="Angkat" onPress={() => act(() => link.callAction(call.serial, 'answer'), 'Panggilan diangkat')} />
               </View>
             )}
-            <Pressable role="button" onPress={() => setCall(null)}><T style={{ color: color.mist, fontSize: 12 }}>Tutup jendela ini</T></Pressable>
+            <Pressable role="button" onPress={() => setCall(null)}><T style={{ color: color.muted, fontSize: 12 }}>Tutup jendela ini</T></Pressable>
           </View>
         </View>
       )}
@@ -376,8 +367,8 @@ export default function App() {
 
       {toast && (
         <View key={toast} dataSet={{ item: 1 }} role="status"
-          style={{ position: 'absolute', bottom: space.l, right: space.l, maxWidth: 420, backgroundColor: color.sumi, borderRadius: radius.m, padding: space.m }}>
-          <T style={{ color: color.paper }}>{toast}</T>
+          style={{ position: 'absolute', bottom: space.l, right: space.l, maxWidth: 420, backgroundColor: color.text, borderRadius: radius.m, paddingVertical: 11, paddingHorizontal: 16 }}>
+          <T style={{ color: color.window }}>{toast}</T>
         </View>
       )}
     </View>

@@ -4,9 +4,9 @@ import { batteryLabel, codeLeft, formatDate } from './format.js';
 import { parseBattery } from '../electron/adb.js';
 
 test('batteryLabel', () => {
-  assert.equal(batteryLabel({ level: 82, charging: true, full: false }), 'Baterai 82% · Mengecas');
+  assert.equal(batteryLabel({ level: 82, charging: true, full: false }), 'Baterai 82%, mengisi');
   assert.equal(batteryLabel(parseBattery('  level: 40\n  scale: 50\n  status: 3\n')), 'Baterai 80%');
-  assert.equal(batteryLabel(parseBattery('  level: 100\n  status: 5\n')), 'Baterai 100% · Penuh');
+  assert.equal(batteryLabel(parseBattery('  level: 100\n  status: 5\n')), 'Baterai 100%, penuh');
   assert.equal(batteryLabel(null), null);
 });
 

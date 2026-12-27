@@ -2,6 +2,7 @@ package com.onelink
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -147,16 +148,16 @@ object LanLink {
   fun send(context: Context, path: String, body: ByteArray, extra: Map<String, String> = emptyMap(), timeoutMs: Int = 15_000): Pair<Int, ByteArray>? {
     val store = Store(context)
     val token = store.token ?: return null
-    val host = store.lanHost ?: return null
     return runCatching {
       val env = JSONObject().put("path", path).put("body", Base64.encodeToString(body, Base64.NO_WRAP))
       extra.forEach { (k, v) -> env.put(k, v) }
-      val conn = open("http://$host:${store.lanPort}/lan/x", timeoutMs)
-      conn.requestMethod = "POST"
-      conn.doOutput = true
-      conn.setRequestProperty("x-id", store.lanId)
       val sealed = seal(token, env.toString().toByteArray(), "up")
-      conn.setFixedLengthStreamingMode(sealed.size)
+      val conn = route(context, "/lan/x", timeoutMs, poll = false) {
+        requestMethod = "POST"
+        doOutput = true
+        setRequestProperty("x-id", store.lanId)
+        setFixedLengthStreamingMode(sealed.size)
+      } ?: return null
       conn.outputStream.use { it.write(sealed) }
       if (conn.responseCode != 200) return@runCatching (conn.responseCode to ByteArray(0))
       val reply = JSONObject(String(open(token, conn.inputStream.readBytes(), "down")))
@@ -168,12 +169,31 @@ object LanLink {
   fun poll(context: Context): JSONArray? {
     val store = Store(context)
     val token = store.token ?: return null
-    val host = store.lanHost ?: return null
     return runCatching {
-      val conn = open("http://$host:${store.lanPort}/lan/poll?id=${store.lanId}", 32_000)
+      val conn = route(context, "/lan/poll?id=${store.lanId}", 32_000, poll = true) {} ?: return null
       if (conn.responseCode != 200) return null
       JSONArray(String(open(token, conn.inputStream.readBytes(), "down")))
     }.getOrNull()
+  }
+
+  /** WiFi baru saja tidak menjawab: sampai saat ini (elapsedRealtime) langsung lewat Bluetooth. */
+  @Volatile private var wifiDownUntil = 0L
+
+  /**
+   * Buka sambungan ke laptop: WiFi dulu, lalu Bluetooth (BtLink) jika WiFi tidak terjangkau.
+   * Pindah jalur hanya jika sambungannya sendiri gagal, sebelum isi dikirim, supaya tidak ada yang terkirim dua kali.
+   */
+  private fun route(context: Context, path: String, readMs: Int, poll: Boolean, prepare: HttpURLConnection.() -> Unit): HttpURLConnection? {
+    val store = Store(context)
+    val host = store.lanHost ?: return null
+    val now = SystemClock.elapsedRealtime()
+    if (now >= wifiDownUntil || !BtLink.usable(context)) {
+      runCatching { return open("http://$host:${store.lanPort}$path", readMs).apply { prepare(); connect() }.also { BtLink.active = false } }
+      wifiDownUntil = now + 30_000
+    }
+    val port = BtLink.port(context, poll) ?: return null
+    // Satu permintaan per sambungan, dan batas tunggu lebih longgar karena Bluetooth lebih lambat
+    return open("http://127.0.0.1:$port$path", maxOf(readMs, 15_000)).apply { setRequestProperty("Connection", "close"); prepare(); connect() }
   }
 
   private fun open(url: String, readMs: Int) = (URL(url).openConnection() as HttpURLConnection).apply {

@@ -24,7 +24,7 @@ object LinkWatch {
 
   /** Dipanggil saat app membaca status (tiap 0,7 detik). Memulai pemeriksaan jika yang terakhir sudah lama. */
   fun touch(context: Context) {
-    if (SystemClock.elapsedRealtime() - checkedAt >= INTERVAL_MS) checkAsync(context)
+    if (SystemClock.elapsedRealtime() - checkedAt >= (if (BtLink.active) 10_000L else INTERVAL_MS)) checkAsync(context)
   }
 
   fun checkAsync(context: Context, then: ((String) -> Unit)? = null) {

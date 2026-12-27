@@ -265,6 +265,14 @@ async function refreshMedia(d) {
   return mediaKey(d.media) !== before;
 }
 
+/** Pemutar yang aktif di HP saat ini, dibaca ulang. Menunggu paling lama 1,5 detik. */
+export async function mediaOf(id) {
+  const d = readyById(id);
+  if (!d) return null;
+  await Promise.race([refreshMedia(d), sleep(1500)]);
+  return d.media ?? null;
+}
+
 // `cmd media_session` (Android 10+) lalu `media` (versi lama)
 const VOLUME_CMDS = [['cmd', 'media_session'], ['media']];
 async function readVolume(serial) {
@@ -1174,11 +1182,7 @@ export async function scan() {
 
 // ---------- Aplikasi HP ----------
 
-/**
- * Daftar app yang bisa dibuka. Diambil dari app oneLink di HP (nama dan ikon asli);
- * jika app HP versi lama, jatuh ke `pm list packages -3` (nama paket saja).
- * Ukuran diambil dari `dumpsys diskstats` (diperbarui sistem secara berkala, bisa sedikit tertinggal).
- */
+/** Statistik pemakaian HP hari ini (UsageLog.kt). */
 export async function usage(serial) {
   const d = trusted(serial);
   const r = await sendText(d, 'USAGE', 'usage', { nonce: randomBytes(8).toString('hex') }).catch(() => '');
@@ -1186,6 +1190,20 @@ export async function usage(serial) {
   return JSON.parse(Buffer.from(r.slice(3), 'base64').toString('utf8'));
 }
 
+/** Perangkat Bluetooth HP (BtLink.kt): daftar, 'noperm' jika izin belum diberikan, atau null jika HP tidak menjawab. */
+export async function phoneBluetooth(serial) {
+  const d = devices.get(serial);
+  if (d?.status !== 'ready') return null;
+  const r = await sendText(d, 'BT_LIST', 'bt-list', { nonce: randomBytes(8).toString('hex') }).catch(() => '');
+  if (r === 'noperm') return r;
+  try { return r.startsWith('ok:') ? JSON.parse(Buffer.from(r.slice(3), 'base64').toString('utf8')) : null; } catch { return null; }
+}
+
+/**
+ * Daftar app yang bisa dibuka. Diambil dari app oneLink di HP (nama dan ikon asli);
+ * jika app HP versi lama, jatuh ke `pm list packages -3` (nama paket saja).
+ * Ukuran diambil dari `dumpsys diskstats` (diperbarui sistem secara berkala, bisa sedikit tertinggal).
+ */
 export async function listApps(serial) {
   const d = trusted(serial);
   let apps = null;
@@ -1526,6 +1544,12 @@ export async function hotspot(serial, mode, creds) {
 export async function sessionLock(lock) {
   if (process.platform !== 'linux') throw new Error('Kunci otomatis hanya untuk Linux');
   await run('loginctl', [lock ? 'lock-session' : 'unlock-session', ...(process.env.XDG_SESSION_ID ? [process.env.XDG_SESSION_ID] : [])]);
+}
+
+/** Apakah layar masih terkunci? Jika tidak diketahui dianggap terkunci. */
+export async function sessionLocked() {
+  const out = await run('loginctl', ['show-session', ...(process.env.XDG_SESSION_ID ? [process.env.XDG_SESSION_ID] : []), '-p', 'LockedHint', '--value']).catch(() => '');
+  return String(out?.stdout ?? out).trim() !== 'no';
 }
 
 /** Apakah ada HP terpercaya yang tersambung (lewat jalur mana pun)? Dipakai kunci otomatis. */

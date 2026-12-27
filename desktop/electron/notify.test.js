@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createNotifyServer } from './notify.js';
+import { createNotifyServer, createNoticeFilter } from './notify.js';
 import { hmac } from './adb.js';
 
 const TOKEN = 'a'.repeat(64);
@@ -186,6 +186,8 @@ test('POST /file menyimpan file hanya jika MAC cocok, dan /eq menjawab JSON', as
     tokenFor: (id) => (id === 'hp' ? 'rahasia' : null), onNotification() {},
     onFile: (f) => { got.push({ ...f, data: readFileSync(f.tmp, 'utf8') }); rmSync(f.tmp); },
     onEq: async ({ patch }) => ({ ok: true, patch }),
+    onPc: async ({ action, nonce }) => ({ action, nonce }),
+    onBt: async ({ action, mac }) => ({ action, mac }),
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -201,5 +203,31 @@ test('POST /file menyimpan file hanya jika MAC cocok, dan /eq menjawab JSON', as
   const eq = await fetch(`${url}/eq`, { method: 'POST', headers: { 'x-id': 'hp', 'x-mac': hmac('rahasia', `eq:${eqBody}`) }, body: eqBody });
   assert.equal(eq.status, 200);
   assert.deepEqual(await eq.json(), { ok: true, patch: { preset: 'bass' } });
+  const bt = (b, prefix = 'bt:') => fetch(`${url}/bt`, { method: 'POST', headers: { 'x-id': 'hp', 'x-mac': hmac('rahasia', prefix + JSON.stringify(b)) }, body: JSON.stringify(b) });
+  assert.deepEqual(await (await bt({ action: 'connect', mac: 'x' })).json(), { action: 'connect', mac: 'x' });
+  assert.equal((await bt({ action: 'remove' })).status, 400);
+  const pcBody = JSON.stringify({ action: 'lock', nonce: 'n' });
+  const pc = await fetch(`${url}/pc`, { method: 'POST', headers: { 'x-id': 'hp', 'x-mac': hmac('rahasia', `pc:${pcBody}`) }, body: pcBody });
+  assert.deepEqual(await pc.json(), { action: 'lock', nonce: 'n' });
+  assert.equal((await bt({}, 'eq:')).status, 403); // MAC equalizer tidak bisa dipakai untuk Bluetooth
   server.close();
+});
+
+test('saringan notifikasi: kartu pemutar dibuang, video baru dan pesan tetap muncul', async () => {
+  const yt = 'com.google.android.youtube';
+  const check = createNoticeFilter(async () => ({ app: yt, title: 'Video A' }));
+  const n = (key, title, text = '', pkg = yt) => ({ deviceId: 'hp', key, pkg, title, text });
+  assert.equal(await check(n('pemutar', 'Video A')), 'media');
+  assert.equal(await check(n('pemutar', 'Iklan')), 'media');
+  await check({ ...n('pemutar', ''), removed: true });
+  assert.equal(await check(n('pemutar', 'Video B')), 'media');
+  assert.equal(await check(n('unggahan1', 'Kanal X', 'Video baru')), null);
+  assert.equal(await check(n('unggahan2', 'Kanal Y', 'Video baru')), null);
+  const wa = (text) => n('chat', 'Budi', text, 'com.whatsapp');
+  assert.equal(await check(wa('halo'), 0), null);
+  assert.equal(await check(wa('halo'), 3000), 'repeat');
+  assert.equal(await check(wa('ok'), 4000), null);
+  assert.equal(await check(wa('ok'), 20_000), null);
+  const off = createNoticeFilter(async () => { throw new Error('HP putus'); });
+  assert.equal(await off(n('x', 'Video A')), null);
 });

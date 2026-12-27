@@ -1,21 +1,24 @@
 /* Gerak ala Apple. Hanya transform dan opacity yang dianimasikan. */
 :root { --ease: cubic-bezier(0.32, 0.72, 0, 1); }
 
-/* Warna Washi Zen: terang (bawaan) dan gelap. data-theme = system | light | dark */
-:root { --c-washi: #F5F0E6; --c-paper: #FFFCF5; --c-sumi: #1F1D1B; --c-mist: #6F6A62; --c-line: #E3DBCB; --c-torii: #B23A2E; --c-ai: #2B4162; --c-matcha: #5F7A45; --c-onAccent: #FFFCF5; --c-hover: rgba(255, 252, 245, 0.6); --c-skel-a: #efe7d8; --c-skel-b: #f8f2e7; color-scheme: light; }
-:root[data-theme='dark'] { --c-washi: #151413; --c-paper: #1F1D1B; --c-sumi: #ECE5D8; --c-mist: #A39C90; --c-line: #34302B; --c-torii: #D65A4C; --c-ai: #4A6A99; --c-matcha: #8BAE6C; --c-onAccent: #FFFCF5; --c-hover: rgba(255, 255, 255, 0.05); --c-skel-a: #24211E; --c-skel-b: #2E2A26; color-scheme: dark; }
-:root[data-theme='dark'] [data-pattern] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' fill='none' stroke='%23ECE5D8' stroke-opacity='.05'%3E%3Cg id='w'%3E%3Ccircle cx='24' cy='24' r='23'/%3E%3Ccircle cx='24' cy='24' r='16'/%3E%3Ccircle cx='24' cy='24' r='9'/%3E%3C/g%3E%3C/svg%3E"); }
-@media (prefers-color-scheme: dark) {
-  :root[data-theme='system'] { --c-washi: #151413; --c-paper: #1F1D1B; --c-sumi: #ECE5D8; --c-mist: #A39C90; --c-line: #34302B; --c-torii: #D65A4C; --c-ai: #4A6A99; --c-matcha: #8BAE6C; --c-onAccent: #FFFCF5; --c-hover: rgba(255, 255, 255, 0.05); --c-skel-a: #24211E; --c-skel-b: #2E2A26; color-scheme: dark; }
-  :root[data-theme='system'] [data-pattern] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' fill='none' stroke='%23ECE5D8' stroke-opacity='.05'%3E%3Cg id='w'%3E%3Ccircle cx='24' cy='24' r='23'/%3E%3Ccircle cx='24' cy='24' r='16'/%3E%3Ccircle cx='24' cy='24' r='9'/%3E%3C/g%3E%3C/svg%3E"); }
-}
-html, body, #root { height: 100%; margin: 0; overflow: hidden; }
-body { background: var(--c-washi); -webkit-font-smoothing: antialiased; user-select: none; }
+@font-face { font-family: Inter; src: url("./inter.woff2") format("woff2"); font-weight: 100 900; }
 
-/* Motif ombak seigaiha, sangat tipis */
-[data-pattern] {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' fill='none' stroke='%232B4162' stroke-opacity='.09'%3E%3Cg id='w'%3E%3Ccircle cx='24' cy='24' r='23'/%3E%3Ccircle cx='24' cy='24' r='16'/%3E%3Ccircle cx='24' cy='24' r='9'/%3E%3C/g%3E%3C/svg%3E");
-}
+/* Warna ada di shared/theme.js dan dipasang ui.jsx sebagai --c-*. data-theme = system | light | dark */
+:root { color-scheme: light dark; }
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body { font-family: Inter, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+
+/* Bingkai jendela. Di Linux jendelanya tembus pandang (lihat createWindow), jadi sudutnya dibulatkan di sini.
+   Bilah atas dan bilah samping bisa diseret untuk memindahkan jendela. */
+[data-frame] { background: var(--c-window); }
+[data-frame='own'] { border-radius: 17px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--c-line); }
+[data-frame='full'] { border-radius: 0; }
+[data-drag] { -webkit-app-region: drag; }
+[data-drag] [role='button'], [data-drag] [role='slider'] { -webkit-app-region: no-drag; }
+[data-light] svg { opacity: 0; }
+[data-lights]:hover [data-light] svg, [data-light]:focus-visible svg { opacity: 1; }
 
 /* Pindah layar: View Transitions */
 [data-page] { view-transition-name: page; }
@@ -32,11 +35,7 @@ body { background: var(--c-washi); -webkit-font-smoothing: antialiased; user-sel
 @keyframes fade { from { opacity: 0; } }
 @keyframes sheet { from { opacity: 0; transform: translateY(60%) scale(0.96); } }
 
-/* Lingkaran enso tergambar saat tersambung */
-.enso circle { stroke-dasharray: 100; animation: draw 900ms var(--ease) both; }
-@keyframes draw { from { stroke-dashoffset: 100; } }
-
-[role='button']:focus-visible, input:focus-visible { outline: 2px solid var(--c-ai); outline-offset: 2px; }
+[role='button']:focus-visible, [role='switch']:focus-visible, [role='radio']:focus-visible, input:focus-visible { outline: 2px solid var(--c-link); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::view-transition-old(page), ::view-transition-new(page) {
@@ -46,7 +45,7 @@ body { background: var(--c-washi); -webkit-font-smoothing: antialiased; user-sel
 
 /* Galeri: kerangka berkilau saat pratinjau dimuat, lalu gambar memudar masuk */
 .skeleton {
-  background: linear-gradient(100deg, var(--c-skel-a) 30%, var(--c-skel-b) 50%, var(--c-skel-a) 70%) !important;
+  background: linear-gradient(100deg, var(--c-tile) 30%, var(--c-wash) 50%, var(--c-tile) 70%) !important;
   background-size: 300% 100% !important;
   animation: shimmer 1.4s linear infinite;
 }
@@ -58,28 +57,25 @@ body { background: var(--c-washi); -webkit-font-smoothing: antialiased; user-sel
 [data-scanning] { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
-/* Layar: enso besar tergambar saat mirroring dimulai */
-.enso-big { stroke-dasharray: 100; animation: draw 1100ms var(--ease) both; }
-
-/* Sambung: titik merah di garis HP-laptop berdenyut pelan */
+/* Lingkaran jalur di antara HP dan laptop, dan logo di layar pembuka */
+@keyframes draw { from { stroke-dashoffset: 100; } }
 .link-pulse { transform-box: fill-box; transform-origin: center; animation: ring 2.2s ease-in-out infinite; }
-@keyframes ring { 50% { transform: scale(1.6); opacity: 0.05; } }
+@keyframes ring { 50% { transform: scale(1.35); opacity: 0.05; } }
 
-/* Splash saat app dibuka */
+/* Layar pembuka */
 .splash {
-  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background-color: var(--c-washi); cursor: default; transition: opacity 400ms var(--ease);
+  position: absolute; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+  background: var(--c-window); cursor: default; transition: opacity 300ms var(--ease);
 }
 .splash-out { opacity: 0; pointer-events: none; }
-.splash-enso { fill: none; stroke: var(--c-sumi); stroke-width: 7.5; stroke-linecap: round; stroke-dasharray: 100; animation: draw 900ms var(--ease) both; }
-.splash-dot { fill: var(--c-torii); transform-box: fill-box; transform-origin: center; animation: pop 420ms var(--ease) 780ms both; }
+.splash-ring { fill: none; stroke: var(--c-text); stroke-width: 7.5; stroke-linecap: round; stroke-dasharray: 100; animation: draw 700ms var(--ease) both; }
+.splash-dot { fill: var(--c-accent); transform-box: fill-box; transform-origin: center; animation: pop 360ms var(--ease) 560ms both; }
 @keyframes pop { from { transform: scale(0); opacity: 0; } 70% { transform: scale(1.25); } }
-.splash-word { margin-top: 22px; font: 600 44px/1.2 "Shippori Mincho", serif; color: var(--c-sumi); letter-spacing: 0.5px; animation: in 520ms var(--ease) 520ms both; }
-.splash-rule { width: 56px; height: 2px; margin: 16px 0 14px; background: var(--c-torii); transform-origin: center; animation: grow 520ms var(--ease) 760ms both; }
-@keyframes grow { from { transform: scaleX(0); } }
-.splash-sub { font: 400 14px "Zen Kaku Gothic New", sans-serif; color: var(--c-mist); letter-spacing: 1px; animation: in 520ms var(--ease) 880ms both; }
-.splash-sub span { font-family: "Shippori Mincho", serif; color: var(--c-torii); margin-right: 10px; letter-spacing: 0; }
+.splash-word { font: 600 26px/1.2 Inter, sans-serif; letter-spacing: -0.4px; color: var(--c-text); animation: in 420ms var(--ease) 300ms both; }
 
-/* Equalizer: penggeser tegak, garis tipis dengan kenop merah */
-.eq-band { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 150px; margin: 0; background: transparent; accent-color: var(--c-torii); cursor: pointer; }
+/* Equalizer: penggeser tegak, isian biru dari garis nol ke kenop (--from dan --to dihitung di Shortcuts.jsx) */
+.eq-band { -webkit-appearance: none; writing-mode: vertical-lr; direction: rtl; width: 20px; height: 132px; margin: 0; background: transparent; cursor: pointer; }
+.eq-band::-webkit-slider-runnable-track { width: 4px; margin: 0 8px; border-radius: 2px;
+  background: linear-gradient(to top, var(--c-tile) var(--from), var(--c-accent) var(--from) var(--to), var(--c-tile) var(--to)); }
+.eq-band::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-left: -7px; border-radius: 9px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18); }
 .eq-band:disabled { cursor: not-allowed; }
