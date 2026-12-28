@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDoor, hasFace, parseRequest, phonesOf, pickPhone, readFace, soundState, watchSound, writeSound } from './onedesk.js';
+import { CLOUD_PART, cloud, cloudHere, cloudPut, createDoor, hasFace, parseRequest, phonesOf, pickPhone, readFace, soundState, watchSound, writeSound } from './onedesk.js';
 
 const usb = { serial: 'U1', id: 'U1', model: 'Galaxy', status: 'ready', battery: { level: 80, charging: true } };
 const lan = { serial: 'lan:p1', id: 'p1', model: 'Galaxy', status: 'ready', transport: 'lan', battery: { level: 79 } };
@@ -97,4 +97,53 @@ test('readFace: hanya jawaban yang jelas berarti pemiliknya', async () => {
   assert.equal(await readFace(fail(4)), 'service');
   for (const code of [1, 'ENOENT', null, undefined]) assert.equal(await readFace(fail(code)), 'no'); // rusak atau kehabisan waktu
   assert.equal(hasFace('/tidak/ada.py', '/tidak/ada.json'), false);
+});
+
+test('cloud: HP tidak bisa meminta alamat atau menaruh berkas langsung, dan berkas diambil sepotong demi sepotong', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'onelink-cloud-'));
+  const file = path.join(dir, 'a.bin');
+  const data = Buffer.alloc(CLOUD_PART + 5, 7);
+  writeFileSync(file, data);
+  const asked = [];
+  const ask = async (r) => { asked.push(r); return { path: file, size: data.length, at: 9 }; };
+  try {
+    for (const bad of ['path', 'put', undefined, 'constructor']) await assert.rejects(cloud({ do: bad, id: 'awan/x' }, ask), /tidak dikenal/);
+    assert.equal(asked.length, 0);
+    await cloud({ do: 'list', folder: '' }, ask);
+    const get = (from, more = {}) => cloud({ do: 'get', id: 'awan/a.bin', size: data.length, at: 9, from, ...more }, ask);
+    assert.equal((await get(0)).length, CLOUD_PART);
+    assert.equal((await get(CLOUD_PART)).length, 5);
+    assert.equal((await get(data.length)).length, 0);
+    await assert.rejects(get(-1), /tidak dikenal/);
+    await assert.rejects(get(0, { at: 8 }), /berubah/);
+    await cloudPut({ tmp: '/tmp/x', name: JSON.stringify({ name: 'a.jpg', camera: true, do: 'path' }) }, ask);
+    assert.deepEqual(asked.at(-1), { do: 'put', tmp: '/tmp/x', name: 'a.jpg', folder: '', at: 0, camera: true });
+    await assert.rejects(cloudPut({ tmp: '/tmp/x', name: 'bukan json' }, ask));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('halaman Cloud: berkas dibuka lewat alamat dari OneDesk, dan menambah dari laptop tidak bisa diminta HP', async () => {
+  const log = [];
+  const ask = async (r) => { log.push(r); return r.do === 'path' ? { path: '/awan/a.pdf' } : { count: 1 }; };
+  const act = { open: (p) => log.push(['open', p]), send: (p, serial) => log.push(['send', p, serial]), pick: async () => [] };
+  await cloudHere({ do: 'open', id: 'awan/a.pdf' }, act, ask);
+  await cloudHere({ do: 'send', id: 'awan/a.pdf', serial: 'U1' }, act, ask);
+  assert.deepEqual(log.filter(Array.isArray), [['open', '/awan/a.pdf'], ['send', '/awan/a.pdf', 'U1']]);
+  assert.equal(await cloudHere({ do: 'pick', folder: 'Kuliah' }, act, ask), null); // dibatalkan
+  await cloudHere({ do: 'add', paths: ['/x/a', 'relatif'], folder: 'Kuliah' }, act, ask);
+  assert.deepEqual(log.at(-1), { do: 'add', paths: ['/x/a'], folder: 'Kuliah' });
+  const ran = [];
+  await cloudHere({ do: 'pause', on: true }, act, ask, async (...a) => ran.push(a));
+  assert.deepEqual(ran, [['awan.py', 'jeda', 'ya']]);
+  // Tautan berbagi: alamat relatif dibuang, tautannya langsung tersalin, dan HP tidak bisa memintanya
+  let copied;
+  const share = async (r) => { log.push(r); return { id: 'x', url: 'https://a/x#k', links: [{ id: 'x', url: 'https://a/x#k' }] }; };
+  await cloudHere({ do: 'linkNew', ids: ['awan/a.pdf'], paths: ['/x/a', 'relatif'], hours: 24, once: 'ya', password: 'rahasia' }, { ...act, copy: (t) => { copied = t; } }, ask, null, share);
+  assert.deepEqual(log.at(-1), { do: 'buat', ids: ['awan/a.pdf'], paths: ['/x/a'], hours: 24, once: false, password: 'rahasia' });
+  assert.equal(copied, 'https://a/x#k');
+  for (const what of ['links', 'linkNew', 'linkOff']) await assert.rejects(cloud({ do: what }, ask), /tidak dikenal/);
+  await assert.rejects(cloudHere({ do: 'direct' }, act, ask), /tidak dikenal/); // kunci cloud tidak pernah sampai ke tampilan
+  await assert.rejects(cloud({ do: 'add', paths: ['/etc/hosts'] }, ask), /tidak dikenal/);
 });

@@ -46,12 +46,13 @@ object LinkWatch {
     val result = DesktopLink.ping(context)
     checkedAt = SystemClock.elapsedRealtime()
     when (result) {
-      DesktopLink.Result.SENT -> { failures = 0; state = "connected" }
+      DesktopLink.Result.SENT -> { failures = 0; state = "connected"; Cloud.kick(context) }
       DesktopLink.Result.NOT_PAIRED -> { failures = 0; state = "unpaired" }
       DesktopLink.Result.REJECTED -> { failures = 0; state = "rejected" }
       DesktopLink.Result.UNREACHABLE -> {
         failures++
         if (failures >= 2 || state == "unknown") state = "offline"
+        if (state == "offline" && Direct.ready(context)) Cloud.kick(context) // unggahan lanjut langsung ke server
       }
     }
   }

@@ -31,6 +31,7 @@ class LanService : Service() {
     val notification = notification(this, "Tersambung ke ${store.lanName ?: "laptop"} lewat WiFi (tanpa debug)")
     if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     else startForeground(NOTE_ID, notification)
+    Cloud.sync(this) // foto kamera dan unggahan OneDesk Cloud yang menunggu
     ShotWatch.sync(this) // screenshot otomatis ikut hidup selama layanan ini berjalan
     if (!running) {
       running = true
@@ -53,6 +54,7 @@ class LanService : Service() {
       if (store.mode != "lan" || store.token == null) break
       if (System.currentTimeMillis() - lastState > 60_000) {
         workers.execute { pushState(this) }
+        Cloud.kick(this) // lanjutkan unggahan yang menunggu
         lastState = System.currentTimeMillis()
       }
       val items = LanLink.poll(this)

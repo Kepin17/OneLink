@@ -65,36 +65,42 @@ object DesktopLink {
     return MessageDigest.isEqual(proof.toByteArray(), Store.hmac(token, "desktop:$nonce".toByteArray()).toByteArray())
   }
 
-  /**
-   * Kirim isi kecil dan baca jawabannya (mis. POST /eq yang menjawab keadaan equalizer laptop).
-   * Hasil: Pair(Result, isi jawaban atau null).
-   */
-  fun exchange(context: Context, path: String, body: ByteArray, macPrefix: String): Pair<Result, String?> {
-    lastError = null
-    if (lan(context)) {
-      if (Store(context).token == null) return Result.NOT_PAIRED to null
-      val r = LanLink.send(context, path, body) ?: return Result.UNREACHABLE to null
-      if (r.first in 200..299) return Result.SENT to String(r.second)
-      lastError = String(r.second).take(200).ifBlank { null }
-      return Result.REJECTED to null
-    }
+  /** Jawaban laptop: isi jika diterima, alasan jika ditolak. */
+  class Reply(val result: Result, val bytes: ByteArray? = null, val why: String? = null)
+
+  /** Kirim isi kecil dan baca jawabannya apa adanya, juga untuk potongan file dari OneDesk Cloud. */
+  fun ask(context: Context, path: String, body: ByteArray, macPrefix: String, timeoutMs: Int = 15_000): Reply {
     val store = Store(context)
-    val token = store.token ?: return Result.NOT_PAIRED to null
-    val id = store.deviceId ?: return Result.NOT_PAIRED to null
+    val token = store.token ?: return Reply(Result.NOT_PAIRED)
+    if (lan(context)) {
+      val r = LanLink.send(context, path, body, timeoutMs = timeoutMs) ?: return Reply(Result.UNREACHABLE)
+      return if (r.first in 200..299) Reply(Result.SENT, r.second) else Reply(Result.REJECTED, why = String(r.second).take(200).ifBlank { null })
+    }
+    val id = store.deviceId ?: return Reply(Result.NOT_PAIRED)
     return runCatching {
-      if (!desktopProves(token, id)) return Result.REJECTED to null
-      val post = open("$BASE$path", 15_000)
+      if (!desktopProves(token, id)) return Reply(Result.REJECTED)
+      val post = open("$BASE$path", timeoutMs)
       post.requestMethod = "POST"
       post.doOutput = true
       post.setRequestProperty("x-id", id)
       post.setRequestProperty("x-mac", Store.hmac(token, macPrefix.toByteArray() + body))
       post.outputStream.use { it.write(body) }
-      if (post.responseCode in 200..299) Result.SENT to post.inputStream.bufferedReader().readText()
-      else {
-        lastError = runCatching { post.errorStream?.bufferedReader()?.readText()?.take(200) }.getOrNull()?.ifBlank { null }
-        Result.REJECTED to null
-      }
-    }.getOrDefault(Result.UNREACHABLE to null)
+      if (post.responseCode in 200..299) Reply(Result.SENT, post.inputStream.readBytes())
+      else Reply(Result.REJECTED, why = refusal(post))
+    }.getOrDefault(Reply(Result.UNREACHABLE))
+  }
+
+  private fun refusal(post: HttpURLConnection): String? =
+    runCatching { post.errorStream?.bufferedReader()?.readText()?.take(200) }.getOrNull()?.ifBlank { null }
+
+  /**
+   * Seperti ask(), dengan jawaban berupa teks (mis. POST /eq yang menjawab keadaan equalizer laptop).
+   * Hasil: Pair(Result, isi jawaban atau null). Alasan penolakan ada di lastError.
+   */
+  fun exchange(context: Context, path: String, body: ByteArray, macPrefix: String): Pair<Result, String?> {
+    val r = ask(context, path, body, macPrefix)
+    lastError = r.why
+    return r.result to r.bytes?.let { String(it) }
   }
 
   /** Nama dan ukuran file dari URI (menu Bagikan atau pemilih file). */
@@ -116,8 +122,10 @@ object DesktopLink {
    * Kirim satu file ke laptop (POST /file), mengalir tanpa memuat seluruh file ke memori.
    * MAC dihitung dulu dengan membaca file sekali, lalu file dikirim pada bacaan kedua.
    * Laptop menyimpannya di Unduhan/oneLink. target "shot": screenshot otomatis (folder sementara 24 jam di laptop).
+   * target "cloud-file": OneDesk Cloud, dengan nameOverride berisi JSON (lihat Cloud.kt).
    */
   fun upload(context: Context, uri: Uri, target: String = "file", nameOverride: String? = null): Result {
+    lastError = null
     if (lan(context)) return uploadLan(context, uri, target, nameOverride)
     val store = Store(context)
     val token = store.token ?: return Result.NOT_PAIRED
@@ -155,7 +163,7 @@ object DesktopLink {
           }
         }
       }
-      if (post.responseCode in 200..299) Result.SENT else Result.REJECTED
+      if (post.responseCode in 200..299) Result.SENT else { lastError = refusal(post); Result.REJECTED }
     }.getOrDefault(Result.UNREACHABLE)
   }
 
@@ -203,7 +211,10 @@ object DesktopLink {
     val (described, size) = describe(context, uri)
     val name = nameOverride ?: described
     // ponytail: Bluetooth sekitar 100 sampai 200 KB per detik dan satu saluran kirim, jadi dibatasi 10 MB
-    if (size > (if (BtLink.active) 10L * 1024 * 1024 else LAN_FILE_MAX)) return Result.REJECTED
+    if (size > (if (BtLink.active) 10L * 1024 * 1024 else LAN_FILE_MAX)) {
+      lastError = if (BtLink.active) "Lebih dari 10 MB, menunggu WiFi" else "Lebih dari 100 MB. Lewat WiFi paling besar 100 MB, sambungkan kabel untuk file ini"
+      return Result.REJECTED
+    }
     val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
       val out = java.io.ByteArrayOutputStream()
       val buf = ByteArray(256 * 1024)
@@ -217,7 +228,9 @@ object DesktopLink {
     } ?: return Result.REJECTED
     val nameB64 = Base64.encodeToString(name.toByteArray(), Base64.NO_WRAP)
     val r = LanLink.send(context, "/$target", bytes, mapOf("name" to nameB64), timeoutMs = 120_000) ?: return Result.UNREACHABLE
-    return if (r.first in 200..299) Result.SENT else Result.REJECTED
+    if (r.first in 200..299) return Result.SENT
+    lastError = String(r.second).take(200).ifBlank { null }
+    return Result.REJECTED
   }
 
   private fun open(url: String, readMs: Int = 1500, connectMs: Int = 1500) = (URL(url).openConnection() as HttpURLConnection).apply {

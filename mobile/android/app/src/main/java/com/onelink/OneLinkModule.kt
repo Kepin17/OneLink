@@ -30,6 +30,9 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   // Pemilih file untuk tombol Kirim file: hasilnya diunggah ke laptop satu per satu
   private var pickPromise: Promise? = null
   private val PICK = 4702
+  private val PICK_CLOUD = 4704
+  private val PICK_LINK = 4705
+  private var cloudFolder = "" // folder cloud yang sedang dibuka saat Unggah file ditekan
   init {
     // Mirroring diminta dari laptop: pertanyaan bisa langsung tampil hanya jika app sedang terbuka
     context.addLifecycleEventListener(object : LifecycleEventListener {
@@ -40,7 +43,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     context.addActivityEventListener(object : BaseActivityEventListener() {
       override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == Scan.REQ) return scanned(resultCode, data)
-        if (requestCode != PICK) return
+        if (requestCode != PICK && requestCode != PICK_CLOUD && requestCode != PICK_LINK) return
         val promise = pickPromise ?: return
         pickPromise = null
         if (resultCode != Activity.RESULT_OK || data == null) return promise.resolve(null)
@@ -48,20 +51,28 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
         data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
         if (uris.isEmpty()) data.data?.let { uris.add(it) }
         if (uris.isEmpty()) return promise.resolve(null)
-        Thread { promise.resolve(FileSend.all(context, uris)) }.start()
+        Thread {
+          if (requestCode == PICK) return@Thread promise.resolve(FileSend.all(context, uris))
+          if (requestCode == PICK_LINK) return@Thread promise.resolve(Links.describe(context, uris).toString())
+          Cloud.add(context, uris, cloudFolder)
+          promise.resolve(uris.size.toString())
+        }.start()
       }
     })
   }
 
   /** Kirim file: buka pemilih file HP, lalu kirim yang dipilih ke Unduhan/oneLink di laptop. Hasil: kalimat ringkas, atau null jika batal. */
   @ReactMethod
-  fun pickFiles(promise: Promise) {
+  fun pickFiles(promise: Promise) = pick(PICK, promise)
+
+  private fun pick(request: Int, promise: Promise) {
     val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
     pickPromise?.resolve(null)
     pickPromise = promise
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
       .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-    activity.startActivityForResult(intent, PICK)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    activity.startActivityForResult(intent, request)
   }
 
   // ---------- Scan dokumen ke PDF ----------
@@ -182,6 +193,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     val store = Store(context)
     if (store.mode == mode) return
     store.clear(all = true)
+    Cloud.forget(context)
     store.mode = mode
     LinkWatch.reset()
     if (mode != "lan") LanService.stop(context)
@@ -262,6 +274,82 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       val (result, reply) = DesktopLink.exchange(context, "/bt", body.toString().toByteArray(), macPrefix = "bt:")
       promise.resolve(if (result == DesktopLink.Result.SENT && reply != null) reply else result.name.lowercase())
     }
+  }
+
+  // ---------- OneDesk Cloud (Cloud.kt) ----------
+
+  // Antrean sendiri, supaya pencarian yang lama tidak menahan volume, slide, dan touchpad
+  private val cloudQueue = Executors.newFixedThreadPool(2)
+
+  /** Pasang akses langsung ke server cloud, setelah ditawarkan laptop. Hasil: kalimat jika gagal, atau null. */
+  @ReactMethod
+  fun cloudDirect(promise: Promise) = cloudQueue.execute { promise.resolve(runCatching { Direct.setup(context) }.getOrElse { "Akses langsung gagal dipasang" }) }
+
+  /** Dicabut dari laptop: kunci cloud dan kunci SSH di HP dihapus. */
+  @ReactMethod fun cloudDirectOff() = cloudQueue.execute { Direct.forget(context) }
+
+  /** Tanya OneDesk Cloud di laptop: {do: list|names|search|thumbs|learn|laptop|direct, ...}. Dengan direct: true, dijawab dari server tanpa laptop. Hasil: JSON, atau {problem, offline} jika gagal. */
+  @ReactMethod
+  fun cloud(request: String, promise: Promise) {
+    cloudQueue.execute {
+      val ask = JSONObject(request)
+      if (ask.optBoolean("direct")) return@execute promise.resolve(Direct.answer(context, ask).toString())
+      val r = DesktopLink.ask(context, "/cloud", request.toByteArray(), "cloud:", 60_000)
+      promise.resolve(if (r.result == DesktopLink.Result.SENT && r.bytes != null) String(r.bytes)
+        else JSONObject().put("problem", Cloud.reason(r)).put("offline", r.result == DesktopLink.Result.UNREACHABLE).toString())
+    }
+  }
+
+  /** Buka, bagikan, atau simpan file cloud (what: open, share, save). Hasil: kalimat, atau null jika app lain sudah terbuka. */
+  @ReactMethod
+  fun cloudUse(what: String, id: String, name: String, size: Double, at: Double, promise: Promise) {
+    cloudQueue.execute { promise.resolve(Cloud.use(context, what, id, name, size.toLong(), at.toLong())) }
+  }
+
+  /** Bagikan beberapa file cloud sekaligus. Hasil: kalimat jika gagal, atau null jika lembar Bagikan sudah terbuka. */
+  @ReactMethod
+  fun cloudShareAll(files: String, promise: Promise) {
+    cloudQueue.execute { promise.resolve(runCatching { Cloud.shareAll(context, files) }.getOrElse { "File tidak bisa dibagikan" }) }
+  }
+
+  /** Pilih file untuk diunggah ke folder cloud. Hasil: banyaknya file yang masuk antrean, atau null jika batal. */
+  @ReactMethod
+  fun cloudPick(folder: String, promise: Promise) {
+    cloudFolder = folder
+    pick(PICK_CLOUD, promise)
+  }
+
+  @ReactMethod fun cloudState(promise: Promise) = cloudQueue.execute { promise.resolve(Cloud.state(context)) }
+  @ReactMethod fun cloudCamera(on: Boolean) = Cloud.setCamera(context, on)
+  @ReactMethod fun cloudCancel(uri: String) = Cloud.cancel(context, uri)
+  @ReactMethod fun cloudKeep(text: String) = cloudQueue.execute { Cloud.keep(context, text) }
+  @ReactMethod fun cloudKept(promise: Promise) = cloudQueue.execute { promise.resolve(Cloud.kept(context)) }
+
+  // ---------- Tautan berbagi (Links.kt) ----------
+
+  /** Buat tautan: {files: [{id, name, size, at} atau {uri, name, size}], hours, once, password}. Hasil: kalimat jika tidak bisa dimulai, atau null. */
+  @ReactMethod
+  fun linkMake(request: String, promise: Promise) = cloudQueue.execute { promise.resolve(runCatching { Links.start(context, JSONObject(request)) }.getOrElse { "Tautan tidak bisa dibuat" }) }
+
+  /** Kemajuan atau hasil terakhir: {busy, share, name, count}, {url, expires, ...}, {problem}, atau {} jika tidak ada. */
+  @ReactMethod fun linkJob(promise: Promise) = promise.resolve(Links.json())
+  @ReactMethod fun linkSeen() = Links.clear()
+  @ReactMethod fun linkCancel() = Links.cancel()
+  @ReactMethod fun linkList(promise: Promise) = cloudQueue.execute { promise.resolve(Links.list(context)) }
+  @ReactMethod fun linkChange(id: String, hours: Double, promise: Promise) = cloudQueue.execute { promise.resolve(Links.change(context, id, hours.toInt())) }
+  @ReactMethod fun linkCopy(url: String) = Links.copy(context, url)
+
+  /** Pilih file HP untuk tautan baru. Hasil: JSON daftar file, atau null jika batal. */
+  @ReactMethod fun linkPick(promise: Promise) = pick(PICK_LINK, promise)
+
+  /** File yang dititipkan menu Bagikan, untuk panel di atas app lain. */
+  @ReactMethod fun linkFiles(promise: Promise) = cloudQueue.execute { promise.resolve(Links.describe(context, LinkActivity.uris).toString()) }
+
+  /** Tutup panel di atas app lain, dan kembali ke app itu. */
+  @ReactMethod
+  fun linkClose() {
+    val activity = reactApplicationContext.currentActivity as? LinkActivity ?: return
+    activity.runOnUiThread { activity.finish() }
   }
 
   @ReactMethod
@@ -364,6 +452,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
 
   @ReactMethod fun forget() {
     Store(context).clear(all = true)
+    Cloud.forget(context)
     LinkWatch.reset()
   }
 

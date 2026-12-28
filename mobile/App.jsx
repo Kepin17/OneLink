@@ -3,13 +3,15 @@
 // Mode presentasi (ganti slide, timer, catatan, laser) dan Touchpad menempati seluruh layar, komponennya ada di bawah.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Alert, Animated, Image, NativeModules, PermissionsAndroid, Platform, Pressable as RNPressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  AccessibilityInfo, Alert, Animated, BackHandler, Image, Modal, NativeModules, PermissionsAndroid, Platform, Pressable as RNPressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
   useColorScheme,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { KINDS, SORTS, filesIn, inFolder, kindOf, sortFiles, sortWord } from '../shared/cloud';
 import theme from '../shared/theme';
 import { buckets, fmtDuration, summarize } from '../shared/usage';
 import * as ICONS from './icons';
+import { LinkPanel, LinksPage } from './Links';
 
 const { OneLink } = NativeModules;
 
@@ -23,8 +25,13 @@ const { space, motion } = theme;
 
 /** Warna (c) dan gaya (s) menurut mode terang atau gelap HP. Dipasang App, dibaca tiap komponen lewat useUi(). */
 const HAIR = StyleSheet.hairlineWidth * 2;
-const Ui = createContext(null);
-const useUi = () => useContext(Ui);
+export const Ui = createContext(null);
+export const useUi = () => useContext(Ui);
+/** Nilai untuk Ui. Dipakai App dan panel di atas app lain (Links.jsx). */
+export function useTheme() {
+  const c = useColorScheme() === 'dark' ? theme.dark : theme.light;
+  return useMemo(() => ({ c, s: makeStyles(c) }), [c]);
+}
 
 /** Nilai 0 ke 1 dengan pegas. Langsung 1 jika "kurangi gerakan" aktif. */
 function useEntrance(delay = 0) {
@@ -38,7 +45,7 @@ function useEntrance(delay = 0) {
   return value;
 }
 
-function Rise({ delay, distance = 14, style, children }) {
+export function Rise({ delay, distance = 14, style, children }) {
   const v = useEntrance(delay);
   return (
     <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) }] }]}>
@@ -67,10 +74,10 @@ function usePulse(on) {
 }
 
 /** Ikon garis putih dari mobile/icons, diwarnai di sini. */
-const Icon = ({ name, size = 20, tint }) => <Image source={ICONS[name]} tintColor={tint} style={{ width: size, height: size }} />;
+export const Icon = ({ name, size = 20, tint }) => <Image source={ICONS[name]} tintColor={tint} style={{ width: size, height: size }} />;
 
 /** Ikon di dalam lingkaran biru muda; `solid` untuk lingkaran biru penuh. */
-function Badge({ name, size = 42, solid }) {
+export function Badge({ name, size = 42, solid }) {
   const { c } = useUi();
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: solid ? c.accent : c.wash }}>
@@ -80,7 +87,7 @@ function Badge({ name, size = 42, solid }) {
 }
 
 /** Tombol yang mengecil halus saat disentuh. kind: primary | ghost | inverse (di atas kartu biru). */
-function Button({ title, onPress, kind = 'primary' }) {
+export function Button({ title, onPress, kind = 'primary' }) {
   const { s } = useUi();
   const scale = useRef(new Animated.Value(1)).current;
   const to = (v) => Animated.spring(scale, { toValue: v, ...motion.spring, useNativeDriver: true }).start();
@@ -94,7 +101,7 @@ function Button({ title, onPress, kind = 'primary' }) {
 }
 
 /** Aksi teks ringkas. */
-function Act({ title, onPress, color }) {
+export function Act({ title, onPress, color }) {
   const { s } = useUi();
   return (
     <Pressable accessibilityRole="button" onPress={onPress} hitSlop={12} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
@@ -115,7 +122,7 @@ function Switch({ value, onChange, disabled, label }) {
   );
 }
 
-function Card({ children, style }) {
+export function Card({ children, style }) {
   const { s } = useUi();
   return <View style={[s.card, style]}>{children}</View>;
 }
@@ -132,7 +139,7 @@ function Head({ title, aside }) {
 }
 
 /** Satu baris di kartu berisi daftar. Dengan onPress seluruh baris bisa disentuh dan bertanda panah. */
-function Row({ icon, title, hint, bad, right, onPress, disabled, first, children, role = 'button', state }) {
+export function Row({ icon, title, hint, bad, right, onPress, disabled, first, children, role = 'button', state }) {
   const { s, c } = useUi();
   const body = (
     <>
@@ -603,7 +610,617 @@ function MicCam({ state, online }) {
   );
 }
 
-const TABS = [['home', 'home', 'Beranda'], ['send', 'send', 'Kirim'], ['remote', 'touch', 'Remote'], ['setup', 'settings', 'Atur']];
+const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|gif|bmp|mp4|mov|mkv|webm|m4v|3gp)$/i; // yang punya gambar kecil dari laptop
+const EXAMPLES = ['kucing di sofa', 'struk belanja', 'foto November', 'tugas basis data'];
+
+/** Ukuran singkat: "820 KB", "46 MB", "7,4 GB". */
+export function fmtSize(n) {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace('.', ',')} GB`;
+  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
+  return `${Math.max(1, Math.round(n / 1e3))} KB`;
+}
+
+const askCloud = async (request) => {
+  try { return JSON.parse(await OneLink.cloud(JSON.stringify(request))); } catch { return { problem: 'Laptop tidak menjawab. Coba lagi.' }; }
+};
+
+/** Keadaan cloud di laptop dalam kata sehari hari. */
+function cloudPhase(list) {
+  if (!list.on) return 'Belum tersambung';
+  return { idle: 'Terbaru', busy: 'Laptop sedang mengunggah', paused: 'Dijeda di laptop', metered: 'Menunggu WiFi', halt: 'Perlu dilihat di laptop', error: 'Server tidak terjangkau' }[list.phase] ?? 'Menunggu laptop';
+}
+
+/** Lembar bawah untuk satu file cloud atau foto hasil pencarian: Buka, Simpan ke HP, Bagikan. */
+function CloudSheet({ file, thumb, online, onClose, onLink }) {
+  const { s } = useUi();
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const use = async (what) => {
+    setBusy(what);
+    setMsg(null);
+    const r = await OneLink.cloudUse(what, file.id, file.name, file.size, file.at);
+    setBusy(null);
+    setMsg(r);
+  };
+  const go = (what) => (busy || !online ? undefined : () => use(what));
+  return (
+    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
+      <RNPressable style={s.veil} onPress={onClose} accessibilityLabel="Tutup" />
+      <SafeAreaView edges={['bottom']} style={s.sheetWrap} pointerEvents="box-none">
+        <Rise distance={240} style={[s.codeSheet, { alignItems: 'stretch' }]}>
+          {thumb ? <Image source={{ uri: thumb }} style={s.preview} resizeMode="contain" accessibilityLabel={file.name} /> : null}
+          <View style={s.heroRow}>
+            {thumb ? null : <Badge name={fileIcon(file.name)} />}
+            <View style={s.flex}>
+              <Text style={s.rowTitle} numberOfLines={3}>{file.name}</Text>
+              <Text style={s.hintSmall}>{fmtSize(file.size)}, {new Date(file.when ?? file.at * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
+            </View>
+          </View>
+          {file.text ? <Text style={s.hint}>{file.page ? `Halaman ${file.page}: ` : ''}{file.text}</Text> : null}
+          <Button title={busy === 'open' ? 'Mengambil…' : 'Buka'} onPress={go('open')} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={s.flex}><Button kind="ghost" title={busy === 'save' ? 'Menyimpan…' : 'Simpan ke HP'} onPress={go('save')} /></View>
+            <View style={s.flex}><Button kind="ghost" title={busy === 'share' ? 'Mengambil…' : 'Bagikan'} onPress={go('share')} /></View>
+          </View>
+          {onLink && online ? <Button kind="ghost" title="Buat tautan" onPress={busy ? undefined : onLink} /> : null}
+          <Text accessibilityLiveRegion="polite" style={[s.hintSmall, s.center]}>{online ? (msg ?? 'File diambil saat tombolnya ditekan.') : 'Hubungkan laptop untuk mengambil file ini.'}</Text>
+        </Rise>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+/** Hasil pencarian: foto dalam kisi, lalu dokumen dengan kalimat yang cocok. */
+function CloudResults({ found, online, live, thumbs, load, onFile, onLearn }) {
+  const { s, c } = useUi();
+  const [kind, setKind] = useState('all');
+  const [more, setMore] = useState(1);
+  const photos = kind === 'docs' ? [] : found.photos.slice(0, more * 12);
+  const docs = kind === 'photos' ? [] : found.docs;
+  const wanted = photos.map((p) => p.id).join('\n');
+  useEffect(() => { if (live && wanted) load(wanted.split('\n')); }, [wanted, live]); // eslint-disable-line react-hooks/exhaustive-deps
+  const none = !photos.length && !docs.length;
+  return (
+    <>
+      <View style={s.presets}>
+        {[['all', 'Semua'], ['photos', `Foto ${found.photos.length}`], ['docs', `Dokumen ${found.docs.length}`]].map(([id, label]) => (
+          <Pressable key={id} onPress={() => setKind(id)} accessibilityRole="button" accessibilityState={{ selected: kind === id }} hitSlop={4} style={[s.chip, kind === id && { backgroundColor: c.accent }]}>
+            <Text style={[s.chipText, kind === id && { color: c.onAccent, fontWeight: '600' }]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {found.close ? <Text style={[s.hint, s.section]}>Tidak ada yang cocok dengan semua kata. Ini yang paling dekat.</Text> : null}
+      {none ? <Card><Text style={s.note}>Tidak ada yang cocok. Coba kata lain, misalnya nama benda, bulan, atau kata di dalam dokumen.</Text></Card> : null}
+      {photos.length ? (
+        <View style={s.photoGrid}>
+          {photos.map((p) => (
+            <Pressable key={p.id} onPress={() => onFile(p)} accessibilityRole="imagebutton" accessibilityLabel={p.name} style={({ pressed }) => [s.photo, pressed && { opacity: 0.7 }]}>
+              {thumbs[p.id] ? <Image source={{ uri: thumbs[p.id] }} style={StyleSheet.absoluteFill} /> : <Icon name={p.video ? 'play' : 'picture'} tint={c.muted} />}
+              {p.video && thumbs[p.id] ? <View style={s.playMark}><Icon name="play" size={14} tint="#FFFFFF" /></View> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {kind !== 'docs' && found.photos.length > photos.length ? <Button kind="ghost" title="Tampilkan foto lainnya" onPress={() => setMore(more + 1)} /> : null}
+      {docs.length ? (
+        <Card style={s.list}>
+          {docs.map((d, i) => <Row key={d.id} first={i === 0} icon={fileIcon(d.name)} title={d.name} onPress={() => onFile(d)} hint={d.text ? `${d.page ? `Halaman ${d.page}: ` : ''}${d.text}` : `${fmtSize(d.size)}, ${ago(d.at * 1000)}`} />)}
+        </Card>
+      ) : null}
+      {found.busy ? <Text style={[s.hintSmall, s.center]}>Laptop masih membaca foto dan file. Hasilnya bertambah sendiri nanti.</Text>
+        : found.unknown ? (
+          <Card style={s.list}>
+            <Row first icon="spark" title="Kenali isi foto" hint={`${found.unknown} foto belum dikenali. AI di laptop membacanya sekali, tanpa internet.`} right={<Act title="Mulai" onPress={onLearn} />} />
+          </Card>
+        ) : null}
+      <Text style={[s.hintSmall, s.center]}>{online ? 'Dicari oleh laptopmu, tanpa internet' : 'Hanya nama file. Hubungkan laptop untuk mencari isi foto dan dokumen'}</Text>
+    </>
+  );
+}
+
+/** "27 Des 18.20", dengan tahunnya jika bukan tahun ini. */
+function fmtDate(at) {
+  const d = new Date(at * 1000);
+  const old = d.getFullYear() !== new Date().getFullYear();
+  return `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', ...(old && { year: 'numeric' }) })}${old ? '' : ` ${pad2(d.getHours())}.${pad2(d.getMinutes())}`}`;
+}
+
+/** Tombol ikon di kepala tab Cloud. */
+export function HeadBtn({ icon, label, onPress }) {
+  const { s, c } = useUi();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [s.headBtn, pressed && { opacity: 0.5 }]}>
+      <Icon name={icon} size={23} tint={c.text} />
+    </Pressable>
+  );
+}
+
+/** Gambar kecil foto, atau ikon berwarna menurut jenisnya. */
+export function FilePic({ file, thumb, style, size = 26 }) {
+  const { c } = useUi();
+  const [, , icon, color] = file.dir ? [null, null, 'folder', 'caution'] : kindOf(file.name);
+  return <View style={style}>{thumb ? <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} /> : <Icon name={icon} size={size} tint={c[color]} />}</View>;
+}
+
+/** Isi folder atau satu jenis file: urutan, daftar atau kotak, dan pilihan dengan menahan lama. */
+function FileList({ items, sort, onSort, grid, onGrid, thumbs, load, online, picked, onPick, onOpen, empty }) {
+  const { s, c } = useUi();
+  const [more, setMore] = useState(1);
+  const [asking, setAsking] = useState(false);
+  const [by, down] = sort;
+  const shown = sortFiles(items, by, down).slice(0, more * 60);
+  const wanted = shown.filter((f) => !f.dir && PHOTO.test(f.name)).map((f) => f.id).join('\n');
+  useEffect(() => { if (online && wanted) load(wanted.split('\n')); }, [wanted, online]); // eslint-disable-line react-hooks/exhaustive-deps
+  const press = (f) => (picked.size ? onPick(f) : onOpen(f));
+  const props = (f) => ({
+    onPress: () => press(f), onLongPress: () => { buzz('heavy'); onPick(f); }, delayLongPress: 350, accessibilityRole: picked.size ? 'checkbox' : 'button',
+    accessibilityLabel: f.dir ? `Folder ${f.name}, ${f.count} file` : f.name, accessibilityHint: 'Tahan lama untuk memilih', accessibilityState: picked.size ? { checked: picked.has(f.id) } : undefined,
+  });
+  const mark = (f) => (picked.size ? <Icon name={picked.has(f.id) ? 'picked' : 'circle'} size={24} tint={picked.has(f.id) ? c.link : c.muted} /> : null);
+  const hint = (f) => (f.dir ? `${f.count} file, ${fmtDate(f.at)}` : `${fmtSize(f.size)}, ${fmtDate(f.at)}`);
+  return (
+    <>
+      <View style={s.bar}>
+        <Pressable onPress={() => setAsking(true)} accessibilityRole="button" accessibilityLabel={`Urutan: ${SORTS.find((x) => x[0] === by)[1]}, ${sortWord(by, down)}`} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Icon name="sort" size={17} tint={c.muted} />
+          <Text style={s.hint}>{SORTS.find((x) => x[0] === by)[1]}, {sortWord(by, down)}</Text>
+        </Pressable>
+        <Pressable onPress={onGrid} accessibilityRole="button" accessibilityLabel={grid ? 'Tampilkan sebagai daftar' : 'Tampilkan sebagai kotak'} hitSlop={12}><Icon name={grid ? 'list' : 'apps'} size={20} tint={c.muted} /></Pressable>
+      </View>
+      {!items.length ? <Card><Text style={s.note}>{empty}</Text></Card> : grid ? (
+        <View style={[s.photoGrid, { rowGap: 14 }]}>
+          {shown.map((f) => (
+            <Pressable key={f.id} {...props(f)} style={({ pressed }) => [{ width: '31.9%', gap: 5 }, pressed && { opacity: 0.6 }]}>
+              <View>
+                <FilePic file={f} thumb={thumbs[f.id]} size={38} style={[s.photo, { width: '100%' }]} />
+                {picked.size ? <View style={s.mark}>{mark(f)}</View> : null}
+              </View>
+              <Text style={s.tileName} numberOfLines={2}>{f.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <Card style={s.list}>
+          {shown.map((f, i) => (
+            <Pressable key={f.id} {...props(f)} style={({ pressed }) => [s.fileRow, i > 0 && s.rowRule, pressed && { opacity: 0.6 }]}>
+              {mark(f)}
+              <FilePic file={f} thumb={thumbs[f.id]} style={s.filePic} />
+              <View style={s.flex}>
+                <Text style={s.fileName} numberOfLines={1} ellipsizeMode="middle">{f.name}</Text>
+                <Text style={s.hintSmall}>{hint(f)}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </Card>
+      )}
+      {items.length > shown.length ? <Button kind="ghost" title={`Tampilkan ${Math.min(60, items.length - shown.length)} lagi`} onPress={() => setMore(more + 1)} /> : null}
+      {asking ? (
+        <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setAsking(false)}>
+          <RNPressable style={s.veil} onPress={() => setAsking(false)} accessibilityLabel="Tutup" />
+          <SafeAreaView edges={['bottom']} style={s.sheetWrap} pointerEvents="box-none">
+            <Rise distance={240} style={[s.codeSheet, { alignItems: 'stretch', gap: 2 }]}>
+              <Text style={[s.headTitle, { marginBottom: 8 }]}>Urutkan</Text>
+              {SORTS.flatMap(([id, label, first]) => [first, !first].map((d) => [id, label, d])).map(([id, label, d]) => {
+                const on = id === by && d === down;
+                return (
+                  <Pressable key={`${id}${d}`} onPress={() => { onSort([id, d]); setAsking(false); }} accessibilityRole="radio" accessibilityState={{ checked: on }} style={({ pressed }) => [s.bar, { minHeight: 46 }, pressed && { opacity: 0.6 }]}>
+                    <Text style={[s.fileName, on && { color: c.link, fontWeight: '600' }]}>{label}, {sortWord(id, d)}</Text>
+                    {on ? <Icon name="check" tint={c.link} /> : null}
+                  </Pressable>
+                );
+              })}
+            </Rise>
+          </SafeAreaView>
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+const NONE = new Map();
+
+/**
+ * Cloud: isi OneDesk Cloud dengan susunan seperti pengelola file di HP, foto kamera otomatis, dan pencarian cerdas.
+ * Selama laptop terhubung semuanya dikerjakan laptop (OneLink.cloud, lihat Cloud.kt). Saat laptop mati atau jauh, daftar dan filenya
+ * langsung dari server (Direct.kt) jika aksesnya sudah dipasang. Tanpa keduanya, yang tampil daftar nama terakhir (shared/cloud.js).
+ *
+ * view: null (halaman awal), { folder }, { kind }, { links: true } untuk tautan berbagi, atau { laptop: true, folder } untuk folder laptop yang hanya bisa dibaca. onBar mengganti bilah tab dengan aksi selama memilih file.
+ */
+function CloudTab({ online, paired, mode, notifications, links, onBar, onTop }) {
+  const { s, c } = useUi();
+  const [view, setView] = useState(null);
+  const [list, setList] = useState(null);
+  const [names, setNames] = useState([]);
+  const [msg, setMsg] = useState(null);
+  const [queue, setQueue] = useState({ waiting: [], count: 0, bytes: 0 });
+  const [searching, setSearching] = useState(false);
+  const [words, setWords] = useState('');
+  const [found, setFound] = useState(null);
+  const [thumbs, setThumbs] = useState({});
+  const [file, setFile] = useState(null);
+  const [sort, setSort] = useState(['at', true]);
+  const [grid, setGrid] = useState(false);
+  const [picked, setPicked] = useState(NONE);
+  const [making, setMaking] = useState(null); // file untuk panel Buat tautan
+  const [work, setWork] = useState(null); // yang sedang diambil dari laptop, untuk banyak file
+  const last = useRef(0); // hanya jawaban pencarian terakhir yang ditampilkan
+  const top = useRef(null); // isi folder teratas saat daftar nama terakhir dibaca
+  const asked = useRef(new Set());
+  const folder = view?.folder ?? '';
+  const laptop = Boolean(view?.laptop);
+  const [lap, setLap] = useState(null); // isi folder laptop
+  const direct = queue.direct ?? '';
+  const [installing, setInstalling] = useState(false);
+  const far = !online && direct === 'works'; // laptop tidak ada, server dibuka langsung
+  const live = online || far;
+  const ask = (request) => askCloud(far ? { ...request, direct: true } : request);
+
+  const load = async (ids) => {
+    const left = ids.filter((id) => !asked.current.has(id));
+    left.forEach((id) => asked.current.add(id));
+    for (let i = 0; i < left.length; i += 6) {
+      const r = await ask({ do: 'thumbs', ids: left.slice(i, i + 6) });
+      if (!r.thumbs) { left.slice(i).forEach((id) => asked.current.delete(id)); return; }
+      setThumbs((t) => ({ ...t, ...Object.fromEntries(Object.entries(r.thumbs).map(([id, data]) => [id, `data:image/jpeg;base64,${data}`])) }));
+    }
+  };
+
+  // Daftar terakhir disimpan di HP, supaya nama file tetap bisa dilihat dan dicari tanpa laptop
+  useEffect(() => {
+    OneLink.cloudKept?.().then((text) => {
+      const kept = JSON.parse(text || 'null');
+      if (!kept) return;
+      setNames((n) => (n.length ? n : kept.names));
+      setList((l) => l ?? kept.list);
+    }).catch(() => {});
+  }, []);
+
+  // Yang belum punya gambar kecil dicoba lagi saat jalurnya berganti
+  useEffect(() => { asked.current = new Set(Object.keys(thumbs)); }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Langsung dari server: satu daftar berisi semuanya, dan foldernya disusun di HP
+  useEffect(() => {
+    if (!far) return undefined;
+    let on = true;
+    const read = async () => {
+      const r = await askCloud({ do: 'names', direct: true });
+      if (!on) return;
+      setMsg(r.problem ?? null);
+      if (r.problem) return;
+      const { names: all, ...rest } = r;
+      setNames(all);
+      setList(rest);
+      top.current = null;
+      OneLink.cloudKeep(JSON.stringify({ list: rest, names: all }));
+    };
+    read();
+    const id = setInterval(read, 30_000);
+    return () => { on = false; clearInterval(id); };
+  }, [far]);
+
+  // Pemasangan akses langsung: HP mencoba servernya sendiri, lalu memberi tahu laptop setelah berhasil
+  useEffect(() => {
+    if (!online || !direct) return undefined;
+    if (list?.direct === 'gone') { OneLink.cloudDirectOff(); return undefined; }
+    if (direct === 'works') { if (list?.direct === 'key') askCloud({ do: 'direct', works: true }); return undefined; }
+    const id = setInterval(() => askCloud({ do: 'names', direct: true }), 15_000);
+    return () => clearInterval(id);
+  }, [online, direct, list?.direct]);
+
+  useEffect(() => {
+    if (!online || !laptop) return undefined;
+    let on = true;
+    const read = async () => {
+      const r = await askCloud({ do: 'laptop', folder });
+      if (!on) return;
+      setMsg(r.problem ?? null);
+      if (!r.problem) setLap(r);
+    };
+    read();
+    const id = setInterval(read, 15_000);
+    return () => { on = false; clearInterval(id); };
+  }, [online, laptop, folder]);
+
+  useEffect(() => {
+    if (!online || laptop) return undefined;
+    let on = true;
+    const read = async () => {
+      const r = await askCloud({ do: 'list', folder });
+      if (!on) return;
+      if (r.problem) return setMsg(r.problem);
+      setMsg(null);
+      setList(r);
+      if (folder) return;
+      // Nama dibaca ulang hanya jika isinya berubah
+      const now = JSON.stringify(r.items);
+      if (top.current === now) return;
+      const all = await askCloud({ do: 'names' });
+      if (!on || !all.names) return;
+      setNames(all.names);
+      top.current = now;
+      OneLink.cloudKeep(JSON.stringify({ list: r, names: all.names }));
+    };
+    read();
+    const id = setInterval(read, 10_000);
+    return () => { on = false; clearInterval(id); };
+  }, [online, laptop, folder]);
+
+  useEffect(() => {
+    const read = () => OneLink.cloudState?.().then((j) => setQueue(JSON.parse(j))).catch(() => {});
+    read();
+    const id = setInterval(read, 2000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Pencarian menunggu jari berhenti mengetik sebentar
+  const search = async (text) => {
+    const id = ++last.current;
+    const asks = text.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!asks.length) return setFound(null);
+    if (laptop) {
+      const r = online ? await askCloud({ do: 'laptop', folder, words: text }) : { problem: 'Hubungkan laptop untuk mencari di dalamnya.' };
+      if (id !== last.current) return undefined;
+      setMsg(r.problem ?? null);
+      return setFound(r.problem ? null : { laptop: r.items });
+    }
+    if (!online) {
+      const hits = names.filter((n) => asks.every((w) => n.id.toLowerCase().includes(w)));
+      return setFound({ photos: hits.filter((n) => PHOTO.test(n.name)).slice(0, 120), docs: hits.filter((n) => !PHOTO.test(n.name)).slice(0, 60) });
+    }
+    const r = await askCloud({ do: 'search', words: text });
+    if (id !== last.current) return undefined;
+    if (r.problem) { setMsg(r.problem); return setFound(null); }
+    setMsg(null);
+    return setFound(r);
+  };
+  useEffect(() => {
+    if (!words.trim()) { last.current++; setFound(null); return undefined; }
+    const id = setTimeout(() => search(words), 450);
+    return () => clearTimeout(id);
+  }, [words, online]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const go = (next) => { setPicked(NONE); setMsg(null); setView(next); onTop(); };
+  useEffect(() => { if (links) go({ links: true }); }, [links]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeSearch = () => { setWords(''); setSearching(false); onTop(); };
+  const up = () => go(folder ? { ...view, folder: folder.split('/').slice(0, -1).join('/') } : null);
+  // Tombol kembali HP: batal memilih, tutup pencarian, lalu naik satu folder
+  const choosing = picked.size > 0;
+  useEffect(() => {
+    if ((!choosing && !searching && !view) || view?.links) return undefined; // halaman Tautan mengurus tombolnya sendiri
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (choosing) setPicked(NONE); else if (searching) closeSearch(); else up(); return true; });
+    return () => sub.remove();
+  }, [choosing, searching, view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Folder laptop dibuka satu per satu, jadi yang bisa dipilih di sana hanya filenya
+  const pick = (f) => (laptop && f.dir) || setPicked((old) => { const next = new Map(old); if (!next.delete(f.id)) next.set(f.id, f); return next; });
+  const chosen = useMemo(() => filesIn([...picked.values()], names), [picked, names]);
+  const takeAll = async (what) => {
+    setMsg(null);
+    // Laptop mengirim paling banyak 5000 nama. Folder yang belum lengkap tidak diam diam diambil sebagian
+    const short = [...picked.values()].find((p) => p.dir && filesIn([p], names).length < p.count);
+    if (short) return setMsg(`Daftar isi ${short.name} di HP belum lengkap. Buka foldernya, lalu pilih filenya.`);
+    if (what === 'link') {
+      if (!direct) return setMsg('Pasang dulu akses cloud di halaman Cloud, supaya HP bisa membuat tautan.');
+      // Isi folder memakai nama foldernya, sama dengan tautan dari laptop
+      const base = (f) => [...picked.values()].find((p) => p.dir && f.id.startsWith(`${p.id}/`));
+      setMaking(chosen.map((f) => { const p = base(f); return { ...f, name: p ? p.name + f.id.slice(p.id.length) : f.name, thumb: thumbs[f.id] }; }));
+      return undefined;
+    }
+    if (what === 'share') {
+      if (chosen.length > 100) return setMsg('Android hanya bisa membagikan sekitar 100 file sekaligus. Kurangi pilihannya.');
+      setWork(`Mengambil ${chosen.length} file…`);
+      const why = chosen.length === 1 ? await OneLink.cloudUse('share', chosen[0].id, chosen[0].name, chosen[0].size, chosen[0].at) : await OneLink.cloudShareAll(JSON.stringify(chosen));
+      setWork(null);
+      if (why) setMsg(why); else setPicked(NONE);
+      return undefined;
+    }
+    let failed = 0;
+    let why = null;
+    for (const [i, f] of chosen.entries()) {
+      setWork(`Menyimpan ${i + 1} dari ${chosen.length} file…`);
+      const r = await OneLink.cloudUse('save', f.id, f.name, f.size, f.at);
+      if (!r?.startsWith('Tersimpan')) { failed++; why = r; }
+    }
+    setWork(null);
+    setPicked(NONE);
+    setMsg(failed ? `${failed} dari ${chosen.length} file gagal disimpan. ${why ?? ''}` : null);
+    if (!failed) Alert.alert('Tersimpan', `${chosen.length} file ada di folder Download HP.`);
+    return undefined;
+  };
+  useEffect(() => {
+    const can = (laptop ? online : live) && !work && chosen.length > 0;
+    onBar(choosing || work ? [['download', 'Simpan ke HP', can ? () => takeAll('save') : null], ['share', 'Bagikan', can ? () => takeAll('share') : null], ['link', 'Buat tautan', can ? () => takeAll('link') : null]] : null);
+  }, [choosing, chosen, names, online, far, laptop, work, direct, thumbs]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onBar(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const camera = async (on) => {
+    if (on) {
+      const P = PermissionsAndroid.PERMISSIONS;
+      if (await PermissionsAndroid.request(Platform.Version >= 33 ? P.READ_MEDIA_IMAGES : P.READ_EXTERNAL_STORAGE) !== 'granted') {
+        return setMsg('Izinkan oneLink membaca semua foto di Setelan HP, supaya foto baru bisa ikut naik.');
+      }
+    }
+    OneLink.cloudCamera(on);
+    return setQueue((q) => ({ ...q, camera: on, allowed: on || q.allowed }));
+  };
+  const learn = async () => { setFound((f) => ({ ...f, busy: true })); const r = await askCloud({ do: 'learn' }); if (r.problem) setMsg(r.problem); };
+
+  const kinds = useMemo(() => { const n = {}; for (const f of names) { const id = kindOf(f.name)[0]; n[id] = (n[id] ?? 0) + 1; } return n; }, [names]);
+  const recent = names.slice(0, 9);
+  const recentPhotos = recent.filter((f) => PHOTO.test(f.name)).map((f) => f.id).join('\n');
+  useEffect(() => { if (live && recentPhotos) load(recentPhotos.split('\n')); }, [online, far, recentPhotos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (view?.links) return <LinksPage direct={direct} onTop={onTop} onBack={() => go(null)} />;
+  if (!paired) return <><PageHead title="Cloud" /><Rise delay={40}><Card><Text style={s.note}>Cocokkan HP dengan laptop dulu di Beranda. Cloud dipasang dari laptopmu.</Text></Card></Rise></>;
+
+  const lines = [live && (online || !laptop) ? null : laptop ? 'Laptop tidak terhubung. Isinya bisa dibuka lagi saat tersambung.' : 'Laptop tidak terhubung. Unggahan dilanjutkan sendiri saat tersambung lagi.', msg].filter(Boolean);
+  const share = list?.on ? Math.min(100, (list.used / (list.gb * 1e9)) * 100) : 0;
+  const shotHint = !queue.camera ? 'Foto baru dari kamera naik sendiri saat terhubung ke laptop. Foto lama tidak ikut.'
+    : !queue.allowed ? 'Izin foto dicabut. Matikan lalu nyalakan lagi untuk mengizinkan.'
+    : list?.camera?.count ? `${list.camera.count} foto tersimpan, terakhir ${ago(list.camera.at * 1000)}` : 'Menyala. Foto berikutnya ikut naik.';
+  const open = (f) => { if (f.dir) go(laptop ? { laptop: true, folder: f.id.slice(7) } : { folder: f.id.slice(5) }); else { setFile(f); if (live && PHOTO.test(f.name)) load([f.id]); } };
+  const sheet = file ? <CloudSheet file={file} thumb={thumbs[file.id]} online={file.id.startsWith('awan/') ? live : online} onClose={() => setFile(null)} onLink={direct ? () => { setMaking([{ ...file, thumb: thumbs[file.id] }]); setFile(null); } : null} />
+    : making ? <LinkPanel files={making} onClose={(made) => { setMaking(null); setPicked(NONE); if (made) go({ links: true }); }} /> : null;
+  const notices = lines.map((t) => <Notice key={t} text={t} />);
+
+  if (searching) {
+    return (
+      <>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <HeadBtn icon="back" label="Tutup pencarian" onPress={closeSearch} />
+          <View style={[s.searchBox, s.flex]}>
+            <TextInput autoFocus style={s.searchInput} value={words} onChangeText={setWords} placeholder={laptop ? 'Cari nama file di laptop' : 'Cari foto dan isi file'} placeholderTextColor={c.muted} returnKeyType="search" onSubmitEditing={() => search(words)} accessibilityLabel={laptop ? 'Cari nama file di laptop' : 'Cari foto dan isi file'} />
+            {words ? <Pressable onPress={() => setWords('')} accessibilityRole="button" accessibilityLabel="Hapus pencarian" hitSlop={12}><Icon name="close" size={18} tint={c.muted} /></Pressable> : null}
+          </View>
+        </View>
+        {notices}
+        {laptop && !words.trim() ? null : found?.laptop ? (
+          <FileList items={found.laptop} sort={sort} onSort={setSort} grid={grid} onGrid={() => setGrid(!grid)} thumbs={thumbs} load={load} online={online}
+            picked={picked} onPick={() => {}} onOpen={open} empty="Tidak ada nama file yang cocok." />
+        ) : !words.trim() ? (
+          <>
+            <Text style={[s.hint, s.section]}>Coba cari</Text>
+            <View style={s.presets}>
+              {EXAMPLES.map((t) => <Pressable key={t} onPress={() => setWords(t)} accessibilityRole="button" hitSlop={4} style={s.chip}><Text style={s.chipText}>{t}</Text></Pressable>)}
+            </View>
+          </>
+        ) : found ? <CloudResults key={online ? 'laptop' : 'nama'} found={found} online={online} live={live} thumbs={thumbs} load={load} onFile={setFile} onLearn={learn} />
+          : msg ? null : <Text style={[s.hint, s.center]}>Mencari…</Text>}
+        {sheet}
+      </>
+    );
+  }
+
+  if (view) {
+    const kind = view.kind && KINDS.find((k) => k[0] === view.kind);
+    // Jawaban laptop untuk folder lain tidak dipakai. Sambil menunggu, isinya disusun dari daftar nama
+    const items = laptop ? (lap?.folder === folder ? lap.items : []) : kind ? names.filter((f) => kindOf(f.name) === kind) : online && list?.folder === folder ? list.items : inFolder(names, folder);
+    const steps = folder.split('/').filter(Boolean);
+    const able = laptop ? items.filter((f) => !f.dir) : items;
+    const all = able.length > 0 && picked.size === able.length;
+    return (
+      <>
+        {choosing || work ? (
+          <View style={[s.bar, { minHeight: 44 }]}>
+            <View style={s.flex}>
+              <Text style={s.fullTitle}>{work ?? `${picked.size} dipilih`}</Text>
+              {work ? null : <Text style={s.hintSmall}>{chosen.length} file, {fmtSize(chosen.reduce((n, f) => n + f.size, 0))}</Text>}
+            </View>
+            {work ? null : (
+              <View style={{ flexDirection: 'row', gap: 22 }}>
+                <Act title={all ? 'Hapus pilihan' : 'Semua'} onPress={() => setPicked(all ? NONE : new Map(able.map((f) => [f.id, f])))} />
+                <Act title="Batal" onPress={() => setPicked(NONE)} />
+              </View>
+            )}
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <HeadBtn icon="back" label="Kembali" onPress={up} />
+            <Text style={[s.fullTitle, s.flex]} numberOfLines={1}>{kind ? kind[1] : steps.at(-1) ?? (laptop ? 'Laptop' : 'Cloud')}</Text>
+            <HeadBtn icon="search" label="Cari" onPress={() => setSearching(true)} />
+            {kind || laptop ? null : <HeadBtn icon="plus" label="Unggah file ke folder ini" onPress={() => OneLink.cloudPick(folder)} />}
+          </View>
+        )}
+        {steps.length && !choosing ? (
+          <View style={s.path}>
+            {[laptop ? 'Laptop' : 'Cloud', ...steps].map((t, i) => (
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {i ? <Icon name="next" size={13} tint={c.muted} /> : null}
+                {i === steps.length ? <Text style={[s.hint, { color: c.link }]}>{t}</Text>
+                  : <Pressable onPress={() => go({ ...view, folder: steps.slice(0, i).join('/') })} accessibilityRole="button" hitSlop={8}><Text style={s.hint}>{t}</Text></Pressable>}
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {notices}
+        <FileList key={`${laptop ? 'laptop' : view.kind ?? ''}/${folder}`} items={items} sort={sort} onSort={setSort} grid={grid} onGrid={() => setGrid(!grid)} thumbs={thumbs} load={load} online={laptop ? online : live}
+          picked={picked} onPick={pick} onOpen={open} empty={laptop ? (lap?.folder === folder ? (folder ? 'Folder ini kosong.' : 'Belum ada folder yang dibuka. Pilih di laptop: Pengaturan OneDesk, Cloud, Choose folders.') : 'Membaca folder…') : kind ? `Belum ada ${kind[1].toLowerCase()} di cloud.` : 'Belum ada file di sini. Tekan tanda tambah di atas untuk mengunggah.'} />
+        {sheet}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Rise style={[s.pageHead, { flexDirection: 'row', alignItems: 'center' }]}>
+        <Text style={[s.pageTitle, s.flex]}>Cloud</Text>
+        <HeadBtn icon="search" label="Cari foto dan isi file" onPress={() => { setSearching(true); onTop(); }} />
+        <HeadBtn icon="plus" label="Unggah file" onPress={() => OneLink.cloudPick('')} />
+      </Rise>
+      {notices}
+      {queue.count ? (
+        <Card style={s.list}>
+          <View style={s.listNote}>
+            <Head title={`${queue.count} file menunggu, ${fmtSize(queue.bytes)}`} />
+            <Text style={[s.hintSmall, queue.error && { color: c.bad }]}>{queue.error ?? (queue.sending ? `Mengirim ${queue.sending}` : 'Masih aman di HP')}</Text>
+          </View>
+          {queue.waiting.slice(0, 3).map((f) => (
+            <Row key={`${f.uri}${f.name}`} icon={fileIcon(f.name)} title={f.name} hint={fmtSize(f.size)} right={f.camera ? <View /> : <Act title="Batal" onPress={() => OneLink.cloudCancel(f.uri)} />} />
+          ))}
+          {queue.count > 3 ? <Text style={[s.hintSmall, s.listNote]}>dan {queue.count - 3} lainnya</Text> : null}
+        </Card>
+      ) : null}
+      {online && (list?.direct === 'offer' || direct === 'ready') ? (
+        <Card>
+          <Head title="Buka cloud tanpa laptop" />
+          <Text style={s.note}>{direct === 'ready' && list?.direct !== 'offer'
+            ? 'Tinggal satu langkah. Di laptop buka Pengaturan OneDesk, Cloud, tekan Copy command, lalu jalankan di servermu. HP mencobanya sendiri.'
+            : 'Kunci cloud akan disimpan terkunci di HP ini, supaya isinya bisa dibuka langsung dari server. Pasang hanya di HP milikmu.'}</Text>
+          {list?.direct === 'offer' ? <Button title={installing ? 'Memasang…' : 'Pasang'} onPress={async () => {
+            if (installing) return;
+            setInstalling(true);
+            const why = await OneLink.cloudDirect();
+            setInstalling(false);
+            setMsg(why ?? null);
+            if (!why) { setQueue((q) => ({ ...q, direct: 'ready' })); setList((l) => ({ ...l, direct: 'key' })); }
+          }} /> : null}
+        </Card>
+      ) : null}
+      {recent.length ? (
+        <Card style={{ paddingHorizontal: 0 }}>
+          <Text style={[s.headTitle, { paddingHorizontal: 18 }]}>File terbaru</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 18 }}>
+            {recent.map((f) => (
+              <Pressable key={f.id} onPress={() => open(f)} accessibilityRole="button" accessibilityLabel={f.name} style={({ pressed }) => [s.recent, pressed && { opacity: 0.6 }]}>
+                <FilePic file={f} thumb={thumbs[f.id]} size={34} style={s.recentPic} />
+                <Text style={s.tileName} numberOfLines={1} ellipsizeMode="middle">{f.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </Card>
+      ) : null}
+      <Card>
+        <View style={s.kinds}>
+          {KINDS.map(([id, label, icon, color]) => (
+            <Pressable key={id} onPress={() => go({ kind: id })} accessibilityRole="button" accessibilityLabel={`${label}, ${kinds[id] ?? 0} file`} style={({ pressed }) => [s.kind, pressed && { opacity: 0.5 }]}>
+              <Icon name={icon} size={29} tint={c[color]} />
+              <View style={{ alignItems: 'center' }}>
+                <Text style={s.kindText}>{label}</Text>
+                <Text style={s.hintSmall}>{kinds[id] ?? 0}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </Card>
+      <Card style={s.list}>
+        <Row first icon="cloud" title="Cloud" onPress={() => go({ folder: '' })}
+          hint={!list ? (online ? 'Membaca daftar…' : 'Hubungkan laptop untuk melihat isinya') : list.on ? `${(list.used / 1e9).toFixed(1).replace('.', ',')} dari ${list.gb} GB, ${online ? cloudPhase(list) : far ? 'langsung dari server' : 'terakhir dilihat'}`
+            : 'Sambungkan server di laptop: Pengaturan OneDesk, Cloud. Pencarian sudah bisa dipakai.'}>
+          {list?.on ? <View style={s.meter}><View style={[s.meterFill, { width: `${Math.max(1, share)}%` }]} /></View> : null}
+        </Row>
+        <Row icon="monitor" title="Laptop" onPress={() => go({ laptop: true, folder: '' })} disabled={!online}
+          hint={!online ? 'Tidak terhubung. Isinya bisa dibaca saat tersambung.' : list?.laptop?.length ? list.laptop.join(', ') : 'Folder laptop, hanya bisa dibaca'} />
+        <Row icon="link" title="Tautan" onPress={() => go({ links: true })} hint="File yang kamu bagikan lewat tautan" />
+        <Row icon="camera" title="Foto kamera otomatis" hint={shotHint} right={<Switch label="Foto kamera otomatis" value={queue.camera} onChange={camera} />} />
+        {mode === 'debug' && queue.camera && !notifications ? <Text style={[s.hintSmall, s.listNote]}>Nyalakan juga Notifikasi ke laptop di Atur, supaya foto tetap naik saat app ditutup.</Text> : null}
+      </Card>
+      <Text style={[s.hintSmall, s.center]}>Terenkripsi di servermu. App ini tidak bisa menghapus isinya.</Text>
+      {sheet}
+    </>
+  );
+}
+
+const TABS = [['home', 'home', 'Beranda'], ['send', 'send', 'Kirim'], ['cloud', 'cloud', 'Cloud'], ['remote', 'touch', 'Remote'], ['setup', 'settings', 'Atur']];
 
 /** Kepala halaman tab. */
 function PageHead({ title }) {
@@ -613,13 +1230,7 @@ function PageHead({ title }) {
 
 /** Ikon jenis file dari ekstensinya. */
 function fileIcon(name) {
-  const ext = String(name).split('.').pop().toLowerCase();
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].includes(ext)) return 'picture';
-  if (['mp4', 'mkv', 'mov', 'webm', 'avi'].includes(ext)) return 'play';
-  if (['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac'].includes(ext)) return 'music';
-  if (['pdf', 'doc', 'docx', 'txt', 'xls', 'xlsx', 'ppt', 'pptx', 'md', 'csv'].includes(ext)) return 'text';
-  if (ext === 'apk') return 'apps';
-  return 'folder';
+  return kindOf(String(name))[2];
 }
 
 /** Waktu singkat: "baru saja", "5 menit lalu", "3 jam lalu", "2 hari lalu". */
@@ -932,9 +1543,8 @@ function TodayCard({ state }) {
 
 export default function App() {
   const scheme = useColorScheme();
-  const c = scheme === 'dark' ? theme.dark : theme.light;
-  const ui = useMemo(() => ({ c, s: makeStyles(c) }), [c]);
-  const { s } = ui;
+  const ui = useTheme();
+  const { c, s } = ui;
   const device = Platform.constants ?? {};
 
   const [state, setState] = useState({ code: null, paired: false, notifications: false, sms: false, ringing: false, usbDebug: false, battery: -1, charging: false });
@@ -946,6 +1556,9 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [checking, setChecking] = useState(false);
   const [tab, setTab] = useState('home');
+  const [links, setLinks] = useState(0); // bertambah tiap halaman Tautan diminta dari luar
+  const [bar, setBar] = useState(null); // aksi untuk file cloud yang dipilih, menggantikan bilah tab
+  const scroll = useRef(null);
   const [sending, setSending] = useState(false);
   const [fileMsg, setFileMsg] = useState(null);
   const [incoming, setIncoming] = useState([]);
@@ -1014,6 +1627,7 @@ export default function App() {
     const read = () => OneLink.getState().then((st) => {
       setState(st);
       if (st.open === 'touchpad') setPadOpen(true); // dari tombol Setelan Cepat
+      if (st.open === 'links') { setTab('cloud'); setLinks((n) => n + 1); } // dari notifikasi tautan berbagi
     });
     read();
     const id = setInterval(read, 700);
@@ -1112,7 +1726,7 @@ export default function App() {
         {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} />
           : padOpen && paired ? <Touchpad onClose={() => setPadOpen(false)} online={online || link === 'unknown'} /> : (
         <>
-        <ScrollView key={tab} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        <ScrollView key={tab} ref={scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {/* Cari HP: kartu biru penuh, karena perlu ditanggapi sekarang */}
           {state.ringing && (
             <Rise style={s.alert}>
@@ -1231,6 +1845,13 @@ export default function App() {
             </>
           )}
 
+          {/* Cloud: file di server sendiri dan pencarian cerdas, lewat laptop */}
+          {tab === 'cloud' && (
+            <>
+              <CloudTab online={online} paired={paired} mode={mode} notifications={state.notifications} links={links} onBar={setBar} onTop={() => scroll.current?.scrollTo({ y: 0, animated: false })} />
+            </>
+          )}
+
           {/* Remote: kendali laptop dari HP */}
           {tab === 'remote' && (
             <>
@@ -1314,6 +1935,17 @@ export default function App() {
 
         {/* Bilah tab mengambang, seperti dock OneDesk. Titik di Atur: masih ada izin yang belum aktif */}
         <SafeAreaView edges={['bottom']} style={s.navWrap} pointerEvents="box-none">
+          {/* Selama memilih file di Cloud, tempat ini berisi aksinya */}
+          {tab === 'cloud' && bar ? (
+            <View style={s.nav}>
+              {bar.map(([icon, label, onPress]) => (
+                <Pressable key={label} onPress={onPress} disabled={!onPress} accessibilityRole="button" style={({ pressed }) => [s.navItem, !onPress && { opacity: 0.4 }, pressed && { opacity: 0.6 }]}>
+                  <Icon name={icon} size={20} tint={c.text} />
+                  <Text style={[s.navLabel, { color: c.text }]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
           <View style={s.nav} accessibilityRole="tablist">
             {TABS.map(([id, icon, label]) => {
               const on = tab === id;
@@ -1327,6 +1959,7 @@ export default function App() {
               );
             })}
           </View>
+          )}
         </SafeAreaView>
         </>
         )}
@@ -1456,6 +2089,7 @@ const makeStyles = (c) => StyleSheet.create({
   navDot: { position: 'absolute', top: 8, right: '30%', width: 7, height: 7, borderRadius: 4, backgroundColor: c.bad },
 
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.42)', justifyContent: 'flex-end', elevation: 12 },
+  veil: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.42)' }, // di belakang lembar. Tanpa elevation, karena Android menggambar yang berelevasi di atas saudaranya
   codeSheet: { backgroundColor: c.card, borderRadius: 28, margin: 12, padding: 24, paddingBottom: 28, gap: 12, alignItems: 'center' },
   digits: { flexDirection: 'row', gap: 7, marginVertical: 8 },
   digit: { width: 42, height: 54, borderRadius: 14, backgroundColor: c.tile, alignItems: 'center', justifyContent: 'center' },
@@ -1484,4 +2118,29 @@ const makeStyles = (c) => StyleSheet.create({
   keyCap: { minWidth: 48, height: 40, paddingHorizontal: 14, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: c.card },
   keyText: { color: c.text, fontSize: 13.5, fontWeight: '600' },
   typeBox: { borderRadius: 25, paddingHorizontal: 18, height: 50, color: c.text, fontSize: 15, backgroundColor: c.card },
+
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 25, paddingHorizontal: 18, height: 50, backgroundColor: c.card },
+  searchInput: { flex: 1, height: 50, padding: 0, color: c.text, fontSize: 15 },
+  headBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  linkTile: { borderRadius: 18, padding: 14, gap: 11, backgroundColor: c.tile },
+  linkInput: { height: 52, borderRadius: 18, paddingHorizontal: 16, backgroundColor: c.tile },
+  linkGo: { height: 42, borderRadius: 21, backgroundColor: c.tile, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  linkGone: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: c.wash },
+  kinds: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18, paddingVertical: 4 },
+  kind: { width: '33.33%', alignItems: 'center', gap: 5 },
+  kindText: { color: c.text, fontSize: 13, lineHeight: 18 },
+  recent: { width: 92, gap: 6 },
+  recentPic: { width: 92, height: 92, borderRadius: 14, overflow: 'hidden', backgroundColor: c.tile, alignItems: 'center', justifyContent: 'center' },
+  fileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10, minHeight: 64 },
+  filePic: { width: 42, height: 42, borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  fileName: { color: c.text, fontSize: 15, lineHeight: 21 },
+  tileName: { color: c.text, fontSize: 12, lineHeight: 16, textAlign: 'center' },
+  mark: { position: 'absolute', left: 6, top: 6, borderRadius: 12, backgroundColor: c.card },
+  path: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  photo: { width: '31.9%', aspectRatio: 1, borderRadius: 14, overflow: 'hidden', backgroundColor: c.tile, alignItems: 'center', justifyContent: 'center' },
+  playMark: { position: 'absolute', right: 6, bottom: 6, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  sheetWrap: { flex: 1, justifyContent: 'flex-end' },
+  preview: { height: 260, borderRadius: 16, backgroundColor: c.tile },
 });

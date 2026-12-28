@@ -16,13 +16,16 @@
     <!-- Mode Tanpa debug: sambungan WiFi di latar dan mirroring dengan izin rekam layar -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Tautan berbagi: unggahannya tetap jalan setelah app ditutup dan layar mati (Links.kt) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Android 17 (SDK 37) memblokir akses ke perangkat di WiFi rumah (laptop) tanpa izin ini: mode Tanpa debug gagal diam-diam -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Screenshot otomatis ke laptop: membaca screenshot baru dari galeri -->
+    <!-- Screenshot otomatis ke laptop dan foto kamera ke OneDesk Cloud: membaca gambar baru dari galeri -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- HP sebagai mikrofon dan webcam laptop (hanya saat dinyalakan dari app) -->
@@ -187,12 +190,38 @@
           <data android:mimeType="*/*" />
         </intent-filter>
       </activity-alias>
+      <!-- Bagikan > Buat tautan: panel di atas app asalnya, tanpa membuka oneLink (Links.kt) -->
+      <activity
+        android:name=".LinkActivity"
+        android:label="@string/make_link"
+        android:theme="@style/SheetTheme"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:windowSoftInputMode="adjustResize"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.SEND" />
+          <action android:name="android.intent.action.SEND_MULTIPLE" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:mimeType="*/*" />
+        </intent-filter>
+      </activity>
+      <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="dataSync" />
       <!-- Gambar clipboard dari komputer. Tidak diekspor; app lain membaca lewat izin URI dari clipboard -->
       <provider
         android:name=".ClipProvider"
         android:authorities="${applicationId}.clip"
         android:exported="false"
         android:grantUriPermissions="true" />
+      <!-- File OneDesk Cloud yang dibuka atau dibagikan ke app lain, lewat izin sementara (Cloud.kt) -->
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.cloud"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/cloud_paths" />
+      </provider>
       <!-- Hanya adb (izin DUMP) yang boleh mengirim perintah pencocokan -->
       <receiver
         android:name=".PairReceiver"

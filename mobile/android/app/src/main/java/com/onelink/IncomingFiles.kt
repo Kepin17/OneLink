@@ -41,28 +41,30 @@ object IncomingFiles {
     val safe = name.substringAfterLast('/').replace(Regex("[\\u0000-\\u001f<>:\"|?*\\\\]"), "_").trim().take(180).ifEmpty { "file" }
     val r = LanLink.send(context, "/lan/fetch", JSONObject().put("id", id).toString().toByteArray(), timeoutMs = 180_000) ?: return "failed"
     if (r.first != 200) return "failed"
-    val ok = runCatching {
-      if (Build.VERSION.SDK_INT >= 29) {
-        val values = android.content.ContentValues().apply {
-          put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safe)
-          put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
-        }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return "failed"
-        resolver.openOutputStream(uri)?.use { it.write(r.second) } ?: return "failed"
-        values.clear()
-        values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-      } else {
-        @Suppress("DEPRECATION")
-        val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-        java.io.File(dir, safe).writeBytes(r.second)
-      }
-    }.isSuccess
-    if (!ok) return "failed"
+    if (!toDownloads(context, safe) { it.write(r.second) }) return "failed"
     record(context, listOf(safe))
     return "ok"
   }
+
+  /** Tulis file baru di folder Download HP. Android memberi nama lain sendiri jika namanya sudah ada. */
+  fun toDownloads(context: Context, name: String, write: (java.io.OutputStream) -> Unit): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= 29) {
+      val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+        put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+      }
+      val resolver = context.contentResolver
+      val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+      runCatching { resolver.openOutputStream(uri)!!.use(write) }.onFailure { resolver.delete(uri, null, null) }.getOrThrow()
+      values.clear()
+      values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+      resolver.update(uri, values, null, null)
+    } else {
+      @Suppress("DEPRECATION")
+      val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+      java.io.File(dir, name).outputStream().use(write)
+    }
+  }.isSuccess
 
   fun list(context: Context): String =
     context.getSharedPreferences("onelink", Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"

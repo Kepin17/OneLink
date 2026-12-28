@@ -18,6 +18,7 @@ const Sms = lazy(() => import('./screens/Sms.jsx'));
 const Apps = lazy(() => import('./screens/Apps.jsx'));
 const Notifications = lazy(() => import('./screens/Notifications.jsx'));
 const Shortcuts = lazy(() => import('./screens/Shortcuts.jsx'));
+const Cloud = lazy(() => import('./screens/Cloud.jsx'));
 const Stats = lazy(() => import('./screens/Stats.jsx'));
 
 // [ikon, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
@@ -26,6 +27,7 @@ const PAGES = [
   ['monitor', 'Layar', Screen],
   ['picture', 'Galeri', Gallery],
   ['folder', 'File', Files],
+  ...(ownFrame ? [['cloud', 'Cloud', Cloud]] : []), // milik OneDesk, jadi hanya di Linux
   ['chat', 'SMS', Sms, true],
   ['apps', 'Aplikasi', Apps],
   ['bell', 'Notifikasi', Notifications],
@@ -34,7 +36,7 @@ const PAGES = [
 ];
 const ITEM = 40;
 // Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
-const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Aplikasi: 4000, Notifikasi: 880, Statistik: 880 };
+const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Cloud: 1100, Aplikasi: 4000, Notifikasi: 880, Statistik: 880 };
 const link = window.oneLink;
 
 const THEME_LABEL = { system: 'ikuti sistem', light: 'terang', dark: 'gelap' };
@@ -98,6 +100,7 @@ export default function App() {
   const [settings, setSettings] = useState({ seamlessClipboard: false, quality: 'seimbang' });
   const [call, setCall] = useState(null);
   const [dropping, setDropping] = useState(false);
+  const [catcher, setCatcher] = useState(null); // halaman yang menerima file yang diseret, menggantikan kirim ke HP: {title, hint, take}
   const [full, setFull] = useState(false); // jendela dibesarkan: sudutnya tidak dibulatkan
 
   useEffect(() => {
@@ -164,7 +167,7 @@ export default function App() {
   const active = ready.find((d) => d.links.some((l) => l.serial === selected)) ?? ready[0];
   const activeSerial = active?.serial;
   useEffect(() => {
-    if (!activeSerial) return;
+    if (!activeSerial && !catcher) return;
     const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
     let depth = 0;
     const enter = (e) => { if (hasFiles(e)) { depth++; setDropping(true); } };
@@ -176,12 +179,16 @@ export default function App() {
       depth = 0;
       setDropping(false);
       const paths = [...e.dataTransfer.files].map(link.pathOf).filter(Boolean);
+      if (paths.length && catcher) return catcher.take(paths);
       if (paths.length) await act(() => link.pushFiles(activeSerial, paths), `${paths.length} file terkirim ke folder Download HP`);
     };
+    // Halaman File menangani lepasannya sendiri, jadi tanda ini dibersihkan lebih dulu
+    const clear = () => { depth = 0; setDropping(false); };
+    document.addEventListener('drop', clear, true);
     const events = { dragenter: enter, dragleave: leave, dragover: over, drop };
     Object.entries(events).forEach(([k, f]) => document.addEventListener(k, f));
-    return () => Object.entries(events).forEach(([k, f]) => document.removeEventListener(k, f));
-  }, [activeSerial]);
+    return () => { document.removeEventListener('drop', clear, true); Object.entries(events).forEach(([k, f]) => document.removeEventListener(k, f)); };
+  }, [activeSerial, catcher]);
 
   /** Jalankan aksi, tampilkan pesan sukses atau galat. */
   const act = async (fn, done) => {
@@ -221,7 +228,7 @@ export default function App() {
   const body = (
     <View dataSet={{ page: 1 }} style={fill ? { flex: 1 } : null}>
       <Suspense fallback={<T style={{ color: color.muted }}>Memuat…</T>}>
-        <Page devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
+        <Page setCatcher={setCatcher} devices={devices} device={active} adbError={adbError} sessions={sessions} notes={notes} act={act}
           pair={pair} select={setSelected} clearNotes={() => setNotes([])} dismissNote={(key) => setNotes((l) => l.filter((x) => x.key !== key))}
           history={history} muted={muted} setMuted={setMuted} settings={settings} setSetting={setSetting} multi={ready.length > 1} />
       </Suspense>
@@ -325,8 +332,8 @@ export default function App() {
         <View dataSet={{ backdrop: 1 }} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.24)', justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' }}>
           <View style={{ backgroundColor: color.card, borderRadius: 24, padding: space.xl, borderWidth: 2, borderStyle: 'dashed', borderColor: color.accent, alignItems: 'center', gap: 6 }}>
             <View style={{ marginBottom: 8 }}><Badge name="send" size={52} solid /></View>
-            <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>Lepas untuk mengirim</T>
-            <T style={{ color: color.muted }}>File masuk ke folder Download di {active?.model ?? 'HP'}.</T>
+            <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>{catcher?.title ?? 'Lepas untuk mengirim'}</T>
+            <T style={{ color: color.muted }}>{catcher?.hint ?? `File masuk ke folder Download di ${active?.model ?? 'HP'}.`}</T>
           </View>
         </View>
       )}

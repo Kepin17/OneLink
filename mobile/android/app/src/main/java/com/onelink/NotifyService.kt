@@ -21,6 +21,7 @@ class NotifyService : NotificationListenerService() {
   override fun onListenerConnected() {
     super.onListenerConnected()
     ShotWatch.sync(this)
+    Cloud.sync(this)
   }
 
   override fun onListenerDisconnected() {
@@ -58,7 +59,7 @@ class NotifyService : NotificationListenerService() {
       .toString().toByteArray()
 
     // Desktop tidak tersambung: abaikan diam diam
-    worker.execute { DesktopLink.post(this, "/notify", body) }
+    worker.execute { DesktopLink.post(this, "/notify", body); Cloud.kick(this) }
   }
 
   override fun onDestroy() {

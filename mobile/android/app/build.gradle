@@ -73,6 +73,8 @@ def enableProguardInReleaseBuilds = false
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
+    testBuildType "release" // cekCloud memakai susunan yang sama dengan APK, tanpa pustaka debug
+
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
@@ -113,9 +115,30 @@ dependencies {
     // Scan dokumen ke PDF: potong dan luruskan otomatis (Layanan Google Play, tanpa izin kamera untuk app)
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
+    // OneDesk Cloud langsung dari server: SFTP (JSch) dan format enkripsi rclone (Bouncy Castle), lihat CloudServer.kt dan CloudCrypt.kt
+    implementation("com.github.mwiede:jsch:2.28.10")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
     } else {
         implementation jscFlavor
     }
+}
+
+// Tes format OneDesk Cloud melawan rclone asli, tanpa HP dan tanpa JUnit: ./gradlew --offline :app:cekCloud
+tasks.register("cekCloud", JavaExec) {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass = "com.onelink.CloudTestKt"
+    classpath = files(layout.buildDirectory.dir("tmp/kotlin-classes/releaseUnitTest"), layout.buildDirectory.dir("tmp/kotlin-classes/release"),
+        provider { configurations.releaseUnitTestRuntimeClasspath.incoming.artifactView { attributes { attribute(Attribute.of("artifactType", String), "jar") }; lenient(true) }.files })
+}
+
+// Tes silang tautan berbagi, dijalankan tes/tautan_hp.py
+tasks.register("cekTautan", JavaExec) {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass = "com.onelink.ShareTestKt"
+    args(providers.gradleProperty("folder").getOrElse(""))
+    maxHeapSize = "256m"
+    classpath = tasks.named("cekCloud").get().classpath
 }

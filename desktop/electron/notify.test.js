@@ -213,6 +213,43 @@ test('POST /file menyimpan file hanya jika MAC cocok, dan /eq menjawab JSON', as
   server.close();
 });
 
+test('cloud: lewat WiFi dan lewat server lokal, isi biner utuh, alasan penolakan sampai, MAC file biasa ditolak', async () => {
+  const { lanKey, open, seal, startLan } = await import('./lan.js');
+  const { readFileSync, rmSync } = await import('node:fs');
+  const bytes = Buffer.from([0, 255, 13, 10, 200]);
+  const got = [];
+  const server = createNotifyServer({
+    tokenFor: (id) => (id === ID ? TOKEN : null), onNotification() {},
+    onCloud: async (r) => { if (r.do === 'gagal') throw new Error('Sudah tidak ada'); return r.do === 'get' ? bytes : r; },
+    onCloudFile: async (f) => { got.push([f.name, readFileSync(f.tmp)]); rmSync(f.tmp); if (f.name === 'penuh') throw new Error('Ruang habis'); },
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const localPort = server.address().port;
+  const lan = startLan({ host: '127.0.0.1', lanPort: 0, discoveryPort: 0, localPort, tokenFor: (id) => (id === ID ? TOKEN : null) });
+  await lan.listening;
+  const key = lanKey(TOKEN);
+  const ask = async (path, body, name) => {
+    const env = seal(key, Buffer.from(JSON.stringify({ path, body: Buffer.from(body).toString('base64'), name })), 'up');
+    const res = await fetch(`http://127.0.0.1:${lan.port()}/lan/x`, { method: 'POST', headers: { 'x-id': ID }, body: env });
+    const out = JSON.parse(open(key, Buffer.from(await res.arrayBuffer()), 'down'));
+    return [out.status, Buffer.from(out.body, 'base64')];
+  };
+  try {
+    assert.deepEqual(JSON.parse((await ask('/cloud', '{"do":"list"}'))[1]), { do: 'list' });
+    assert.deepEqual(await ask('/cloud', '{"do":"get"}'), [200, bytes]);
+    assert.deepEqual(await ask('/cloud', '{"do":"gagal"}'), [409, Buffer.from('Sudah tidak ada')]);
+    const name = JSON.stringify({ name: '../a.jpg', camera: true });
+    assert.equal((await ask('/cloud-file', bytes, Buffer.from(name).toString('base64')))[0], 204);
+    assert.deepEqual(got[0], [name, bytes]);
+    assert.deepEqual(await ask('/cloud-file', bytes, Buffer.from('penuh').toString('base64')), [409, Buffer.from('Ruang habis')]);
+    const swapped = await fetch(`http://127.0.0.1:${localPort}/cloud-file`, { method: 'POST', body: 'x', headers: { 'x-id': ID, 'x-name': 'YQ==', 'x-mac': hmac(TOKEN, 'file:YQ==:x') } });
+    assert.equal(swapped.status, 403);
+  } finally {
+    lan.close();
+    server.close();
+  }
+});
+
 test('saringan notifikasi: kartu pemutar dibuang, video baru dan pesan tetap muncul', async () => {
   const yt = 'com.google.android.youtube';
   const check = createNoticeFilter(async () => ({ app: yt, title: 'Video A' }));

@@ -10,6 +10,8 @@
 // POST /pc            : {action?, value?, at, nonce}, MAC "pc:"; jawaban JSON keadaan laptop (lihat laptop.js)
 // POST /file          : isi = byte file, x-name = base64(nama), MAC = HMAC(token, "file:" + x-name + ":" + isi); file dari HP
 // POST /shot          : sama seperti /file dengan MAC "shot:": screenshot HP otomatis (paling besar 25 MB, PNG/JPEG)
+// POST /cloud         : {do, ...}, MAC "cloud:"; daftar, pencarian, gambar kecil, dan potongan berkas OneDesk Cloud (lihat onedesk.js)
+// POST /cloud-file    : sama seperti /file dengan MAC "cloud-file:"; x-name = base64(JSON {name, folder?, at?, camera?}), masuk ke OneDesk Cloud
 // POST /stream-ok     : {kind}, MAC "stream:"; jawaban "ok" atau alasan (409) sebelum HP membuka aliran
 // POST /stream?kind   : aliran touchpad/mikrofon/kamera, x-id; paket terenkripsi dengan token (lihat stream.js)
 // GET  /clip-image?id   : HP mengambil gambar clipboard komputer; id acak sekali pakai yang dikirim lewat broadcast ber-HMAC
@@ -45,7 +47,7 @@ const MAX_CLIP = 4000;
  * Buat server tanpa langsung mendengar.
  * tokenFor(id) mengembalikan token jika perangkat itu terpercaya dan sedang tersambung, selain itu null.
  */
-export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onBt = null, onPc = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
+export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onBt = null, onPc = null, onCloud = null, onCloudFile = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
   const onFileDep = onFile;
   const tokenOf = (id) => (typeof id === 'string' && id ? tokenFor(id) : null);
 
@@ -82,18 +84,20 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
 
     // File dari HP: ditulis langsung ke berkas sementara sambil MAC dihitung, baru diserahkan jika MAC cocok.
     // /shot sama, untuk screenshot otomatis (lebih kecil, MAC berawalan lain supaya tidak tertukar dengan file biasa).
-    if (req.method === 'POST' && (url.pathname === '/file' || url.pathname === '/shot')) {
+    if (req.method === 'POST' && ['/file', '/shot', '/cloud-file'].includes(url.pathname)) {
       const shot = url.pathname === '/shot';
-      const onFile = shot ? onShot : onFileDep;
+      const cloud = url.pathname === '/cloud-file';
+      const onFile = shot ? onShot : cloud ? onCloudFile : onFileDep;
       const limitFile = shot ? MAX_IMAGE : MAX_FILE;
       const id = req.headers['x-id'];
       const token = tokenOf(id);
       const nameB64 = String(req.headers['x-name'] ?? '');
-      if (!token || !onFile || !nameB64 || nameB64.length > 1000) return end(403);
-      const name = safeFileName(Buffer.from(nameB64, 'base64').toString('utf8'));
+      if (!token || !onFile || !nameB64 || nameB64.length > (cloud ? 6000 : 1000)) return end(403);
+      const given = Buffer.from(nameB64, 'base64').toString('utf8');
+      const name = cloud ? given : safeFileName(given); // untuk cloud diurai dan dibersihkan di onedesk.js dan awan_hp.py
       const tmp = path.join(tmpdir(), `onelink-${randomBytes(8).toString('hex')}`);
       const out = createWriteStream(tmp, { mode: 0o600 });
-      const mac = createHmac('sha256', token).update(`${shot ? 'shot' : 'file'}:${nameB64}:`);
+      const mac = createHmac('sha256', token).update(`${url.pathname.slice(1)}:${nameB64}:`);
       let size = 0;
       let failed = false;
       const fail = (status) => {
@@ -116,13 +120,13 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
           if (!sameMac(req.headers['x-mac'], mac.digest('hex'))) return fail(403);
           Promise.resolve().then(() => onFile({ deviceId: id, name, tmp, size }))
             .then(() => end(204))
-            .catch(() => { rmSync(tmp, { force: true }); end(500); });
+            .catch((e) => { rmSync(tmp, { force: true }); end(cloud ? 409 : 500, cloud ? text(e.message, 200) : ''); });
         });
       });
       return;
     }
 
-    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/stream-ok'].includes(url.pathname)) return end(404);
+    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/cloud', '/stream-ok'].includes(url.pathname)) return end(404);
     const limit = url.pathname === '/clip-image' ? MAX_IMAGE : MAX_BODY;
     const chunks = [];
     let size = 0;
@@ -138,7 +142,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const token = tokenOf(id);
       const body = Buffer.concat(chunks);
       // Path ikut di-MAC supaya notifikasi tidak bisa diputar ulang sebagai clipboard
-      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/stream-ok': 'stream:' }[url.pathname];
+      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/cloud': 'cloud:', '/stream-ok': 'stream:' }[url.pathname];
       const signed = prefix ? Buffer.concat([Buffer.from(prefix), body]) : body;
       if (!token || !sameMac(req.headers['x-mac'], hmac(token, signed))) return end(403);
       if (url.pathname === '/clip-image') {
@@ -165,6 +169,16 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
           Promise.resolve(onPc({ deviceId: id, action: n.action, value: n.value, at: n.at, nonce: n.nonce }))
             .then((state) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state)); })
             .catch(() => end(500));
+          return;
+        }
+        if (url.pathname === '/cloud') {
+          if (!onCloud || typeof n !== 'object' || n === null) return end(404);
+          Promise.resolve(onCloud(n))
+            .then((out) => {
+              if (Buffer.isBuffer(out)) res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': out.length }).end(out);
+              else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
+            })
+            .catch((e) => end(409, text(e.message, 200)));
           return;
         }
         if (url.pathname === '/bt') {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hanya file yang sedang dibuka atau dibagikan dari OneDesk Cloud (Cloud.kt) yang bisa dibaca app lain -->
+<paths>
+    <cache-path name="cloud" path="cloud/" />
+</paths>

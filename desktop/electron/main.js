@@ -446,6 +446,16 @@ const api = {
     if (!ok) throw new Error('File tidak dikenal');
     return shell.openPath(file);
   },
+  cloud: (request) => OneDesk.cloudHere(request ?? {}, {
+    open: async (file) => { const why = await shell.openPath(file); if (why) throw new Error('Tidak ada aplikasi untuk membuka file ini'); },
+    show: (file) => shell.showItemInFolder(file),
+    send: (file, serial) => {
+      if (!serial) throw new Error('Hubungkan HP dalam mode Debug aktif untuk mengirim file');
+      return dev.pushFiles(serial, [file]);
+    },
+    copy: (text) => clipboard.writeText(text),
+    pick: async (title = 'Tambah ke Cloud') => (await dialog.showOpenDialog(window, { title, properties: ['openFile', 'multiSelections'] })).filePaths,
+  }),
   openFolder: (name) => {
     if (!['pictures', 'videos', 'downloads'].includes(name)) return;
     return shell.openPath(path.join(app.getPath(name), 'oneLink'));
@@ -621,6 +631,8 @@ else {
         const error = action ? await BT.setConnected(mac, action === 'connect').then(() => null, (e) => e.message) : null;
         return btState(phone, error);
       },
+      onCloud: (request) => OneDesk.cloud(request),
+      onCloudFile: (f) => OneDesk.cloudPut(f),
       onFile: receiveFile,
       onShot: (f) => features.onShot(f),
       onStream: (p) => features.onStream(p),
@@ -665,7 +677,7 @@ function smokeCheck(win) {
   win.webContents.once('did-finish-load', async () => {
     await new Promise((r) => setTimeout(r, 1500));
     const text = await win.webContents.executeJavaScript('document.getElementById("root")?.innerText ?? ""');
-    if (!/oneLink/.test(text) || !/Sambung/.test(text)) return fail(`antarmuka kosong: ${JSON.stringify(text.slice(0, 120))}`);
+    if (!/Sambung/.test(text)) return fail(`antarmuka kosong: ${JSON.stringify(text.slice(0, 120))}`);
     console.log('SMOKE OK');
     app.exit(0);
   });

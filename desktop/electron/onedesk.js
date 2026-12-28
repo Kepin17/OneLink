@@ -2,8 +2,9 @@
 // 1. Status HP ditulis ke $XDG_RUNTIME_DIR/onelink/status.json, hanya bisa dibaca pemilik akun.
 // 2. Perintah datang lewat oneLink yang dijalankan lagi: `onelink --mirror [--phone=ID]` atau `onelink --send [--phone=ID] -- BERKAS...`.
 //    Electron meneruskannya ke oneLink yang sudah berjalan, jadi hanya program di akun ini yang bisa memerintah.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -154,4 +155,102 @@ export async function readFace(run = () => promisify(execFile)('python3', [FACE,
   } catch (e) {
     return { 2: 'other', 4: 'service' }[e.code] ?? 'no';
   }
+}
+
+// ---------- OneDesk Cloud ----------
+// Daftar, pencarian, dan gambar kecil dikerjakan OneDesk (app/awan_hp.py). HP hanya mengenal ID berkas. Alamat asli di laptop
+// dan perintah untuk menaruh berkas (path, put) dipakai di sini saja, jadi tidak bisa diminta langsung oleh HP.
+
+const CLOUD = path.join(process.env.XDG_DATA_HOME || path.join(homedir(), '.local/share'), 'onedesk/app/awan_hp.py');
+export const CLOUD_PART = 8 * 1024 * 1024; // berkas diambil HP sepotong demi sepotong, jadi ukurannya tidak dibatasi memori
+const ASKED = ['list', 'names', 'search', 'thumbs', 'learn', 'laptop', 'direct']; // laptop: folder laptop yang dibuka pemiliknya, direct: akses HP langsung ke server
+
+const askCloud = (request, timeout) => askDesk(CLOUD, request, timeout);
+/** Tautan berbagi: dienkripsi dan diunggah oleh tautan.py. Mengirim 1 GB lewat internet rumah bisa berjam jam. */
+const askShare = (request) => askDesk(path.join(path.dirname(CLOUD), 'tautan.py'), request, request.do === 'buat' ? 12 * 60 * 60_000 : 180_000);
+
+async function askDesk(program, request, timeout = 60_000) {
+  if (process.platform !== 'linux' || !existsSync(program)) throw new Error('OneDesk belum terpasang di laptop ini');
+  const job = promisify(execFile)('python3', [program, 'minta'], { timeout, maxBuffer: 64 * 1024 * 1024 });
+  job.child.stdin.on('error', () => {}); // programnya mati lebih dulu; galatnya datang dari job
+  job.child.stdin.end(JSON.stringify(request));
+  const { stdout } = await job.catch((e) => {
+    console.error('OneDesk Cloud:', e.stderr?.toString().trim().split('\n').pop() || e.message);
+    throw new Error('Laptop gagal membaca OneDesk Cloud');
+  });
+  const out = JSON.parse(stdout);
+  if (out.problem) throw new Error(out.problem);
+  return out;
+}
+
+/** Permintaan HP: objek jawaban, atau Buffer untuk {do: 'get', id, size, at, from}. */
+export async function cloud(request, ask = askCloud) {
+  if (ASKED.includes(request.do)) return ask(request);
+  if (request.do !== 'get') throw new Error('Permintaan tidak dikenal');
+  const from = Number(request.from);
+  if (!Number.isSafeInteger(from) || from < 0) throw new Error('Permintaan tidak dikenal');
+  const found = await ask({ do: 'path', id: request.id });
+  // Potongan dari dua versi yang berbeda akan menjadi berkas rusak di HP
+  if (found.size !== request.size || found.at !== request.at) throw new Error('Berkas ini baru saja berubah. Muat ulang, lalu coba lagi.');
+  const file = await open(found.path);
+  try {
+    const buffer = Buffer.alloc(Math.max(0, Math.min(CLOUD_PART, found.size - from)));
+    let filled = 0;
+    while (filled < buffer.length) {
+      const { bytesRead } = await file.read(buffer, filled, buffer.length - filled, from + filled);
+      if (!bytesRead) throw new Error('Berkas ini baru saja berubah. Muat ulang, lalu coba lagi.');
+      filled += bytesRead;
+    }
+    return buffer;
+  } finally {
+    await file.close();
+  }
+}
+
+/** Berkas dari HP yang sudah diterima di `tmp`. `name` berisi JSON {name, folder?, at?, camera?} dari HP. */
+export async function cloudPut({ name, tmp }, ask = askCloud) {
+  const { name: file, folder, at, camera } = JSON.parse(name);
+  return ask({ do: 'put', tmp, name: String(file ?? ''), folder: String(folder ?? ''), at: Number(at) || 0, camera: camera === true });
+}
+
+/**
+ * Halaman Cloud di laptop ini. Tampilannya hanya mengenal ID berkas, dan alamat aslinya dipakai di sini saja.
+ * act: { open, show, send, pick, copy } dari main.js. Tautan berbagi hanya bisa dibuat dari laptop, tidak diteruskan ke permintaan HP.
+ */
+export async function cloudHere(request, act, ask = askCloud, run = cloudProgram, share = askShare) {
+  switch (request.do) {
+    case 'list': case 'names': case 'search': case 'thumbs': case 'learn':
+      return ask(request);
+    case 'open': case 'show': case 'send':
+      return act[request.do]((await ask({ do: 'path', id: String(request.id) })).path, request.serial);
+    case 'add': case 'pick': {
+      const paths = request.do === 'pick' ? await act.pick() : (request.paths ?? []).map(String).filter((p) => path.isAbsolute(p));
+      return paths.length ? ask({ do: 'add', paths, folder: String(request.folder ?? '') }, 60 * 60_000) : null;
+    }
+    case 'links': return share({ do: 'daftar', quick: request.quick === true });
+    case 'linkPick': return (await act.pick('Bagikan file')).map((p) => ({ path: p, name: path.basename(p) }));
+    case 'linkNew': {
+      const made = await share({
+        do: 'buat', ids: (request.ids ?? []).map(String), paths: (request.paths ?? []).map(String).filter((p) => path.isAbsolute(p)),
+        hours: Number(request.hours), once: request.once === true, password: String(request.password ?? ''),
+      });
+      act.copy(made.url);
+      return made;
+    }
+    case 'linkCopy': return act.copy(String(request.url));
+    case 'linkMore': return share({ do: 'perpanjang', id: String(request.id), hours: Number(request.hours) });
+    case 'linkOff': return share({ do: 'matikan', id: String(request.id) });
+    case 'pause': return run('awan.py', 'jeda', request.on ? 'ya' : 'tidak');
+    case 'settings': return run('pengaturan.py', 'awan');
+    default: throw new Error('Permintaan tidak dikenal');
+  }
+}
+
+/** Perintah pendek milik OneDesk. Pengaturan dibiarkan terbuka sendiri. */
+async function cloudProgram(file, ...args) {
+  const script = path.join(path.dirname(CLOUD), file);
+  if (!existsSync(script)) throw new Error('OneDesk belum terpasang di laptop ini');
+  if (file === 'pengaturan.py') return void spawn('python3', [script, ...args], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  await promisify(execFile)('python3', [script, ...args], { timeout: 30_000 });
+  return undefined;
 }
