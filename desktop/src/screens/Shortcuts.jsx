@@ -135,6 +135,10 @@ function Automatic({ settings, setSetting, input }) {
       {row('touch', 'Touchpad dari HP', touch, 'phoneInput', settings.phoneInput, { disabled: !input.tool })}
       {row('power', 'Tidurkan dan matikan dari HP', 'HP selalu meminta konfirmasi dulu. Musik, volume dan kunci layar tetap bisa tanpa izin ini.', 'phonePower', settings.phonePower)}
       {row('pause', 'Jeda musik saat ada telepon', 'Musik dan video di laptop berhenti saat HP berdering, lalu lanjut setelah telepon selesai.', 'callPause', settings.callPause !== false)}
+      {linux && row('play', 'Lanjutkan video di HP', 'Video yang dibuka di browser laptop ditawarkan di HP tanpa bunyi. Butuh ekstensi browser Plasma Integration dari KDE.', 'handoff', settings.handoff !== false)}
+      {linux && row('volume', 'Pindahkan headset ke HP saat ada telepon', 'Laptop melepas Buds saat HP berdering, lalu HP menyambungnya sendiri. Musik ikut dijeda. Coba dulu dengan satu panggilan, karena cepatnya tergantung headset dan HP.', 'budsMove', settings.budsMove)}
+      {linux && settings.budsMove && row('monitor', 'Kembali ke laptop setelah selesai', 'Laptop menyambungkan headsetnya lagi setelah telepon ditutup.', 'budsBack', settings.budsBack !== false)}
+      {linux && settings.budsMove && row('mic', 'Jangan pindah saat rapat', 'Selama app lain memakai mikrofon laptop, misalnya Discord.', 'budsMeeting', settings.budsMeeting !== false)}
       {row('battery', 'Kabar baterai HP', 'Notifikasi di laptop saat baterai HP hampir habis atau sudah penuh.', 'battery', battery.enabled, {
         onChange: (v) => setBattery({ enabled: v }),
         below: battery.enabled ? (

@@ -11,6 +11,7 @@
 // POST /file          : isi = byte file, x-name = base64(nama), MAC = HMAC(token, "file:" + x-name + ":" + isi); file dari HP
 // POST /shot          : sama seperti /file dengan MAC "shot:": screenshot HP otomatis (paling besar 25 MB, PNG/JPEG)
 // POST /cloud         : {do, ...}, MAC "cloud:"; daftar, pencarian, gambar kecil, dan potongan berkas OneDesk Cloud (lihat onedesk.js)
+// POST /agent         : {do, ..., at, nonce}, MAC "agent:"; Agent OneDesk dari HP (lihat onedesk.js)
 // POST /cloud-file    : sama seperti /file dengan MAC "cloud-file:"; x-name = base64(JSON {name, folder?, at?, camera?}), masuk ke OneDesk Cloud
 // POST /stream-ok     : {kind}, MAC "stream:"; jawaban "ok" atau alasan (409) sebelum HP membuka aliran
 // POST /stream?kind   : aliran touchpad/mikrofon/kamera, x-id; paket terenkripsi dengan token (lihat stream.js)
@@ -47,7 +48,7 @@ const MAX_CLIP = 4000;
  * Buat server tanpa langsung mendengar.
  * tokenFor(id) mengembalikan token jika perangkat itu terpercaya dan sedang tersambung, selain itu null.
  */
-export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onBt = null, onPc = null, onCloud = null, onCloudFile = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
+export function createNotifyServer({ tokenFor, onNotification, onClipboard = () => {}, onImage = () => {}, takeImage = () => null, onRemote = () => {}, onOpen = () => {}, onEq = null, onBt = null, onPc = null, onCloud = null, onAgent = null, onCloudFile = null, onFile = null, onShot = null, onStream = null, acceptStream = () => null }) {
   const onFileDep = onFile;
   const tokenOf = (id) => (typeof id === 'string' && id ? tokenFor(id) : null);
 
@@ -126,7 +127,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       return;
     }
 
-    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/cloud', '/stream-ok'].includes(url.pathname)) return end(404);
+    if (req.method !== 'POST' || !['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/cloud', '/agent', '/stream-ok'].includes(url.pathname)) return end(404);
     const limit = url.pathname === '/clip-image' ? MAX_IMAGE : MAX_BODY;
     const chunks = [];
     let size = 0;
@@ -142,7 +143,7 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
       const token = tokenOf(id);
       const body = Buffer.concat(chunks);
       // Path ikut di-MAC supaya notifikasi tidak bisa diputar ulang sebagai clipboard
-      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/cloud': 'cloud:', '/stream-ok': 'stream:' }[url.pathname];
+      const prefix = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/cloud': 'cloud:', '/agent': 'agent:', '/stream-ok': 'stream:' }[url.pathname];
       const signed = prefix ? Buffer.concat([Buffer.from(prefix), body]) : body;
       if (!token || !sameMac(req.headers['x-mac'], hmac(token, signed))) return end(403);
       if (url.pathname === '/clip-image') {
@@ -171,9 +172,10 @@ export function createNotifyServer({ tokenFor, onNotification, onClipboard = () 
             .catch(() => end(500));
           return;
         }
-        if (url.pathname === '/cloud') {
-          if (!onCloud || typeof n !== 'object' || n === null) return end(404);
-          Promise.resolve(onCloud(n))
+        if (url.pathname === '/cloud' || url.pathname === '/agent') {
+          const answer = url.pathname === '/agent' ? onAgent : onCloud;
+          if (!answer || typeof n !== 'object' || n === null) return end(404);
+          Promise.resolve(answer(n))
             .then((out) => {
               if (Buffer.isBuffer(out)) res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': out.length }).end(out);
               else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));

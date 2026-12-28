@@ -125,7 +125,7 @@ export function startLan(deps) {
     req.on('error', () => resolve({ status: 502, body: Buffer.alloc(0) }));
     req.end(body);
   });
-  const PREFIX = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/cloud': 'cloud:', '/stream-ok': 'stream:' };
+  const PREFIX = { '/clip': 'clip:', '/clip-image': 'clipimg:', '/remote': 'remote:', '/open': 'open:', '/eq': 'eq:', '/bt': 'bt:', '/pc': 'pc:', '/cloud': 'cloud:', '/agent': 'agent:', '/stream-ok': 'stream:' };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -232,7 +232,7 @@ export function startLan(deps) {
         } else if (['/file', '/shot', '/cloud-file'].includes(env.path)) {
           const nameB64 = String(env.name ?? '');
           out = await forward(id, token, env.path, body, { 'x-name': nameB64 }, `${env.path.slice(1)}:${nameB64}:`);
-        } else if (['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/cloud', '/stream-ok'].includes(env.path)) {
+        } else if (['/notify', '/clip', '/clip-image', '/remote', '/open', '/eq', '/bt', '/pc', '/cloud', '/agent', '/stream-ok'].includes(env.path)) {
           out = await forward(id, token, env.path, body, {}, PREFIX[env.path] ?? '');
         }
         const reply = JSON.stringify({ status: out.status, body: out.body.toString('base64') });

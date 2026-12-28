@@ -106,6 +106,14 @@
           <data android:mimeType="text/plain" />
         </intent-filter>
       </activity-alias>
+      <!-- Tombol Lanjutkan di sini pada tawaran video dari laptop (Continue.kt) -->
+      <activity
+        android:name=".ContinueHere"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:taskAffinity=""
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:exported="false" />
       <!-- Tombol di Setelan Cepat (Laptop.kt) -->
       <service
         android:name=".LockTile"
@@ -146,6 +154,8 @@
       <receiver android:name=".LaptopNearReceiver" android:exported="true">
         <intent-filter><action android:name="android.bluetooth.device.action.ACL_CONNECTED" /></intent-filter>
       </receiver>
+      <!-- Tombol Izinkan dan Tolak di notifikasi Agent (Agent.kt) -->
+      <receiver android:name=".AgentReceiver" android:exported="false" />
       <!-- Catat baterai saat charger dicolok atau dicabut, dan tiap ~15 menit (UsageLog) -->
       <receiver android:name=".UsageReceiver" android:exported="false">
         <intent-filter>

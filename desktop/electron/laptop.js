@@ -26,7 +26,7 @@ export function parsePlayer(name, text) {
   const artist = get('xesam:artist');
   return {
     name, app: name.slice(PREFIX.length).split('.')[0], status,
-    title: String(get('xesam:title') ?? '').slice(0, 200), artist: (Array.isArray(artist) ? artist.join(', ') : String(artist ?? '')).slice(0, 200),
+    url: String(get('xesam:url') ?? '').slice(0, 2000), title: String(get('xesam:title') ?? '').slice(0, 200), artist: (Array.isArray(artist) ? artist.join(', ') : String(artist ?? '')).slice(0, 200),
   };
 }
 
@@ -40,6 +40,21 @@ async function players() {
   return all.filter(Boolean);
 }
 const call = (name, method) => user('call', name, OBJECT, PLAYER, method);
+
+/** Pemutar beserta posisinya dalam detik, untuk Lanjutkan di HP (lihat handoff.js). */
+export async function playersNow() {
+  if (!linux) return [];
+  return Promise.all((await players()).filter((p) => p.url).map(async (p) => ({
+    ...p, position: await user('get-property', p.name, OBJECT, PLAYER, 'Position').then((t) => JSON.parse(t).data / 1e6, () => 0),
+  })));
+}
+export const pausePlayer = (name) => call(name, 'Pause');
+
+/** App lain sedang memakai mikrofon laptop? `check` dari handoff.js. */
+export async function meeting(check) {
+  const ask = (...a) => run('pactl', ['-f', 'json', 'list', ...a], { timeout: 3000, maxBuffer: 8 * 1024 * 1024 }).then((r) => JSON.parse(r.stdout));
+  return check(await ask('source-outputs'), await ask('sources', 'short'));
+}
 
 // ---------- Baterai dan volume ----------
 

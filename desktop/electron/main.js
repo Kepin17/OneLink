@@ -17,6 +17,7 @@ import * as BT from './bluetooth.js';
 import * as PC from './laptop.js';
 import { startBtLink } from './btlink.js';
 import { LAN_PORT, startLan } from './lan.js';
+import { createHandoff, createMove, micBusy, pickVideo } from './handoff.js';
 import { createFeatures } from './features.js';
 import * as OneDesk from './onedesk.js';
 import { BATTERY_FULL, BATTERY_LOW } from './health.js';
@@ -48,11 +49,11 @@ function loadSettings() {
       batteryAlerts: cleanBatteryAlerts(s.batteryAlerts),
       phoneInput: s.phoneInput === true,
       phonePower: s.phonePower === true,
-      callPause: s.callPause !== false,
+      callPause: s.callPause !== false, handoff: s.handoff !== false, budsMove: s.budsMove === true, budsBack: s.budsBack !== false, budsMeeting: s.budsMeeting !== false,
     };
   } catch {
     settings = { lanEnabled: false, mutedApps: [], seamlessClipboard: false, quality: 'seimbang', otpAuto: false, autolock: false, autounlock: false, hotspot: null,
-      eq: { enabled: false, gains: EQ.PRESETS.datar[1] }, batteryAlerts: cleanBatteryAlerts(), phoneInput: false, phonePower: false, callPause: true };
+      eq: { enabled: false, gains: EQ.PRESETS.datar[1] }, batteryAlerts: cleanBatteryAlerts(), phoneInput: false, phonePower: false, callPause: true, handoff: true, budsMove: false, budsBack: true, budsMeeting: true };
   }
   return settings;
 }
@@ -253,7 +254,7 @@ function setSetting(key, value) {
   // Touchpad dari HP mengendalikan laptop: mati secara bawaan
   else if (key === 'phoneInput' && typeof value === 'boolean') s.phoneInput = value;
   // Tidur dan matikan laptop dari HP: mati secara bawaan. Jeda musik saat telepon: menyala secara bawaan
-  else if (['phonePower', 'callPause'].includes(key) && typeof value === 'boolean') s[key] = value;
+  else if (['phonePower', 'callPause', 'handoff', 'budsMove', 'budsBack', 'budsMeeting'].includes(key) && typeof value === 'boolean') s[key] = value;
   // Fitur peka keamanan: semuanya mati secara bawaan dan hanya menyala atas pilihan pengguna
   else if (key === 'lanEnabled' && typeof value === 'boolean') {
     s.lanEnabled = value;
@@ -591,7 +592,8 @@ else {
       tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
       onNotification: async (n) => {
         if (n.call) {
-          callPause.event(n, loadSettings().callPause);
+          const { callPause: hush, budsMove } = loadSettings();
+          callPause.event(n, hush || budsMove);
           return void handleCall(n);
         }
         const skip = await noticeSkip(n);
@@ -632,6 +634,11 @@ else {
         return btState(phone, error);
       },
       onCloud: (request) => OneDesk.cloud(request),
+      onAgent: (request) => {
+        if (!freshPc(request)) throw new Error('Perintah kedaluwarsa. Pastikan jam HP dan laptop sama, lalu coba lagi.');
+        if (request.to === 'video') return handoff.take(loadSettings().handoff);
+        return request.to === 'ask' ? OneDesk.askAi(request) : OneDesk.agent(request);
+      },
       onCloudFile: (f) => OneDesk.cloudPut(f),
       onFile: receiveFile,
       onShot: (f) => features.onShot(f),
@@ -642,9 +649,20 @@ else {
         const u = R.firstUrl(url);
         if (!u) return;
         shell.openExternal(R.withTimestamp(u.toString(), position));
-        new Notification({ title: 'Dibuka dari HP', body: u.hostname }).show();
+        const at = R.withTimestamp(u.toString(), position) !== R.withTimestamp(u.toString(), 0) ? `, mulai ${clock(position)}` : '';
+        new Notification({ title: 'Dilanjutkan dari HP', body: `${u.hostname}${at}` }).show();
       },
     });
+    // Kabar dari Agent OneDesk ke semua HP yang tersambung, masing masing lewat satu jalur saja
+    if (!process.env.ONELINK_SMOKE) {
+      OneDesk.watchAgent(tellPhones);
+      setInterval(() => {
+        const online = onlinePhones().map((p) => p.id).join();
+        if (online !== handoffPhones && online) handoff.again();
+        handoffPhones = online;
+        if (online) handoff.step(loadSettings().handoff).catch(() => {});
+      }, 5000).unref?.();
+    }
     setLanEnabled(loadSettings().lanEnabled);
     if (request) door.run(request);
     if (!process.env.ONELINK_SMOKE) joinOneDeskSound().catch((e) => console.error('Equalizer OneDesk:', e.message));
@@ -762,7 +780,34 @@ async function joinWifi({ ssid, pass }) {
 
 // ---------- Kendali laptop dari HP (laptop.js) ----------
 const freshPc = PC.createFresh();
-const callPause = PC.createCallPause({ pause: PC.pausePlaying, play: PC.resume });
+
+// ---------- Lanjut di perangkat lain (handoff.js) ----------
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const onlinePhones = () => OneDesk.phonesOf([...dev.devices.values()]).filter((p) => p.online);
+/** Kabar ke semua HP yang tersambung, masing masing lewat satu jalur saja */
+function tellPhones(news) {
+  const list = [...dev.devices.values()];
+  for (const p of onlinePhones()) dev.agentNews(OneDesk.pickPhone(list, p.id).serial, news).catch(() => {});
+}
+let handoffPhones = '';
+const handoff = createHandoff({ read: async () => pickVideo(await PC.playersNow()), pause: PC.pausePlayer, tell: tellPhones });
+const buds = createMove({
+  bt: BT, meeting: () => PC.meeting(micBusy),
+  onPhone: async (mac) => {
+    const ask = Promise.all(onlinePhones().map((p) => dev.phoneBluetooth(OneDesk.pickPhone([...dev.devices.values()], p.id).serial)));
+    const lists = await Promise.race([ask, new Promise((r) => { setTimeout(r, 1200, []); })]); // teleponnya sedang berdering, jangan menunggu lama
+    return lists.some((l) => BT.cleanPhone(l)?.some((d) => d.mac === mac && d.connected));
+  },
+  options: () => ({ meeting: loadSettings().budsMeeting, back: loadSettings().budsBack }),
+  // Notifikasi Electron di Linux tidak punya tombol, jadi memakai notify-send, yang menunggu sampai tombolnya ditekan atau notifikasinya hilang
+  told: (name, back) => exec('notify-send', ['-a', 'oneLink', '-A', 'stay=Tetap di laptop', `${name} pindah ke HP`, 'Ada telepon di HP.'], { timeout: 60_000 })
+    .then(({ stdout }) => (stdout.trim() === 'stay' ? back() : undefined)).catch(() => {}),
+});
+// Musik dijeda sebelum headsetnya dilepas dan dilanjutkan setelah headsetnya kembali, supaya tidak tiba tiba berbunyi dari speaker laptop
+const callPause = PC.createCallPause({
+  pause: async () => ({ names: await PC.pausePlaying(), macs: loadSettings().budsMove ? await buds.pause() : [] }),
+  play: async ({ names = [], macs = [] }) => { if (await buds.play(macs)) await PC.resume(names); },
+});
 
 // ---------- Bluetooth laptop dan HP ----------
 /** Keadaan gabungan untuk halaman Sambung dan app HP. `phone`: daftar dari HP, 'noperm', atau null. */

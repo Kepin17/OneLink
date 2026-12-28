@@ -18,7 +18,7 @@ class MainActivity : ReactActivity() {
   }
 
   companion object {
-    /** Layar yang diminta tombol Setelan Cepat ("touchpad"). Dibaca sekali oleh getState. */
+    /** Layar yang diminta tombol Setelan Cepat ("touchpad") atau notifikasi ("links", "agent:ID obrolan"). Dibaca sekali oleh getState. */
     @Volatile var open: String? = null
   }
 

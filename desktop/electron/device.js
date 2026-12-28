@@ -903,6 +903,9 @@ async function sendText(d, action, purpose, fields) {
   return broadcast(d.serial, action, extras);
 }
 
+/** Kabar dari Agent OneDesk untuk HP: {kind: ask|done|gone, id, chat, title, what, text, easy}. */
+export const agentNews = (serial, news) => sendText(trusted(serial), 'AGENT', 'agent', { json: JSON.stringify(news) });
+
 const REPLY_ERRORS = {
   gone: 'Notifikasi sudah tidak ada atau tidak bisa dibalas lagi',
   denied: 'HP menolak: perangkat perlu dicocokkan ulang',

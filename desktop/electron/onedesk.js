@@ -5,8 +5,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import net from 'node:net';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
 /**
@@ -175,8 +177,8 @@ async function askDesk(program, request, timeout = 60_000) {
   job.child.stdin.on('error', () => {}); // programnya mati lebih dulu; galatnya datang dari job
   job.child.stdin.end(JSON.stringify(request));
   const { stdout } = await job.catch((e) => {
-    console.error('OneDesk Cloud:', e.stderr?.toString().trim().split('\n').pop() || e.message);
-    throw new Error('Laptop gagal membaca OneDesk Cloud');
+    console.error(`OneDesk ${path.basename(program)}:`, e.stderr?.toString().trim().split('\n').pop() || e.message);
+    throw new Error(program === CLOUD ? 'Laptop gagal membaca OneDesk Cloud' : 'Laptop gagal menjalankan OneDesk');
   });
   const out = JSON.parse(stdout);
   if (out.problem) throw new Error(out.problem);
@@ -253,4 +255,67 @@ async function cloudProgram(file, ...args) {
   if (file === 'pengaturan.py') return void spawn('python3', [script, ...args], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
   await promisify(execFile)('python3', [script, ...args], { timeout: 30_000 });
   return undefined;
+}
+
+// ---------- Agent di HP ----------
+// Jendela Agent OneDesk membuka soket lokal (app/agen_hp.py). Yang diteruskan dari HP hanya permintaan di bawah ini. Soketnya menolak
+// kata sandi, pemasangan skill, dan semuanya selama pengaturan "Agent on your phone" di OneDesk masih mati.
+
+const AGENT = path.join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'onedesk-agen/hp');
+const AGENT_ASKS = ['list', 'chat', 'send', 'stop', 'answer', 'pick', 'plan'];
+const AGENT_ERRORS = {
+  off: 'Nyalakan dulu di laptop: Pengaturan OneDesk, AI search, Agent on your phone.',
+  gone: 'Sudah dijawab, atau obrolannya sudah tidak ada.',
+  busy: 'Agent masih bersiap. Coba lagi sebentar.',
+  laptop: 'Yang ini hanya bisa dijawab di laptop.',
+};
+
+// ---------- Ask AI di HP ----------
+// Dijawab tanya_hp.py, yang menolak semuanya selama pengaturan "Ask AI on your phone" di OneDesk masih mati.
+
+const askChat = (request) => askDesk(path.join(path.dirname(CLOUD), 'tanya_hp.py'), request, 20_000);
+
+/** Permintaan HP untuk Ask AI: {to: 'ask', do: list|chat|send|stop, ...}. Hanya isian yang dikenal yang diteruskan. */
+export function askAi(request, ask = askChat) {
+  if (!['list', 'chat', 'send', 'stop'].includes(request.do)) return Promise.reject(new Error('Permintaan tidak dikenal'));
+  return ask({ do: request.do, chat: Number(request.chat) || 0, find: String(request.find ?? '').slice(0, 100), text: String(request.text ?? '').slice(0, 8000) });
+}
+
+/** Satu permintaan dari HP. Jawaban yang gagal menjadi galat dengan kalimat untuk ditampilkan di HP. */
+export function agent({ at, nonce, ...request }, door = AGENT, timeout = 10_000) { // eslint-disable-line no-unused-vars
+  if (process.platform !== 'linux' || !AGENT_ASKS.includes(request.do)) return Promise.reject(new Error('Permintaan tidak dikenal'));
+  return new Promise((resolve, reject) => {
+    const link = net.connect(door);
+    let text = '';
+    link.setEncoding('utf8').setTimeout(timeout, () => link.destroy(new Error('Agent di laptop tidak menjawab')));
+    link.on('data', (part) => { text += part; });
+    link.on('error', (e) => reject(e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? new Error('Buka Agent di laptop dulu.') : e));
+    link.on('close', () => {
+      try {
+        const out = JSON.parse(text);
+        if (out.error) reject(new Error(AGENT_ERRORS[out.error] ?? 'Permintaan tidak dikenal'));
+        else resolve(out);
+      } catch { reject(new Error('Agent di laptop tidak menjawab')); }
+    });
+    link.write(`${JSON.stringify(request)}\n`);
+  });
+}
+
+/** Kabar dari Agent selama oneLink terbuka: izin yang menunggu, pekerjaan selesai, dan kabar yang ditarik. Menyambung lagi sendiri. */
+export function watchAgent(onNews, door = AGENT, pause = 5000) {
+  let link = null, timer = null, closed = false;
+  const join = () => {
+    link = net.connect(door);
+    link.on('error', () => {}); // jendela Agent belum dibuka
+    link.on('close', () => { if (!closed) timer = setTimeout(join, pause); });
+    createInterface({ input: link }).on('error', () => {}).on('line', (line) => {
+      try {
+        const news = JSON.parse(line);
+        if (['ask', 'done', 'gone'].includes(news.kind)) onNews(news);
+      } catch { /* baris rusak dilewati */ }
+    });
+    link.write('{"do":"watch"}\n');
+  };
+  if (process.platform === 'linux') join();
+  return () => { closed = true; clearTimeout(timer); link?.destroy(); };
 }

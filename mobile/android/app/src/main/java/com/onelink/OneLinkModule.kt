@@ -262,6 +262,15 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     }
   }
 
+  /** Agent OneDesk di laptop: {do: list|chat|send|stop|answer|pick|plan, ...}. Hasil: JSON, atau {problem} jika gagal. */
+  @ReactMethod
+  fun agent(request: String, promise: Promise) = remoteQueue.execute {
+    val ask = JSONObject(request)
+    val reply = Agent.ask(context, ask)
+    if (ask.has("id") && !reply.has("problem")) Agent.close(context, ask.optString("id"))
+    promise.resolve(reply.toString())
+  }
+
   /**
    * Perangkat Bluetooth laptop dan HP. request: {} untuk membaca, atau {action: connect|disconnect, mac}
    * untuk menyambungkan atau melepas headset di laptop. Daftar perangkat HP ikut dikirim. Hasil seperti eq().

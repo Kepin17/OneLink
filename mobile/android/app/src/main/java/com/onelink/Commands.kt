@@ -81,6 +81,12 @@ object Commands {
         IncomingFiles.record(context, names.split('\n'))
         return "ok"
       }
+      // Kabar dari Agent OneDesk di laptop (lihat Agent.kt)
+      "com.onelink.AGENT" -> {
+        val (json) = verified(store, intent, "agent", "json") ?: return "denied"
+        Agent.receive(context, org.json.JSONObject(json))
+        return "ok"
+      }
       // Angkat panggilan dari laptop (lihat Calls.kt)
       "com.onelink.CALL" -> {
         val (action) = verified(store, intent, "call", "action") ?: return "denied"

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLOUD_PART, cloud, cloudHere, cloudPut, createDoor, hasFace, parseRequest, phonesOf, pickPhone, readFace, soundState, watchSound, writeSound } from './onedesk.js';
+import net from 'node:net';
+import { CLOUD_PART, agent, askAi, cloud, cloudHere, cloudPut, createDoor, hasFace, parseRequest, phonesOf, pickPhone, readFace, soundState, watchAgent, watchSound, writeSound } from './onedesk.js';
 
 const usb = { serial: 'U1', id: 'U1', model: 'Galaxy', status: 'ready', battery: { level: 80, charging: true } };
 const lan = { serial: 'lan:p1', id: 'p1', model: 'Galaxy', status: 'ready', transport: 'lan', battery: { level: 79 } };
@@ -146,4 +147,34 @@ test('halaman Cloud: berkas dibuka lewat alamat dari OneDesk, dan menambah dari 
   for (const what of ['links', 'linkNew', 'linkOff']) await assert.rejects(cloud({ do: what }, ask), /tidak dikenal/);
   await assert.rejects(cloudHere({ do: 'direct' }, act, ask), /tidak dikenal/); // kunci cloud tidak pernah sampai ke tampilan
   await assert.rejects(cloud({ do: 'add', paths: ['/etc/hosts'] }, ask), /tidak dikenal/);
+});
+
+test('Ask AI di HP: hanya permintaan dan isian yang dikenal yang diteruskan', async () => {
+  const asked = [], ask = async (r) => { asked.push(r); return { chats: [] }; };
+  assert.deepEqual(await askAi({ to: 'ask', do: 'list', find: 'x', at: 1, nonce: 'n', path: '/etc' }, ask), { chats: [] });
+  assert.deepEqual(asked, [{ do: 'list', chat: 0, find: 'x', text: '' }]);
+  await assert.rejects(askAi({ do: 'jawab' }, ask), /tidak dikenal/);
+});
+
+test('Agent di HP: permintaan diteruskan, galat menjadi kalimat, dan kabar menyambung lagi', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'onelink-')), door = path.join(dir, 'hp');
+  const news = [], asked = [];
+  await assert.rejects(agent({ do: 'list' }, door), /Buka Agent/);
+  await assert.rejects(agent({ do: 'watch' }, door), /tidak dikenal/); // HP tidak bisa meminta aliran kabarnya
+  const stop = watchAgent((n) => news.push(n), door, 30); // Agent belum dibuka
+  const server = net.createServer((link) => link.on('error', () => {}).once('data', (d) => {
+    const got = JSON.parse(d);
+    if (got.do === 'watch') return link.write('{"kind":"hello"}\nrusak\n{"kind":"ask","id":"a"}\n');
+    asked.push(got);
+    return link.end(got.do === 'list' ? '{"chats":[]}\n' : '{"error":"laptop"}\n');
+  }));
+  await new Promise((r) => { server.listen(door, r); });
+  assert.deepEqual(await agent({ do: 'list', at: 1, nonce: 'x' }, door), { chats: [] });
+  assert.deepEqual(asked, [{ do: 'list' }]);
+  await assert.rejects(agent({ do: 'answer', id: 'a', what: 'allow' }, door), /hanya bisa dijawab di laptop/);
+  for (let i = 0; i < 100 && !news.length; i++) await new Promise((r) => { setTimeout(r, 20); });
+  assert.deepEqual(news, [{ kind: 'ask', id: 'a' }]);
+  stop();
+  server.close();
+  rmSync(dir, { recursive: true });
 });

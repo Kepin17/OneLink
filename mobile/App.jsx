@@ -11,6 +11,8 @@ import { KINDS, SORTS, filesIn, inFolder, kindOf, sortFiles, sortWord } from '..
 import theme from '../shared/theme';
 import { buckets, fmtDuration, summarize } from '../shared/usage';
 import * as ICONS from './icons';
+import { AgentPage } from './Agent';
+import { AskPage } from './Ask';
 import { LinkPanel, LinksPage } from './Links';
 
 const { OneLink } = NativeModules;
@@ -271,20 +273,21 @@ const FEATURES = [
 ];
 
 /** Kepala layar penuh: tombol kembali dan judul. */
-function FullHead({ title, onClose }) {
+export function FullHead({ title, onClose, right }) {
   const { s, c } = useUi();
   return (
     <View style={s.fullHead}>
       <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Selesai" hitSlop={8} style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}>
         <Icon name="back" size={20} tint={c.text} />
       </Pressable>
-      <Text style={s.fullTitle}>{title}</Text>
+      <Text style={[s.fullTitle, s.flex]} numberOfLines={1}>{title}</Text>
+      {right}
     </View>
   );
 }
 
 /** Pemberitahuan singkat di atas halaman, mis. laptop tidak terhubung. */
-function Notice({ text, children }) {
+export function Notice({ text, children }) {
   const { s, c } = useUi();
   return (
     <View style={s.notice}>
@@ -1552,6 +1555,8 @@ export default function App() {
   const [clipMsg, setClipMsg] = useState(null);
   const [presenting, setPresenting] = useState(false);
   const [padOpen, setPadOpen] = useState(false);
+  const [agent, setAgent] = useState(null); // halaman Agent: '' untuk daftarnya, atau ID obrolan
+  const [asking, setAsking] = useState(false); // halaman Ask AI
   const [scanMsg, setScanMsg] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -1627,6 +1632,7 @@ export default function App() {
     const read = () => OneLink.getState().then((st) => {
       setState(st);
       if (st.open === 'touchpad') setPadOpen(true); // dari tombol Setelan Cepat
+      if (st.open?.startsWith('agent:')) setAgent(st.open.slice(6)); // dari notifikasi Agent
       if (st.open === 'links') { setTab('cloud'); setLinks((n) => n + 1); } // dari notifikasi tautan berbagi
     });
     read();
@@ -1724,7 +1730,9 @@ export default function App() {
       <Ui.Provider value={ui}>
       <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
         {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} />
-          : padOpen && paired ? <Touchpad onClose={() => setPadOpen(false)} online={online || link === 'unknown'} /> : (
+          : padOpen && paired ? <Touchpad onClose={() => setPadOpen(false)} online={online || link === 'unknown'} />
+          : asking && paired ? <AskPage onClose={() => setAsking(false)} online={online || link === 'unknown'} />
+          : agent !== null && paired ? <AgentPage key={agent} first={agent} onClose={() => setAgent(null)} online={online || link === 'unknown'} /> : (
         <>
         <ScrollView key={tab} ref={scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {/* Cari HP: kartu biru penuh, karena perlu ditanggapi sekarang */}
@@ -1860,6 +1868,12 @@ export default function App() {
               <Rise delay={40} style={s.grid}>
                 <Tile icon="play" title="Presentasi" hint="Slide dan laser" disabled={!online} onPress={() => setPresenting(true)} />
                 <Tile icon="touch" title="Touchpad" hint="Dan keyboard" disabled={!online} onPress={() => setPadOpen(true)} />
+              </Rise>
+              <Rise delay={50}>
+                <Card style={s.list}>
+                  <Row first icon="chat" title="Ask AI" hint="Riwayat yang sama dengan laptop" disabled={!online} onPress={() => setAsking(true)} />
+                  <Row icon="spark" title="Agent" hint="Lihat pekerjaannya, balas, dan beri izin" disabled={!online} onPress={() => setAgent('')} />
+                </Card>
               </Rise>
               <Rise delay={60}><Equalizer online={online} /></Rise>
               <Rise delay={80}><MicCam state={state} online={online} /></Rise>
