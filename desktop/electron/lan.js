@@ -74,6 +74,7 @@ export function parsePub(b64) {
  *  - onPairRequest({phoneId, model, code}): tampilkan kode di laptop; jawabannya lewat answer(phoneId, ok)
  *  - onPaired({phoneId, model, token, address}): simpan HP yang baru dicocokkan
  *  - onSeen({phoneId, address}): HP tepercaya menghubungi lewat WiFi (untuk status Tersambung)
+ *  - onProof({phoneId}): isi dari HP itu benar terbuka dengan tokennya
  *  - onState({phoneId, state}): baterai dan keadaan lain dari HP
  *  - onScreen({phoneId, packet}): satu paket video mirroring (sudah dibuka)
  *  - onStream({phoneId, kind, packet}) dan acceptStream(phoneId, kind): aliran touchpad, mikrofon, kamera (stream.js)
@@ -213,6 +214,7 @@ export function startLan(deps) {
       // 5. Semua lainnya: amplop terenkripsi berisi {path, body(base64), name?}
       if (req.method === 'POST' && url.pathname === '/lan/x') {
         const env = JSON.parse(open(key, await readBody(req, MAX_ENVELOPE), 'up'));
+        deps.onProof?.({ phoneId: id });
         const body = Buffer.from(String(env.body ?? ''), 'base64');
         let out = { status: 404, body: Buffer.alloc(0) };
         if (env.path === '/lan/result') {

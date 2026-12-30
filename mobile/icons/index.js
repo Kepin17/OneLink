@@ -59,3 +59,6 @@ export { default as list } from './list.png';
 export { default as share } from './share.png';
 export { default as circle } from './circle.png';
 export { default as picked } from './picked.png';
+export { default as watch } from './watch.png';
+export { default as flip } from './flip.png';
+export { default as unlock } from './unlock.png';

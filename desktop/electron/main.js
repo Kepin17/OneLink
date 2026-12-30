@@ -17,6 +17,7 @@ import * as BT from './bluetooth.js';
 import * as PC from './laptop.js';
 import { startBtLink } from './btlink.js';
 import { LAN_PORT, startLan } from './lan.js';
+import { createAgentNews } from './agentnews.js';
 import { createHandoff, createMove, micBusy, pickVideo } from './handoff.js';
 import { createFeatures } from './features.js';
 import * as OneDesk from './onedesk.js';
@@ -118,6 +119,7 @@ function setLanEnabled(on) {
       onPaired: (p) => dev.lanPaired(p),
       onPairDone: ({ ok }) => send('lan-code-done', { ok }),
       onSeen: (p) => dev.lanSeen(p),
+      onProof: (p) => dev.lanProof(p),
       onState: (p) => dev.lanState(p),
       onScreen: (p) => lanScreen(p),
       onStream: ({ phoneId, kind, packet }) => features?.onStream({ deviceId: phoneId, kind, packet }),
@@ -589,7 +591,8 @@ else {
     dev.watchSessions((sessions, error) => send('sessions', { sessions, error }));
     startNotifyServer({
       port: dev.PORT,
-      tokenFor: (id) => (dev.trustedById(id) ? dev.getToken(id) : null),
+      // HP yang diputuskan masih boleh meminta disambungkan lagi (onPc)
+      tokenFor: (id) => (dev.trustedById(id) || dev.pausedById(id) ? dev.getToken(id) : null),
       onNotification: async (n) => {
         if (n.call) {
           const { callPause: hush, budsMove } = loadSettings();
@@ -620,11 +623,13 @@ else {
       takeImage: dev.takeImage,
       onRemote: handleRemote,
       onEq: ({ patch }) => setEq(patch),
-      onPc: async ({ action, value, at, nonce }) => {
+      onPc: async ({ deviceId, action, value, at, nonce }) => {
         const power = loadSettings().phonePower;
         let error = null;
         if (action !== undefined) {
           if (!freshPc({ at, nonce })) error = 'Perintah kedaluwarsa. Pastikan jam HP dan laptop sama, lalu coba lagi.';
+          else if (LINK[action]) await LINK[action](deviceId).catch((e) => { error = e.message; });
+          else if (!dev.trustedById(deviceId)) error = 'Sambungan sedang diputuskan';
           else await PC.perform({ action, value }, { power, lock: () => dev.sessionLock(true) }).catch((e) => { error = e.message; });
         }
         return PC.state(power, error);
@@ -660,6 +665,7 @@ else {
         const online = onlinePhones().map((p) => p.id).join();
         if (online !== handoffPhones && online) handoff.again();
         handoffPhones = online;
+        agentNews.again();
         if (online) handoff.step(loadSettings().handoff).catch(() => {});
       }, 5000).unref?.();
     }
@@ -784,11 +790,20 @@ const freshPc = PC.createFresh();
 // ---------- Lanjut di perangkat lain (handoff.js) ----------
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const onlinePhones = () => OneDesk.phonesOf([...dev.devices.values()]).filter((p) => p.online);
-/** Kabar ke semua HP yang tersambung, masing masing lewat satu jalur saja */
-function tellPhones(news) {
-  const list = [...dev.devices.values()];
-  for (const p of onlinePhones()) dev.agentNews(OneDesk.pickPhone(list, p.id).serial, news).catch(() => {});
-}
+/** Kabar ke semua HP yang tersambung, masing masing lewat satu jalur saja. "gone" yang belum sampai dikirim lagi (agentnews.js). */
+const agentNews = createAgentNews({
+  phones: () => onlinePhones().map((p) => ({ key: p.name, id: p.id })),
+  send: (id, news) => dev.agentNews(OneDesk.pickPhone([...dev.devices.values()], id).serial, news),
+});
+const tellPhones = (news) => { agentNews.tell(news); };
+
+// Diputuskan, disambungkan, atau dilupakan dari HP atau jam. Ini bukan pengguna yang menjauh, jadi kunci otomatis ditahan sampai HP tersambung lagi.
+const LINK = {
+  pause: async (id) => { dev.pause(id); lockState = { held: true }; },
+  resume: (id) => dev.resume(id),
+  // Dijalankan setelah jawabannya terkirim, karena melupakan juga menutup jalur jawaban itu
+  forget: async (id) => { const serial = dev.serialById(id); lockState = { held: true }; if (serial) setTimeout(() => { api.forget(serial).catch(() => {}); }, 400); },
+};
 let handoffPhones = '';
 const handoff = createHandoff({ read: async () => pickVideo(await PC.playersNow()), pause: PC.pausePlayer, tell: tellPhones });
 const buds = createMove({

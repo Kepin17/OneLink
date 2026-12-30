@@ -14,6 +14,7 @@ import * as ICONS from './icons';
 import { AgentPage } from './Agent';
 import { AskPage } from './Ask';
 import { LinkPanel, LinksPage } from './Links';
+import { WatchPage, WatchRow, WatchSheet } from './Watch';
 
 const { OneLink } = NativeModules;
 
@@ -113,7 +114,7 @@ export function Act({ title, onPress, color }) {
 }
 
 /** Sakelar nyala dan mati. */
-function Switch({ value, onChange, disabled, label }) {
+export function Switch({ value, onChange, disabled, label }) {
   const { c } = useUi();
   return (
     <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: Boolean(value), disabled: Boolean(disabled) }} disabled={disabled} hitSlop={10}
@@ -1556,6 +1557,7 @@ export default function App() {
   const [presenting, setPresenting] = useState(false);
   const [padOpen, setPadOpen] = useState(false);
   const [agent, setAgent] = useState(null); // halaman Agent: '' untuk daftarnya, atau ID obrolan
+  const [watch, setWatch] = useState(false); // halaman Jam
   const [asking, setAsking] = useState(false); // halaman Ask AI
   const [scanMsg, setScanMsg] = useState(null);
   const [scanning, setScanning] = useState(false);
@@ -1622,6 +1624,13 @@ export default function App() {
     setChecking(false);
   };
 
+  // Laptop yang diputuskan dari jam: sambungkan lagi
+  const resumeLaptop = async () => {
+    setChecking(true);
+    await OneLink.laptopLink('resume');
+    await checkNow();
+  };
+
   const sendClipboard = async () => {
     setClipMsg('Mengirim…');
     const r = await OneLink.sendClipboard();
@@ -1633,6 +1642,7 @@ export default function App() {
       setState(st);
       if (st.open === 'touchpad') setPadOpen(true); // dari tombol Setelan Cepat
       if (st.open?.startsWith('agent:')) setAgent(st.open.slice(6)); // dari notifikasi Agent
+      if (st.open === 'watch') setWatch(true); // dari notifikasi jam
       if (st.open === 'links') { setTab('cloud'); setLinks((n) => n + 1); } // dari notifikasi tautan berbagi
     });
     read();
@@ -1703,6 +1713,7 @@ export default function App() {
     rejected: ['Ditolak laptop', c.bad],
     unknown: ['Memeriksa…', c.muted],
     unpaired: ['Belum dipasangkan', c.muted],
+    paused: ['Diputuskan', c.muted],
   };
   const [statusText, statusColor] = STATUS[link] ?? STATUS.unknown;
   // Izin yang relevan: Debug USB hanya untuk mode Debug aktif
@@ -1718,18 +1729,20 @@ export default function App() {
     offline: 'Mati, oneLink tertutup, atau jaringannya terputus. Status berubah sendiri begitu laptop terjangkau lagi.',
     rejected: 'Laptop menjawab, tapi tidak mengenali HP ini. Cocokkan ulang dari laptop: Sambung, lalu Cocokkan kode.',
     unknown: 'Memeriksa sambungan…',
+    paused: 'Pencocokannya tetap tersimpan. Tidak ada yang dikirim ke laptop sampai kamu menyambungkannya lagi.',
     unpaired: mode === 'lan' ? 'Tiga langkah, tanpa kabel dan tanpa Opsi Pengembang.' : 'Tiga langkah, lewat kabel USB atau debug nirkabel.',
   };
   const step = (n) => <View style={s.step}><Text style={s.stepText}>{n}</Text></View>;
 
-  const offlineBand = paired && !online && link !== 'unknown' ? <Notice text="Laptop tidak terhubung. Fitur di sini aktif lagi begitu tersambung." /> : null;
+  const offlineBand = paired && !online && link !== 'unknown' ? <Notice text={link === 'paused' ? 'Sambungan ke laptop sedang diputuskan. Sambungkan lagi dari Beranda.' : 'Laptop tidak terhubung. Fitur di sini aktif lagi begitu tersambung.'} /> : null;
 
   return (
     <SafeAreaProvider>
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={c.window} />
       <Ui.Provider value={ui}>
       <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
-        {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} />
+        {watch ? <WatchPage onClose={() => setWatch(false)} link={link} />
+          : presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} />
           : padOpen && paired ? <Touchpad onClose={() => setPadOpen(false)} online={online || link === 'unknown'} />
           : asking && paired ? <AskPage onClose={() => setAsking(false)} online={online || link === 'unknown'} />
           : agent !== null && paired ? <AgentPage key={agent} first={agent} onClose={() => setAgent(null)} online={online || link === 'unknown'} /> : (
@@ -1741,7 +1754,7 @@ export default function App() {
               <Icon name="bell" size={26} tint={c.onAccent} />
               <View style={s.flex}>
                 <Text style={s.alertTitle}>HP ini sedang dicari</Text>
-                <Text style={s.alertHint}>Berbunyi 30 detik dari laptop.</Text>
+                <Text style={s.alertHint}>Berbunyi 30 detik, dicari dari laptop atau jam.</Text>
               </View>
               <Button kind="inverse" title="Hentikan" onPress={() => OneLink.stopRing()} />
             </Rise>
@@ -1767,6 +1780,8 @@ export default function App() {
                 <Text style={[s.hint, s.center]}>{LINK_TEXT[link] ?? LINK_TEXT.unknown}</Text>
                 {link === 'offline' || link === 'rejected' ? (
                   <View style={{ marginTop: 14 }}><Button title={checking ? 'Memeriksa…' : 'Cek sekarang'} onPress={checking ? undefined : checkNow} /></View>
+                ) : link === 'paused' ? (
+                  <View style={{ marginTop: 14 }}><Button title={checking ? 'Menyambungkan…' : 'Sambungkan'} onPress={checking ? undefined : resumeLaptop} /></View>
                 ) : null}
               </Rise>
 
@@ -1901,6 +1916,7 @@ export default function App() {
                   ) : null}
                 </Card>
               </Rise>
+              <Rise delay={35}><Card style={s.list}><WatchRow onPress={() => setWatch(true)} /></Card></Rise>
               <Rise delay={50}>
                 <Card style={s.list}>
                   <Row first icon="picture" title="Screenshot otomatis"
@@ -2007,6 +2023,7 @@ export default function App() {
             </Rise>
           </View>
         )}
+        {sheetCode ? null : <WatchSheet />}
       </SafeAreaView>
       </Ui.Provider>
     </SafeAreaProvider>

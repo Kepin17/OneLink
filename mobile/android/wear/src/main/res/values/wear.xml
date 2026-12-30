@@ -1,0 +1,6 @@
+<resources>
+    <!-- HP mencari jam yang punya oneLink lewat nama ini -->
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>onelink_watch</item>
+    </string-array>
+</resources>

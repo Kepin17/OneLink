@@ -77,6 +77,16 @@ Mirroring dan kontrol HP Android dari desktop (Linux dan Windows), lewat kabel U
 66. **Ask AI di HP** (tab Remote, **Ask AI**, Linux dengan OneDesk): riwayat yang sama dengan Ask AI di laptop, pencarian obrolan, dan pertanyaan baru yang jawabannya muncul bertahap. Nyalakan dulu di Pengaturan OneDesk, AI search, **Ask AI on your phone**.
 67. **Lanjutkan video di HP** (Linux): video yang dibuka di browser laptop muncul di HP sebagai satu notifikasi tanpa bunyi. **Lanjutkan di sini** menjeda videonya di laptop dan membukanya di HP dari detik yang sama. Butuh ekstensi browser Plasma Integration dari KDE. Bisa dimatikan di Pintasan. Arah sebaliknya: **Bagikan**, lalu **Buka di laptop**.
 68. **Pindahkan headset ke HP saat ada telepon** (Linux, mati secara bawaan, halaman Pintasan): laptop melepas headset saat HP berdering, lalu mengambilnya lagi setelah telepon selesai. Tidak berpindah selama app lain memakai mikrofon laptop. Cepatnya tergantung headset dan HP, karena Android tidak mengizinkan app menyambungkan headset.
+69. **oneLink di jam Wear OS** (Samsung Galaxy Watch, Google Pixel Watch, Xiaomi Watch, dan jam lain dengan Wear OS 3 ke atas): dicocokkan dengan HP lewat kode 6 digit di kedua layar. Halaman **Jam** di HP (tab Atur) menampilkan gambar jam menurut bentuknya. Cara memasangnya ada di [Jam Wear OS](#jam-wear-os).
+    - **Kamera**: jam menjadi rana untuk kamera HP. Foto atau video, kamera depan atau belakang, dan delay 0 sampai 30 detik lewat tombol atau bezel. Hasilnya masuk galeri di `DCIM/oneLink`. Android tidak mengizinkan app membuka kamera dari latar, jadi HP menampilkan notifikasi yang perlu diketuk sekali, kecuali oneLink sedang terbuka.
+    - **Presentasi**: putar pergelangan ke luar dua kali dengan cepat untuk slide berikutnya, ke dalam dua kali untuk sebelumnya. Gerakan baru dihitung jika diapit diam, empat ayunannya berselang arah, dan kekuatannya mirip, jadi gerakan tangan biasa saat bicara tidak ikut terbaca. Kekuatannya dipelajari lewat kalibrasi tiga putaran, kepekaannya bisa diatur, dan gerakan bisa dikunci dengan satu ketukan. **Laser** adalah sakelar: selama menyala, titik merah mengikuti arah tangan dan putaran pergelangan tidak mengganti slide.
+    - **Laptop**: musik, volume lewat bezel atau crown, dan kunci laptop (Linux).
+    - **Cari HP**, juga saat HP senyap dan oneLink tertutup.
+    - **Agent**: permintaan izin dari Agent OneDesk tampil di jam. **Izinkan** hanya ada untuk perintah yang terbaca utuh, dan hanya saat jam dipakai dan tidak terkunci. Dijawab di laptop, HP, atau jam, kabarnya hilang di semuanya, juga di perangkat yang sempat terputus.
+    - **HP tertinggal**: jam bergetar saat sambungannya putus. Diam saat HP sedang dicas, dan bisa didiamkan. Tanpa izin lokasi, jadi HP yang mati juga terbaca sebagai tertinggal.
+    - **Bahasa** mengikuti perangkat: Indonesia jika jam atau HP berbahasa Indonesia, selain itu Inggris. Berlaku di jam, watch face, notifikasi dari jam, dan halaman Jam di HP. Halaman lain di HP masih berbahasa Indonesia. Kalimatnya di `Words.kt` dan `mobile/words.js`.
+    - **Perangkat**: ketuk status di beranda jam untuk memutuskan HP atau laptop. **Putuskan** menyimpan pencocokannya dan **Sambungkan** mengembalikannya. **Lupakan perangkat** menghapusnya, jadi perlu kode baru. Laptop tidak mengunci diri karena diputuskan.
+70. **Watch face OneDesk** (Wear OS 5 ke atas): dua gaya, **Tumpuk** dan **Cincin baterai**, dengan baterai laptop dan HP, dan lima warna. Keduanya punya versi redup untuk always-on display. Tekan lama watch face untuk mengubahnya. Angka baterai laptop yang lebih lama dari 45 menit disembunyikan.
 
 Fitur 34 sampai 39 berjalan di kedua mode (Debug aktif dan Tanpa debug). Mikrofon dan webcam harus dinyalakan dari app HP yang sedang terbuka, karena Android melarang mikrofon dan kamera dimulai dari latar.
 
@@ -106,6 +116,7 @@ Catatan tampilan:
 5. Agent di HP: halamannya `mobile/Agent.jsx`, notifikasi dan permintaannya `Agent.kt`, dan sambungan ke OneDesk di `agent` dan `watchAgent` di `desktop/electron/onedesk.js`.
 6. Ask AI di HP: halamannya `mobile/Ask.jsx`, dan sambungan ke OneDesk di `askAi` di `desktop/electron/onedesk.js`.
 7. Lanjut di perangkat lain: aturannya di `desktop/electron/handoff.js`, dan notifikasi HPnya di `Continue.kt`.
+8. Jam Wear OS: app jam di `mobile/android/wear` (layarnya `Screens.kt`, sambungannya `Phone.kt`, gerakannya `Twist.kt` dan `Pointer.kt`), sisi HP di `WatchHub.kt`, `WatchCamera.kt`, `RingService.kt`, dan `mobile/Watch.jsx`, dan aturan yang dipakai keduanya di `mobile/android/watchlink`. Watch face di `mobile/android/watchface`. Setelah mengubah warna atau ikon di `shared/`, jalankan juga `node scripts/wear-look.mjs` di folder `desktop`. Gambar jam di HP adalah gambar umum buatan sendiri, dari kotak dan lingkaran, bukan foto atau logo merek.
 
 ## Yang dibutuhkan
 
@@ -144,6 +155,53 @@ Untuk WiFi tanpa kabel (Android 11 ke atas), pakai form **Tanpa kabel**. Jika su
 
 Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, Video, dan Unduhan.
 
+## Jam Wear OS
+
+Butuh jam dengan Wear OS 3 ke atas yang sudah dipasangkan ke HP Android lewat app bawaannya (Galaxy Wearable, Pixel Watch, Mi Fitness). iPhone tidak bisa. Watch face butuh Wear OS 5 ke atas.
+
+Bangun ketiga APK, lalu pasang `app` ke HP dan dua lainnya ke jam. Ketiganya harus ditandatangani kunci yang sama, kalau tidak jam dan HP tidak bisa saling menemukan.
+
+```bash
+cd mobile/android && ./gradlew :app:assembleRelease :wear:assembleRelease :watchface:assembleRelease
+```
+
+Hasilnya di `app`, `wear`, dan `watchface`, masing masing di `build/outputs/apk/release/`.
+
+**Galaxy Watch Ultra, dan Galaxy Watch lain:**
+
+1. Di jam: Pengaturan, Tentang jam, Informasi perangkat lunak, lalu ketuk Versi perangkat lunak lima kali.
+2. Kembali ke Pengaturan, Opsi pengembang. Nyalakan **ADB debugging**, matikan WiFi otomatis (**Turn off automatic Wi-Fi**), sambungkan jam ke WiFi yang sama dengan laptop, lalu nyalakan **Wireless debugging**.
+3. Di Wireless debugging, buka **Pair new device**. Jalankan di laptop dengan alamat dan kode yang tampil:
+
+```bash
+adb pair ALAMAT:PORT_PAIRING
+```
+
+4. Kembali satu layar, lalu pakai alamat dan port yang tampil di Wireless debugging:
+
+```bash
+adb connect ALAMAT:PORT
+```
+
+```bash
+adb -s ALAMAT:PORT install wear/build/outputs/apk/release/wear-release.apk
+```
+
+```bash
+adb -s ALAMAT:PORT install watchface/build/outputs/apk/release/watchface-release.apk
+```
+
+5. Matikan lagi Wireless debugging setelah selesai, karena boros baterai.
+6. Buka oneLink di jam, tekan **Mulai**, lalu cocokkan kodenya di HP. Untuk watch face, tekan lama layar jam, geser sampai pilihan tambah, dan pilih **OneDesk**.
+
+**Emulator:** di Android Studio, Device Manager, buat jam Wear OS dan HP Android 11 ke atas dengan Play Store, lalu pilih **Pair Wearable** di menu HP. Pasang APK dengan `adb -s emulator-XXXX install`. Kamera, gerakan, dan getaran hanya bisa dinilai di perangkat asli.
+
+Batasannya:
+
+- Tombol Quick di Galaxy Watch Ultra dan tombol Home milik sistem, jadi oneLink tidak bisa memakainya. Jam yang menyediakan tombol tambahan untuk app memakainya sebagai rana dan ganti slide.
+- Slide, laser, dan kendali laptop lewat HP, jadi HP harus tersambung ke laptop.
+- Always-on di dalam app oneLink mengikuti Wear OS 6. Di versi sebelumnya jam kembali ke watch face saat layarnya redup, tetapi gerakan presentasi tetap terbaca.
+
 ## Keamanan
 
 1. Fitur terkunci sampai kode dicocokkan di kedua perangkat. Kode berlaku 60 detik (WiFi 90 detik), dengan hitung mundur di kedua layar.
@@ -166,6 +224,8 @@ Hasil screenshot, rekaman, dan unduhan ada di folder `oneLink` di dalam Gambar, 
 17. Agent di HP hanya meneruskan permintaan yang dikenal, dan setiap permintaan membawa waktu serta nilai acak sekali pakai. OneDesk yang memutuskan apa yang boleh dijawab dari HP. Tombol **Izinkan** di notifikasi hanya ada untuk permintaan yang pendek dan jelas, dan HP yang terkunci harus dibuka dulu (Android 12 ke atas). Di Android yang lebih lama tombolnya hanya **Tolak**.
 18. Ask AI di HP memakai pengaman yang sama. Kunci API dan isi lampiran tidak pernah dikirim ke HP.
 19. Video yang ditawarkan ke HP hanya alamat web dari ekstensi browser, dan hanya dikirim ke HP yang sudah dicocokkan.
+20. Jam dan HP mencocokkan kode dengan cara yang sama seperti HP dan laptop (ECDH P-256, berlaku 90 detik), dan token baru dipakai setelah keduanya menekan Cocok. Setiap pesan lalu dienkripsi AES-256-GCM dan bernomor, jadi rekamannya tidak bisa dikirim ulang. Jam tidak memegang token laptop: perintahnya diperiksa HP dulu, dan mematikan laptop tidak bisa dari jam. Jawaban Agent terikat ke ID permintaannya, jadi ketukan yang terlambat tidak pernah menyetujui permintaan lain.
+21. Laptop yang diputuskan menolak semua permintaan dari HP itu kecuali disambungkan lagi dengan token yang sama.
 
 Izin di HP: SMS butuh izin SMS (dan Kontak untuk nama pengirim) lewat tombol **Izinkan SMS** di app. Pop-up panggilan memakai akses notifikasi yang sama dengan fitur notifikasi. Tolak dan Bisukan memakai tombol keras Android lewat adb, jadi tidak butuh izin telepon; di beberapa HP tombol Tolak bisa tidak berlaku. Cari HP tidak terdengar jika mode Jangan Ganggu juga memblokir alarm. Tombol **Angkat** butuh izin Angkat panggilan di app HP; tanpa izin itu oneLink mencoba tombol keras Android. Dengarkan di laptop memakai sumber suara panggilan scrcpy, yang ditolak oleh sebagian HP. Menyalakan hotspot bisa memutus sambungan WiFi adb HP, dan USB tethering bisa memutus adb kabel sebentar.
 
@@ -210,6 +270,12 @@ cd desktop && npm test
 ```
 
 `npm test` juga memeriksa sintaks semua file desktop (termasuk nama yang dideklarasikan dua kali) dan membuka aplikasi Electron sungguhan sekali untuk memastikan tidak crash saat mulai. Di Linux tanpa layar, uji buka aplikasi memakai `xvfb-run` jika ada, dan dilewati jika tidak.
+
+Gerakan, laser, pencocokan, dan aturan Agent di jam diuji tanpa jam. Gerakannya buatan komputer, bukan rekaman dari pergelangan tangan, jadi kepekaannya tetap perlu dicoba di jam asli:
+
+```bash
+cd mobile/android && ./gradlew :wear:cekJam
+```
 
 ## Unduhan
 

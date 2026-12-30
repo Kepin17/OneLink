@@ -1,0 +1,61 @@
+// Bahasa halaman Jam mengikuti HP: Indonesia jika HP berbahasa Indonesia, selain itu Inggris. Sama seperti Words.kt di
+// mobile/android/watchlink, kalimat Indonesia menjadi kuncinya. Halaman lain di app HP masih berbahasa Indonesia saja.
+import { I18nManager } from 'react-native';
+
+export const indonesian = (id = I18nManager.getConstants().localeIdentifier) => !id || /^(id|in)\b/i.test(id.replace('_', '-'));
+
+/** Kalimat dalam bahasa HP. %s diisi args sesuai urutan. */
+export const tr = (text, ...args) => { let i = 0; return (indonesian() ? text : english[text] ?? text).replace(/%s/g, () => String(args[i++] ?? '')); };
+
+export const english = {
+  'baru saja': 'just now',
+  '%s menit lalu': '%s min ago',
+  '%s jam lalu': '%s hr ago',
+  '%s hari lalu': '%s days ago',
+  'Lupakan jam ini?': 'Forget this watch?',
+  'Untuk menyambung lagi, kodenya perlu dicocokkan dari awal.': 'To connect again, you’ll need to match a new code.',
+  Batal: 'Cancel',
+  Lupakan: 'Forget',
+  'Diputuskan dari jam. Sambungkan lagi dari jam.': 'Disconnected from the watch. Reconnect from the watch.',
+  Tersambung: 'Connected',
+  'Tersambung, baterai %s%': 'Connected, battery %s%',
+  'Tidak terjangkau': 'Out of reach',
+  'Tidak terjangkau, terakhir %s': 'Out of reach, last seen %s',
+  Diputuskan: 'Disconnected',
+  Kamera: 'Camera',
+  'Untuk foto dan video dari jam': 'For photos and videos from the watch',
+  Mikrofon: 'Microphone',
+  'Supaya video dari jam bersuara': 'So videos from the watch have sound',
+  Notifikasi: 'Notifications',
+  'Untuk membuka kamera dan mencocokkan jam': 'To open the camera and pair the watch',
+  Kembali: 'Back',
+  Jam: 'Watch',
+  'Hubungkan jam': 'Connect a watch',
+  'Samsung Galaxy Watch, Google Pixel Watch, Xiaomi Watch, dan jam lain dengan Wear OS.': 'Samsung Galaxy Watch, Google Pixel Watch, Xiaomi Watch, and other Wear OS watches.',
+  'Kamera dari jam': 'Camera from the watch',
+  'Buka Kamera di jam, ketuk notifikasi di HP ini, lalu taruh HP dan potret dari jam.': 'Open Camera on the watch, tap the notification on this phone, then set the phone down and shoot from the watch.',
+  'Presentasi dari jam': 'Present from the watch',
+  'Slide dan laser lewat HP ini ke laptop.': 'Slides and laser go through this phone to the laptop.',
+  'Butuh laptop yang tersambung ke HP ini.': 'Needs a laptop connected to this phone.',
+  'Cari HP dari jam': 'Find phone from the watch',
+  'Berbunyi 30 detik, juga saat senyap.': 'Rings for 30 seconds, even on silent.',
+  'Ingatkan kalau HP tertinggal': 'Remind me if I leave my phone',
+  'Jam bergetar saat sambungannya putus. Diam saat HP sedang dicas.': 'The watch buzzes when the connection drops. Quiet while the phone is charging.',
+  'Diam di dekat laptop': 'Quiet near the laptop',
+  'Tidak bergetar kalau HP terakhir tersambung ke laptop.': 'No buzz if the phone was last connected to the laptop.',
+  Izin: 'Permissions',
+  '%s dari %s aktif': '%s of %s on',
+  Izinkan: 'Allow',
+  'Lupakan jam': 'Forget watch',
+  'Sambungkan jam ke HP ini lewat app bawaannya, misalnya Galaxy Wearable.': 'Pair the watch with this phone in its own app, such as Galaxy Wearable.',
+  'Pasang oneLink di jam, buka, lalu tekan Mulai.': 'Install oneLink on the watch, open it, and tap Start.',
+  'Cocokkan kode yang tampil di jam dan HP.': 'Match the code shown on the watch and the phone.',
+  'Sama dengan angka\ndi %s?': 'Same as the code\non %s?',
+  jam: 'the watch',
+  'Berlaku %s': 'Valid for %s',
+  'Tidak cocok': 'No match',
+  Cocok: 'Match',
+  'Tekan Cocok di jam juga.': 'Tap Match on the watch too.',
+  'Jam Wear OS': 'Wear OS watch',
+  'Kamera, presentasi, dan Cari HP dari pergelangan tangan.': 'Camera, presenting, and Find phone from your wrist.',
+};

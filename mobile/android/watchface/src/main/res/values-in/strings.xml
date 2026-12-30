@@ -1,0 +1,14 @@
+<resources>
+    <string name="watch_face_name">OneDesk</string>
+    <string name="gaya">Gaya</string>
+    <string name="gaya_tumpuk">Tumpuk</string>
+    <string name="gaya_cincin">Cincin baterai</string>
+    <string name="aksen">Warna</string>
+    <string name="warna_biru">Biru</string>
+    <string name="warna_nila">Nila</string>
+    <string name="warna_toska">Toska</string>
+    <string name="warna_tembaga">Tembaga</string>
+    <string name="warna_grafit">Grafit</string>
+    <string name="baterai_laptop">Baterai laptop</string>
+    <string name="baterai_hp">Baterai HP</string>
+</resources>

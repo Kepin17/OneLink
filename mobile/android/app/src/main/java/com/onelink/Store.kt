@@ -8,7 +8,13 @@ import javax.crypto.spec.SecretKeySpec
 class Store(context: Context) {
   private val prefs = context.getSharedPreferences("onelink", Context.MODE_PRIVATE)
 
-  val token: String? get() = prefs.getString("token", null)
+  /** Kosong juga selama sambungan diputuskan (paused), jadi semua fitur ke laptop ikut berhenti tanpa diubah satu per satu. */
+  val token: String? get() = if (paused) null else prefs.getString("token", null)
+  val hasToken: Boolean get() = prefs.contains("token")
+  /** Laptop diputuskan dari jam atau HP. Pencocokannya tetap tersimpan, dan tidak menyambung sendiri. */
+  var paused: Boolean
+    get() = prefs.getBoolean("paused", false).also { off = it }
+    set(v) { prefs.edit().putBoolean("paused", v).apply(); off = v }
   val deviceId: String? get() = prefs.getString("id", null)
   val rejected: Boolean get() = prefs.getBoolean("rejected", false)
 
@@ -33,7 +39,7 @@ class Store(context: Context) {
   /** Simpan laptop yang dicocokkan lewat WiFi. */
   fun pairedLan(token: String, host: String, port: Int, name: String) {
     prefs.edit().putString("token", token).putString("id", lanId).putString("lanHost", host).putInt("lanPort", port)
-      .putString("lanName", name).putString("mode", "lan").remove("code").remove("rejected").apply()
+      .putString("lanName", name).putString("mode", "lan").remove("code").remove("rejected").remove("paused").apply()
   }
 
   /** Alamat laptop berubah (DHCP): perbarui dari hasil Cari laptop. */
@@ -56,7 +62,7 @@ class Store(context: Context) {
   fun answer(match: Boolean) {
     if (pendingCode == null) return
     val edit = prefs.edit()
-    if (match) edit.putString("token", prefs.getString("newToken", null)).putString("id", prefs.getString("newId", null))
+    if (match) edit.putString("token", prefs.getString("newToken", null)).putString("id", prefs.getString("newId", null)).remove("paused")
     else edit.putBoolean("rejected", true)
     edit.remove("code").remove("newToken").remove("newId").apply()
   }
@@ -74,6 +80,10 @@ class Store(context: Context) {
   }
 
   companion object {
+    /** Salinan paused terakhir, untuk kalimat yang dibuat tanpa Context. */
+    @Volatile var off = false
+      private set
+
     fun hmac(key: String, message: ByteArray): String {
       val mac = Mac.getInstance("HmacSHA256")
       mac.init(SecretKeySpec(key.toByteArray(), "HmacSHA256"))

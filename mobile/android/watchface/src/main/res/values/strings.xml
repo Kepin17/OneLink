@@ -1,0 +1,15 @@
+<!-- Bahasa Indonesia ada di values-in -->
+<resources>
+    <string name="watch_face_name">OneDesk</string>
+    <string name="gaya">Style</string>
+    <string name="gaya_tumpuk">Stacked</string>
+    <string name="gaya_cincin">Battery rings</string>
+    <string name="aksen">Color</string>
+    <string name="warna_biru">Blue</string>
+    <string name="warna_nila">Indigo</string>
+    <string name="warna_toska">Teal</string>
+    <string name="warna_tembaga">Copper</string>
+    <string name="warna_grafit">Graphite</string>
+    <string name="baterai_laptop">Laptop battery</string>
+    <string name="baterai_hp">Phone battery</string>
+</resources>

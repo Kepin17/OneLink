@@ -1,0 +1,31 @@
+apply plugin: "com.android.application"
+
+// Watch face OneDesk. Tidak berisi kode, jadi harus menjadi APK sendiri, terpisah dari app oneLink di jam.
+android {
+    namespace "com.onelink.watchface"
+    compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    defaultConfig {
+        applicationId "com.onelink.watchface"
+        minSdkVersion 34 // Watch Face Format versi 2: Wear OS 5 ke atas
+        targetSdkVersion 36
+        versionCode 1
+        versionName "1.0"
+    }
+    signingConfigs {
+        debug {
+            storeFile file("../app/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled true // tidak ada kode: membuang classes.dex kosong, seperti contoh resmi Google
+            shrinkResources false
+        }
+    }
+}

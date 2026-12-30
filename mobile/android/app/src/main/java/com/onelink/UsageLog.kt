@@ -129,6 +129,6 @@ object UsageLog {
 class UsageReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val pending = goAsync()
-    Thread { runCatching { UsageLog.sample(context) }; pending.finish() }.start()
+    Thread { runCatching { UsageLog.sample(context); WatchHub.push(context) }; pending.finish() }.start()
   }
 }

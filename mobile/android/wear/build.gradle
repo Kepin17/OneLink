@@ -1,0 +1,50 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+// oneLink di jam Wear OS. Tanpa pustaka tampilan: layarnya digambar sendiri (Pen.kt), jadi APK-nya kecil.
+android {
+    testBuildType "release" // cekJam memakai susunan yang sama dengan APK
+
+    namespace "com.onelink.wear"
+    compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    defaultConfig {
+        // Harus sama dengan app HP, dan ditandatangani kunci yang sama: syarat Google agar jam dan HP boleh saling berkirim pesan
+        applicationId "com.onelink"
+        minSdkVersion 30
+        targetSdkVersion 36
+        versionCode 1
+        versionName "1.0"
+    }
+    sourceSets { main.java.srcDirs += "../watchlink" }
+    signingConfigs {
+        debug {
+            storeFile file("../app/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+        release { signingConfig signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
+}
+
+// Tes gerakan, laser, pencocokan, dan aturan Agent tanpa jam dan tanpa JUnit: ./gradlew :wear:cekJam
+tasks.register("cekJam", JavaExec) {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass = "com.onelink.wear.WatchTestKt"
+    classpath = files(layout.buildDirectory.dir("tmp/kotlin-classes/releaseUnitTest"), layout.buildDirectory.dir("tmp/kotlin-classes/release"),
+        provider { configurations.releaseUnitTestRuntimeClasspath.incoming.artifactView { attributes { attribute(Attribute.of("artifactType", String), "jar") }; lenient(true) }.files })
+}

@@ -1,0 +1,9 @@
+<resources>
+    <color name="icon_bg">#FFFFFF</color>
+    <!-- Tema bawaan jam, jadi geser ke kanan menutup layar -->
+    <style name="WatchTheme" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+    </style>
+</resources>

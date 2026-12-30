@@ -380,7 +380,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putString("code", store.pendingCode)
       putDouble("codeExpires", store.codeExpires.toDouble())
       putBoolean("usbDebug", Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1)
-      putBoolean("paired", store.token != null)
+      putBoolean("paired", store.hasToken)
       putBoolean("notifications", listeners.contains("${context.packageName}/"))
       putBoolean("sms", Sms.granted(context, android.Manifest.permission.READ_SMS) && Sms.granted(context, android.Manifest.permission.SEND_SMS))
       putBoolean("ringing", Ringer.ringing)
@@ -420,7 +420,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
         context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
       // Sambungan ke laptop, diperiksa di latar (LinkWatch): connected | offline | rejected | unpaired | unknown
       LinkWatch.touch(context)
-      putString("link", if (store.token == null) "unpaired" else LinkWatch.state)
+      putString("link", if (!store.hasToken) "unpaired" else if (store.paused) "paused" else LinkWatch.state)
       // Mode Tanpa debug
       putString("mode", store.mode)
       putString("open", MainActivity.open)
@@ -463,7 +463,17 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     Store(context).clear(all = true)
     Cloud.forget(context)
     LinkWatch.reset()
+    WatchHub.push(context)
   }
+
+  // ---------- Jam Wear OS (WatchHub.kt), untuk Watch.jsx ----------
+  private val watchQueue = Executors.newSingleThreadExecutor()
+  @ReactMethod fun getWatch(promise: Promise) = watchQueue.execute { promise.resolve(runCatching { WatchHub.json(context) }.getOrDefault("{}")) }
+  @ReactMethod fun watchAnswer(match: Boolean) = WatchHub.answer(context, match)
+  @ReactMethod fun watchAway(on: Boolean, near: Boolean) = WatchHub.away(context, on, near)
+  @ReactMethod fun watchForget() = WatchHub.forget(context)
+  /** Putuskan atau sambungkan lagi laptop: "pause" atau "resume". */
+  @ReactMethod fun laptopLink(what: String, promise: Promise) = watchQueue.execute { LaptopPause.run(context, what); WatchHub.push(context); promise.resolve(null) }
 
   @ReactMethod fun stopRing() = Ringer.stop(context)
 

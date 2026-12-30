@@ -34,6 +34,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Jam Wear OS: Cari HP tetap berbunyi saat app ditutup (RingService). Alarm tepat waktu adalah cara yang diizinkan Android untuk memulainya dari latar -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <!-- Bluetooth: daftar perangkat HP, dan jalur cadangan ke laptop saat WiFi tidak ada (BtLink) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -164,6 +168,24 @@
           <action android:name="com.onelink.USAGE_TICK" />
         </intent-filter>
       </receiver>
+      <!-- Jam Wear OS (WatchHub.kt). Layanan Google Play memeriksa pengirimnya, dan isinya dienkripsi dengan token pencocokan -->
+      <service android:name=".WatchService" android:exported="true">
+        <intent-filter>
+          <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+          <data android:scheme="wear" android:host="*" android:pathPrefix="/onelink/" />
+        </intent-filter>
+      </service>
+      <activity
+        android:name=".WatchCamera"
+        android:exported="false"
+        android:screenOrientation="portrait"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:launchMode="singleTask"
+        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+      <service android:name=".RingService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+      <receiver android:name=".RingReceiver" android:exported="false" />
       <service android:name=".LanService" android:exported="false" android:foregroundServiceType="connectedDevice" />
       <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaProjection" />
       <service android:name=".MicService" android:exported="false" android:foregroundServiceType="microphone" />

@@ -70,6 +70,7 @@ export function lanSeen({ phoneId }) {
   if (!known || !getToken(phoneId)) return;
   const serial = `lan:${phoneId}`;
   let d = devices.get(serial);
+  if (isPaused(phoneId)) return; // diputuskan: hanya bukti token (lanProof) atau perintah sambung yang membukanya lagi
   const fresh = !d || d.status !== 'ready';
   if (!d) devices.set(serial, (d = { serial, state: 'device', model: known.model, id: phoneId, status: 'ready', sdk: null, mode: 'lan', transport: 'lan' }));
   d.status = 'ready';
@@ -146,8 +147,40 @@ function saveToken(id, token) {
   // ponytail: tanpa keyring Linux, token disimpan polos dengan izin 0600
   const enc = safeStorage.isEncryptionAvailable();
   const t = readTrust();
-  t[id] = { ...t[id], enc, token: enc ? safeStorage.encryptString(token).toString('base64') : token };
+  t[id] = { ...t[id], paused: undefined, enc, token: enc ? safeStorage.encryptString(token).toString('base64') : token };
   writeTrust(t);
+}
+
+// ---------- Diputuskan dari HP atau jam ----------
+// Pencocokannya tetap tersimpan. HP yang diputuskan berstatus 'paused', jadi trusted() menolak semua fitur untuknya.
+
+const isPaused = (id) => Boolean(readTrust()[id]?.paused);
+export const pausedById = (id) => isPaused(id) && [...devices.values()].some((d) => d.id === id && d.status === 'paused');
+function markPaused(id, at) {
+  const t = readTrust();
+  if (!t[id]) return;
+  if (at) t[id].paused = at; else delete t[id].paused;
+  writeTrust(t);
+}
+
+export function pause(id) {
+  markPaused(id, Date.now());
+  for (const d of devices.values()) if (d.id === id && d.status === 'ready') { stopAll(d.serial); d.status = 'paused'; }
+  emit();
+}
+
+export async function resume(id) {
+  markPaused(id, null);
+  for (const d of [...devices.values()].filter((x) => x.id === id && x.status === 'paused')) {
+    if (d.transport === 'lan') lanSeen({ phoneId: id }); else await ready(d);
+  }
+  emit();
+}
+
+/** HP WiFi membuktikan tokennya. Yang masih tercatat diputuskan berarti sudah disambungkan lagi saat laptop mati. */
+export function lanProof({ phoneId }) {
+  const at = readTrust()[phoneId]?.paused;
+  if (at && Date.now() - at > 5000) { markPaused(phoneId, null); lanSeen({ phoneId }); } // 5 detik: sisa pesan sebelum HP berhenti
 }
 
 /** Ingat alamat WiFi (ip:port) perangkat tepercaya untuk sambung ulang otomatis. */
@@ -160,7 +193,7 @@ function rememberAddress(id, address) {
 
 // ---------- Daftar perangkat ----------
 
-/** serial -> {serial, state, model, id, status: unauthorized|offline|verifying|new|ready} */
+/** serial -> {serial, state, model, id, status: unauthorized|offline|verifying|new|ready|paused} */
 export const devices = new Map();
 let onChange = () => {};
 export const watchDevices = (fn) => {
@@ -214,8 +247,8 @@ async function identify(d) {
   d.sdk = Number.isInteger(sdk) && sdk > 0 ? sdk : null;
   d.mode = readTrust()[d.id]?.mode ?? null;
   const token = getToken(d.id);
-  if (token && (await proves(d.serial, token)).ok) await ready(d);
-  else d.status = 'new';
+  if (token && (await proves(d.serial, token)).ok) { if (isPaused(d.id)) markPaused(d.id, null); await ready(d); }
+  else d.status = token && isPaused(d.id) ? 'paused' : 'new';
 }
 
 let tick = 0;
@@ -569,7 +602,8 @@ export async function pair(serial, show) {
 }
 
 export async function forget(serial) {
-  const d = trusted(serial);
+  const d = devices.get(serial);
+  if (!['ready', 'paused'].includes(d?.status)) throw new Error('Perangkat belum dicocokkan');
   const t = readTrust();
   delete t[d.id];
   writeTrust(t);

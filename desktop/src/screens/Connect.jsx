@@ -13,6 +13,7 @@ const STATUS = {
   verifying: 'Memeriksa…',
   new: 'Perangkat baru, perlu dicocokkan',
   ready: 'Terpercaya',
+  paused: 'Diputuskan, sambungkan lagi dari HP atau jam',
 };
 const MODES = [['turbo', 'Turbo'], ['kabel', 'Kabel'], ['wifi', 'WiFi']];
 const MODE_HINT = {
@@ -161,6 +162,7 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
           <Row key={d.id ?? d.serial} icon="phone" title={d.model}
             hint={`${linksLabel(d.links)}, ${isLanDevice(d) && d.status === 'offline' ? 'tidak terhubung, buka oneLink di HP' : (STATUS[d.status] ?? '').toLowerCase()}`}>
             {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
+            {d.status === 'paused' && <TextButton title="Lupakan" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />}
             {d.status === 'ready' && (
               <View style={{ flexDirection: 'row' }}>
                 {serial !== d.serial && <TextButton title="Pakai" onPress={() => select(d.serial)} />}

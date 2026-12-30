@@ -27,8 +27,8 @@ class LanService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val store = Store(this)
-    if (store.mode != "lan" || store.token == null) { stopSelf(); return START_NOT_STICKY }
-    val notification = notification(this, "Tersambung ke ${store.lanName ?: "laptop"} lewat WiFi (tanpa debug)")
+    if (store.mode != "lan" || !store.hasToken) { stopSelf(); return START_NOT_STICKY }
+    val notification = notification(this, if (store.paused) "Sambungan ke ${store.lanName ?: "laptop"} diputuskan" else "Tersambung ke ${store.lanName ?: "laptop"} lewat WiFi (tanpa debug)")
     if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     else startForeground(NOTE_ID, notification)
     Cloud.sync(this) // foto kamera dan unggahan OneDesk Cloud yang menunggu
@@ -51,7 +51,9 @@ class LanService : Service() {
     var lastState = 0L
     while (running) {
       val store = Store(this)
-      if (store.mode != "lan" || store.token == null) break
+      if (store.mode != "lan" || !store.hasToken) break
+      // Diputuskan: diam, tetapi layanan tetap ada, karena Android bisa menolak memulainya lagi dari latar saat jam menekan Sambungkan
+      if (store.paused) { failures = 0; lastState = 0; Thread.sleep(2000); continue }
       if (System.currentTimeMillis() - lastState > 60_000) {
         workers.execute { pushState(this) }
         Cloud.kick(this) // lanjutkan unggahan yang menunggu
@@ -104,7 +106,7 @@ class LanService : Service() {
     /** Nyalakan layanan jika mode Tanpa debug dan HP sudah dicocokkan. Aman dipanggil berkali-kali. */
     fun ensure(context: Context) {
       val store = Store(context)
-      if (store.mode != "lan" || store.token == null) return
+      if (store.mode != "lan" || !store.hasToken) return
       runCatching {
         val intent = Intent(context, LanService::class.java)
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)

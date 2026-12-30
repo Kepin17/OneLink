@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (yang kedua langsung diulang, jadi sekitar 1 sampai 3 detik), supaya satu jawaban lambat tidak membuat status berkedip.
  */
 object LinkWatch {
-  /** connected | offline | rejected | unpaired | unknown */
+  /** connected | offline | rejected | unpaired | paused | unknown */
   @Volatile var state = "unknown"
     private set
   @Volatile var checkedAt = 0L
@@ -47,7 +47,7 @@ object LinkWatch {
     checkedAt = SystemClock.elapsedRealtime()
     when (result) {
       DesktopLink.Result.SENT -> { failures = 0; state = "connected"; Cloud.kick(context) }
-      DesktopLink.Result.NOT_PAIRED -> { failures = 0; state = "unpaired" }
+      DesktopLink.Result.NOT_PAIRED -> { failures = 0; state = if (Store.off) "paused" else "unpaired" }
       DesktopLink.Result.REJECTED -> { failures = 0; state = "rejected" }
       DesktopLink.Result.UNREACHABLE -> {
         failures++
