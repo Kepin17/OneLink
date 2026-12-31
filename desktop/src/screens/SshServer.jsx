@@ -149,7 +149,7 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
   const panel = PANELS[id];
   const [view, setView] = useState(null);
   const [problem, setProblem] = useState(null);
-  const [params, setParams] = useState({});
+  const params = useRef({}); // posisi di dalam halaman (mis. database yang dibuka)
   const [pick, setPick] = useState(null); // baris yang daftar aksinya terbuka
   const [form, setForm] = useState(null); // {action, row, error}
   const [confirm, setConfirm] = useState(null); // {action, row, job, message}
@@ -157,11 +157,12 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
   const [busy, setBusy] = useState(null);
   const [output, setOutput] = useState(null);
 
-  const load = useCallback(async (now = params) => {
+  const load = useCallback(async (now = params.current) => {
     setProblem(null);
     try {
       const token = panel.token ? (await ssh({ op: 'secret', session, name: 'github' })).value : '';
-      const ctx = { profile, info, others, token, params: now };
+      const saved = panel.secrets ? JSON.parse((await ssh({ op: 'secret', session, name: panel.secrets[0] })).value || '{}') : undefined;
+      const ctx = { profile, info, others, token, saved, params: now };
       const r = await runScript(ssh, session, panel.load(ctx), { root: panel.root, sudo: sudo.current, timeout: 60_000 });
       if (r.needSudo) return setNeedSudo({ wrong: r.wrong, retry: () => load(now) });
       setView(panel.view(r.text, ctx));
@@ -175,7 +176,7 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
     try {
       const r = await perform(ssh, session, job, { sudo: sudo.current, connectOther, label: `${panel.title}: ${label}` });
       if (r.needSudo) return setNeedSudo({ wrong: r.wrong, retry: () => execute(action, row, job) });
-      if (r.params) { setParams(r.params); setView(null); return load(r.params); }
+      if (r.params) { params.current = r.params; setView(null); return load(r.params); }
       if (r.message) act(async () => { if (r.bad) throw new Error(r.message); }, r.message);
       if (r.output !== undefined && job.show) setOutput({ title: label, text: r.output });
       if (!job.keep) await load();

@@ -4,6 +4,7 @@
 
 import { NODE_PATH, fromBase64, gitHead, must, oneLine, path, port, q, rows, withToken } from './shell.js';
 import { nginx, services, deploy, AUTO_LOAD, autoInfo } from './web.js';
+import { database } from './db.js';
 
 export { q };
 export { gitHead };
@@ -78,6 +79,7 @@ export function tiles(info) {
     ['nginx', 'wifi', 'Domain dan SSL', info.has.has('nginx') ? 'Nginx' : 'Pasang Nginx'],
     ['services', 'settings', 'Layanan', 'PM2, Docker, sistem'],
     ['ports', 'link', 'Port', 'Port terpakai dan aplikasinya'],
+    ['database', 'list', 'Database', 'Masuk, lihat, query'],
     ['backup', 'archive', 'Backup', found.length ? found.join(', ') : 'Folder dan repo'],
     info.has.has('git') && ['git', 'cloud', 'Git', info.updates ? `${info.updates} repo perlu dilihat` : info.repos ? `${info.repos} repo ditemukan` : 'Clone dari GitHub'],
     ['users', 'user', 'Pengguna', 'Tambah user dan kunci SSH'],
@@ -586,7 +588,7 @@ printf 'port\\t%s\\n' ${q(profile.port)}
   },
 };
 
-export const PANELS = { deploy, nginx, services, ports, users, sshd, ufw, git, backup };
+export const PANELS = { deploy, nginx, services, database, ports, users, sshd, ufw, git, backup };
 
 // ---------- Menjalankan satu aksi ----------
 
@@ -598,11 +600,13 @@ const record = (ssh, session, label) => runScript(ssh, session, `mkdir -p "$OL_H
  * atau {message, output, bad, params}. `connectOther(id)` menyambung ke server lain (untuk mengirim backup).
  */
 export async function perform(ssh, session, job, { sudo, connectOther, label = '' } = {}) {
-  if (job.params) return { params: job.params };
-  if (job.secret) {
-    await ssh({ op: 'secret', session, name: job.secret, value: job.value });
-    return { message: job.value ? job.done : 'Token dihapus' };
+  // Simpan rahasia terkunci di perangkat (token GitHub, login database)
+  const store = () => ssh({ op: 'secret', session, name: job.secret, value: job.value });
+  if (!job.script && job.secret) {
+    await store();
+    return { message: job.value ? job.done : 'Token dihapus', params: job.params };
   }
+  if (!job.script && job.params) return { params: job.params };
   if (job.op) {
     const r = await ssh({ session, ...job.op });
     return { message: typeof job.done === 'function' ? job.done(r) : job.done };
@@ -642,6 +646,9 @@ export async function perform(ssh, session, job, { sudo, connectOther, label = '
     record(ssh, session, `${label}: gagal`);
     return { message: `${label || 'Aksi'} gagal. Lihat keluarannya.`, bad: true, output: text.replace(`${job.failMark}\n`, '').trim() };
   }
+  // Skrip yang berhasil (mis. uji login database) baru menyimpan rahasianya dan pindah halaman
+  if (job.secret) await store();
   if (job.done) record(ssh, session, label || job.done);
+  if (job.params) return { params: job.params };
   return { message: job.guard ? `${job.done}. Login ulang berhasil.` : job.done, output: job.show ? text.trim() : '' };
 }
