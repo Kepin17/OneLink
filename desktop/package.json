@@ -53,6 +53,14 @@
         {
           "from": "../mobile/android/app/build/outputs/apk/release/output-metadata.json",
           "to": "onelink.json"
+        },
+        {
+          "from": "../shared/ssh.js",
+          "to": "shared/ssh.js"
+        },
+        {
+          "from": "build/shared-package.json",
+          "to": "shared/package.json"
         }
       ]
     },
@@ -70,6 +78,14 @@
         {
           "from": "../mobile/android/app/build/outputs/apk/release/output-metadata.json",
           "to": "onelink.json"
+        },
+        {
+          "from": "../shared/ssh.js",
+          "to": "shared/ssh.js"
+        },
+        {
+          "from": "build/shared-package.json",
+          "to": "shared/package.json"
         }
       ]
     },
