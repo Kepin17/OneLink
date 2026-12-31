@@ -159,7 +159,7 @@ for f in /var/log/nginx/error.log /var/log/nginx/access.log /var/log/fail2ban.lo
 
     const warn = [];
     const add = (key, title, hint, actions = []) => warn.push({ key, icon: 'alert', title, hint, actions });
-    for (const [mount, used] of rows(text, 'disk')) if (Number(used) >= 85) add(`disk:${mount}`, `Disk ${mount} terisi ${used}%`, 'Bersihkan lewat halaman Bersih-bersih.');
+    for (const [mount, used] of rows(text, 'disk')) if (Number(used) >= 85) add(`disk:${mount}`, `Disk ${mount} terisi ${used}%`, 'Lihat halaman Disk dan Sampah.');
     if (value('ram') && Number(value('ram')) < 10) add('ram', 'RAM hampir habis', `Sisa ${value('ram')}%.`);
     for (const [unit] of rows(text, 'failed')) add(`unit:${unit}`, `${unit} gagal jalan`, 'Lihat lognya di halaman Layanan.');
     for (const [name] of rows(text, 'expiring')) add(`ssl:${name}`, `SSL ${name} hampir habis`, 'Kurang dari 14 hari.');

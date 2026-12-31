@@ -231,10 +231,10 @@ export function Chip({ label, active, onPress }) {
  * Pilihan bersegmen: satu jalur lembut, pilihan aktif terangkat. Untuk pengaturan yang pilihannya sedikit dan
  * saling meniadakan. Isi ketiga di tiap opsi: true = tidak bisa dipilih. `fill`: selebar wadahnya.
  */
-export function Segmented({ options, value, onChange, label, fill }) {
+export function Segmented({ options, value, onChange, label, fill, wrap }) {
   return (
     <View role="radiogroup" aria-label={label}
-      style={{ flexDirection: 'row', alignSelf: fill ? 'stretch' : 'flex-start', padding: 2, borderRadius: 18, backgroundColor: color.tile, maxWidth: '100%' }}>
+      style={{ flexDirection: 'row', alignSelf: fill ? 'stretch' : 'flex-start', flexWrap: wrap ? 'wrap' : 'nowrap', padding: 2, borderRadius: 18, backgroundColor: color.tile, maxWidth: '100%' }}>
       {options.map(([v, text, off]) => {
         const on = v === value;
         return (

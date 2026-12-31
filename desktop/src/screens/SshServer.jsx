@@ -46,7 +46,7 @@ export function FormDialog({ title, fields, submit = 'Jalankan', note, error, bu
             ) : (
               <>
                 <T style={{ fontSize: 12.5, color: color.muted, fontWeight: '600' }}>{f.label}</T>
-                {f.type === 'select' ? <Segmented label={f.label} options={f.options} value={values[f.key]} onChange={set(f.key)} />
+                {f.type === 'select' ? <Segmented wrap label={f.label} options={f.options} value={values[f.key]} onChange={set(f.key)} />
                   : f.type === 'area' ? <textarea aria-label={f.label} value={values[f.key]} onChange={(e) => set(f.key)(e.target.value)} placeholder={f.placeholder} rows={f.rows ?? 4} spellCheck={false} autoFocus={i === 0} style={box} />
                     : <View style={{ flexDirection: 'row' }}><Input value={values[f.key]} onChangeText={set(f.key)} secureTextEntry={f.type === 'password'} placeholder={f.placeholder} aria-label={f.label} autoFocus={i === 0} onSubmitEditing={send} /></View>}
               </>
