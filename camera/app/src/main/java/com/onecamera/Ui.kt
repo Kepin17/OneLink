@@ -2,7 +2,7 @@ package com.onecamera
 
 import android.graphics.Bitmap
 
-enum class Page { CAMERA, RESULT, SAFE, CHECK, PERMISSION }
+enum class Page { CAMERA, RESULT, SAFE, SCAN, CHECK, PERMISSION }
 
 /** Urutan di bilah mode, dan juga urutan saat digeser. ready: sudah bisa dipakai di versi ini. */
 enum class Mode(val title: String, val ready: Boolean = true) { NIGHT("Malam"), PORTRAIT("Potret"), PHOTO("Foto"), VIDEO("Video"), MANUAL("Manual") }
@@ -38,7 +38,9 @@ class Ui {
   var timer = 0; var count = 0; var countFrom = 3
   var ev = 0f; var evs = listOf(0f); var light = false // penggaris terang terbuka
   var more = false
-  var grid = false; var stack = true; var mirror = true
+  var grid = false; var stack = true; var quick = true; var canQuick = false;
+  var maker = false; var canMaker = false // foto di mode ini diolah HP sendiri (mode pabrikan)
+  var mirror = true
   var focus: Focus? = null
   var total = 0; var done = 0 // jepretan dalam rentetan yang sedang berjalan
   var merging = -1f // kemajuan penggabungan, -1 jika tidak ada
@@ -58,6 +60,11 @@ class Ui {
   var gathering = -1f // cahaya panjang yang sedang dikumpulkan
   var palm = false; var palmSeen = false // telapak tangan memulai hitung mundur
   var stampTime = false; var stampPlace = false
+  var hasLink = false; var wrist = false; var wristOn = false // kendali dari jam: dinyalakan, dan jamnya sudah tersambung
+  // Pindai dokumen
+  var seekPaper = true; var paper: Quad? = null // kertas yang sedang terlihat di bidikan
+  var sheaf: Sheaf? = null; var adding = false // jepretan berikutnya jadi halaman baru
+
   var working = "" // yang sedang dikerjakan pada foto barusan
   var safe: Safe? = null
   var problem: String? = null // kamera tidak bisa dipakai
@@ -72,7 +79,7 @@ class Ui {
   /** Jumlah jepretan sekali tekan, sama dengan jumlah ruas di cincin tombol. */
   val shots: Int get() = when {
     mode == Mode.VIDEO || mode == Mode.NIGHT && trail > 0 -> 1
-    mode == Mode.MANUAL -> 1
+    mode == Mode.MANUAL || maker -> 1
     flash == Flash.ON && hasFlash -> if (stack) 3 else 1
     mode == Mode.NIGHT -> Bracket.NIGHT
     ability?.bracket == false -> if (stack && !front) 4 else 1
@@ -124,6 +131,23 @@ interface Host {
   fun cover(at: Spot) {}
   fun mark() {}
   fun send() {}
+  // Pindai dokumen
+  /** Memotret kertas yang terlihat. */
+  fun scan() {}
+  /** Menjadikan foto yang sedang dilihat dokumen. */
+  fun paper() {}
+  fun addPage() {}
+  fun endPages() {}
+  fun leaf(at: Int) {}
+  fun dress(look: Scan.Look) {}
+  /** Mengatur tepi sendiri: mulai, lalu pakai atau batal. */
+  fun edges(use: Boolean?) {}
+  fun turnPage() {}
+  fun dropPage() {}
+  fun sharePdf() {}
+  fun savePdf() {}
+  /** Mengirim foto, video, atau dokumen yang sedang dilihat ke laptop lewat oneLink. */
+  fun laptop() {}
   fun copyReport() {}
   fun share() {}
   fun gallery() {}

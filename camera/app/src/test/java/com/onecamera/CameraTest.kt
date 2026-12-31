@@ -121,6 +121,42 @@ fun main() {
   for (i in 0 until 200) { val q = about(1f, 0f, 0f, i * 0.4); lv.feel(9_000_000_000L + i * 5_000_000L, q[0], q[1], q[2], q[3]); lv.aim(9_000_000_000L + i * 5_000_000L) }
   check("HP menghadap lurus ke bawah tidak merusak hitungannya", lv.m.all { !it.isNaN() } && lv.seen(0f, 0f) != null)
 
+  // ---------- Gimbal ----------
+  // Berjalan sambil merekam: goyangan 2 kali per detik, lalu menoleh 60 derajat. HP mendatar tetap mendatar
+  for (hold in listOf(0.0, 90.0)) {
+    val g = Level(2208, 2944, false); g.focal = 2150f; val dice = java.util.Random(3); var far = 0.0; var first = 0.0; var walk = 0.0; var real = 0.0; var before: FloatArray? = null; var was: FloatArray? = null; var end = 0.0; var lean = 0.0
+    for (i in 0 until 1400) {
+      val t = 1_000_000_000L + i * 5_000_000L; val s = i * 0.005; val pan = if (i < 1000) 0.0 else minOf(60.0, (i - 1000) * 0.2)
+      val q = mul(mul(mul(about(0f, 0f, 1f, pan), about(1f, 0f, 0f, 88 + 1.4 * Math.sin(s * 12.6) + dice.nextGaussian() * 0.05)), about(0f, 1f, 0f, 0.9 * Math.sin(s * 9.4))), about(0f, 0f, 1f, hold + 1.2 * Math.sin(s * 6.3)))
+      g.feel(t, q[0], q[1], q[2], q[3]); if (i % 6 != 0 || i < 12) continue; g.aim(t)
+      fun world(x: Float, y: Float): FloatArray { val v = g.seen(x, y)!!; far = maxOf(far, abs(v[0]) - 1104.0, abs(v[1]) - 1472.0); val d = floatArrayOf(v[0], v[1], -g.focal); val l = Math.sqrt(d.sumOf { (it * it).toDouble() }).toFloat(); return spin(q, FloatArray(3) { d[it] / l }) }
+      for (x in listOf(-1, 1)) for (y in listOf(-1, 1)) world(x * g.short / 2, y * g.long / 2)
+      val c = world(0f, 0f); val u = world(0f, 300f); val now = spin(q, floatArrayOf(0f, 0f, -1f)); fun step(m: FloatArray, n: FloatArray?) = if (n == null) 0.0 else Math.toDegrees(Math.sqrt((0..2).sumOf { ((m[it] - n[it]) * (m[it] - n[it])).toDouble() }))
+      if (i in 300..999) { walk += step(c, before); real += step(now, was); lean = maxOf(lean, abs(Math.toDegrees(Math.atan2(Math.hypot((u[0] - c[0]).toDouble(), (u[1] - c[1]).toDouble()), (u[2] - c[2]).toDouble())) - hold)) }; before = c; was = now; if (i > 1390) end = step(c, now)
+    }
+    check("gimbal, HP ${if (hold == 0.0) "tegak" else "mendatar"}: goyangan jalan turun (${"%.0f".format(real)} ke ${"%.0f".format(walk)} derajat)", walk < real * 0.35)
+    check("sudutnya selalu ada gambarnya (${"%.2f".format(far)}), arahnya tidak ikut ditegakkan (${"%.1f".format(lean)}), toleh diikuti (${"%.1f".format(end)})", far <= 1.0 && lean < 3 && end < 7)
+  }
+
+  run {
+  // ---------- Pindai dokumen ----------
+  // Kertas A4 di ruang tiga dimensi, dilihat kamera yang miring
+  val lens = 0.55f; val pw = 1200; val ph = 1600; val zoom = lens * Math.hypot(pw.toDouble(), ph.toDouble()); val lie = about(1f, 0f, 0f, 34.0); val twist = about(0f, 0f, 1f, 9.0)
+  val corners = listOf(-1f to -1.414f, 1f to -1.414f, 1f to 1.414f, -1f to 1.414f).map { (x, y) -> val v = spin(lie, spin(twist, floatArrayOf(x, y, 0f))); (pw / 2 + zoom * v[0] / (v[2] + 4.6)).toFloat() / pw to (ph / 2 + zoom * v[1] / (v[2] + 4.6)).toFloat() / ph }
+  val quad = Quad(FloatArray(4) { corners[it].first }, FloatArray(4) { corners[it].second }); fun inside(x: Float, y: Float) = (0..3).all { i -> val j = (i + 1) % 4; (quad.x[j] - quad.x[i]) * (y - quad.y[i]) - (quad.y[j] - quad.y[i]) * (x - quad.x[i]) > 0 }
+  val desk = java.util.Random(6); fun table(paper: Boolean) = Pic(pw, ph, IntArray(pw * ph) { val x = it % pw; val y = it / pw; val v = if (paper && inside((x + 0.5f) / pw, (y + 0.5f) / ph)) (if ((y / 24) % 2 == 0 && x % 40 in 6..30 && x in 420..760 && y in 640..960) 60 else 190) else 110 + (Math.sin(y * 0.09 + Math.sin(x * 0.01)) * 16).toInt(); val c = (v + desk.nextGaussian() * 5).toInt().coerceIn(0, 255); (255 shl 24) or (c shl 16) or (c shl 8) or (c * 9 / 10) })
+  val photo = table(true); val shot = Scan.find(photo); val miss = shot?.let { q -> (0..3).maxOf { Math.hypot(((q.x[it] - quad.x[it]) * pw).toDouble(), ((q.y[it] - quad.y[it]) * ph).toDouble()) } }
+  check("tepi kertas ketemu, meleset paling besar ${"%.0f".format(miss ?: 999.0)} titik", miss != null && miss < 12)
+  check("meja kosong bukan kertas", Scan.find(table(false)) == null)
+  check("tombolnya hanya untuk yang benar-benar kertas", Scan.paper(photo, shot!!) && !Scan.paper(table(false), quad))
+  check("bentuk A4 kembali dari foto miring (${"%.3f".format(1 / Scan.shape(pw, ph, quad, lens))})", abs(1 / Scan.shape(pw, ph, quad, lens) - 1.414f) < 0.01f)
+  val sheet = Scan.dress(Scan.flat(photo, shot, lens, 1000), Scan.Look.CLEAN); fun gray(p: Pic, x: Float, y: Float) = p.px[(y * p.h).toInt() * p.w + (x * p.w).toInt()] and 255
+  check("kertasnya jadi putih rata, ukurannya A4", abs(sheet.h / sheet.w.toFloat() - 1.414f) < 0.01f && listOf(0.1f to 0.1f, 0.9f to 0.1f, 0.1f to 0.9f, 0.9f to 0.9f).all { (x, y) -> gray(sheet, x, y) > 225 })
+  check("halaman bisa diputar", Scan.turn(Pic(3, 2, intArrayOf(1, 2, 3, 4, 5, 6)), 90).let { it.w == 2 && it.h == 3 && it.px.toList() == listOf(4, 1, 5, 2, 6, 3) } && Scan.turn(Scan.turn(sheet, 90), 270).px.contentEquals(sheet.px))
+  val pdf = java.io.ByteArrayOutputStream().also { Pdf.write(it, 2, "uji") { i -> Pdf.Page(ByteArray(10 + i) { 7 }, 100, 141) } }.toByteArray(); val said = String(pdf, Charsets.ISO_8859_1); val index = said.substringAfterLast("startxref\n").substringBefore("\n").toInt()
+  check("susunan PDF benar: semua alamat menunjuk ke isinya", said.startsWith("xref", index) && said.substring(index).lines().drop(3).takeWhile { it.endsWith(" n ") }.withIndex().all { (i, l) -> said.startsWith("${i + 1} 0 obj", l.take(10).toInt()) } && "/Count 2" in said)
+  }
+
   // ---------- Gambar tegak untuk pengenal ----------
   val py = ByteArray(8 * 4) { (it % 8 * 10 + it / 8 * 100 % 156).toByte() }; val pv = ByteArray(8 * 2) { 128.toByte() }
   check("gambar kecil ikut tegak", Turn.small(8, 4, py, pv, 90, 4).let { it.w == 2 && it.h == 4 } && Turn.small(8, 4, py, pv, 0, 4).let { it.w == 4 && it.h == 2 } && (Turn.small(8, 4, ByteArray(32) { if (it % 8 < 2 && it / 8 < 2) 200.toByte() else 0 }, pv, 90, 4).px[1] and 255) == 200)
@@ -135,6 +171,12 @@ fun main() {
   fun spread(b: ByteArray): Double { val v = (480..750).map { x -> (40..200).sumOf { y -> b.u(y * W + x) } / 161.0 }; return v.maxOrNull()!! - v.minOrNull()!! }
   check("isi jendela kembali terlihat (${"%.1f".format(spread(one.y))} ke ${"%.1f".format(spread(m.y))})", spread(m.y) > spread(one.y) + 6)
   check("semua jepretan ikut", m.used == 5)
+  val fixed = merge.merge(Bracket.PHOTO.mapIndexed { i, ev -> shoot(ev, moves[i].first, moves[i].second, 300.0, 0.003, 10 + i) }, keep = 2); check("gambar saat tombol ditekan jadi acuannya", fixed.base == 2)
+  val glow = m.glow; check("peta terang HDR ada, jendela lebih terang dari ruangan", glow != null && glow.w == W / 8 && (0 until glow.h).sumOf { glow.v.u(it * glow.w + glow.w * 5 / 6) } > 4 * (0 until glow.h).sumOf { glow.v.u(it * glow.w + glow.w / 3) } + 100)
+  val little = byteArrayOf(-1, 0xD8.toByte(), -1, 0xE0.toByte(), 0, 4, 1, 2, -1, 0xDA.toByte(), 0, 2, 9, -1, 0xD9.toByte()); val both = Hdr.join(little, little, 2.3f)!!; val tailAt = both.size - (String(both, Charsets.ISO_8859_1).substringAfter("Item:Length=\"").substringBefore('"').toInt())
+  val mpf = String(both, Charsets.ISO_8859_1).indexOf("MPF\u0000") + 4
+  fun num(i: Int) = (0..3).fold(0) { a, k -> (a shl 8) or both.u(i + k) }
+  check("foto dan peta terangnya bisa dipisah lagi", both.u(tailAt) == 0xFF && both.u(tailAt + 1) == 0xD8 && mpf + num(mpf + 50 + 16 + 8) == tailAt && num(mpf + 50 + 4) == tailAt)
 
   // Bola merah berpindah di tiap jepretan: hasilnya harus satu bola, di tempat acuannya
   val balls = listOf(180.0, 240.0, 300.0, 360.0, 420.0)

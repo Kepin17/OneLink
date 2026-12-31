@@ -34,11 +34,18 @@ class Store(private val context: Context) {
   private fun singleOf(id: Long) = File(folder, "$id.jpg")
 
   /** turned: putaran supaya tegak. Pikselnya tidak diputar, arahnya ditulis di EXIF seperti kamera lain. */
-  fun save(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, meta: Meta, comment: String, at: Long, redo: ((Bitmap) -> Unit)? = null): Uri {
+  fun save(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, meta: Meta, comment: String, at: Long, redo: ((Bitmap) -> Unit)? = null, glow: Glow? = null): Uri {
+    return put({ jpeg(w, h, y, vu, 95, it) }, turned, meta, comment, at, redo, glow)
+  }
+  /** Foto yang sudah jadi JPEG dari HP. */
+  fun keep(jpeg: ByteArray, turned: Int, meta: Meta, comment: String, at: Long, redo: ((Bitmap) -> Unit)?): Uri = put({ it.writeBytes(jpeg) }, turned, meta, comment, at, redo, null)
+  private fun put(write: (File) -> Unit, turned: Int, meta: Meta, comment: String, at: Long, redo: ((Bitmap) -> Unit)?, glow: Glow?): Uri {
     val temp = File(context.cacheDir, "simpan-$at.jpg")
     try {
-      jpeg(w, h, y, vu, 95, temp)
+      write(temp)
       if (redo == null) stamp(temp, turned, meta, comment, at) else { point(temp, turned); redraw(temp, temp, redo); stamp(temp, 0, meta, comment, at) }
+      // Peta terangnya dari foto yang belum diubah, jadi hanya untuk foto yang disimpan apa adanya
+      if (glow != null && redo == null) runCatching { Hdr.join(temp.readBytes(), map(glow), glow.stops)?.let(temp::writeBytes) }.onFailure { Crash.note("peta terang tidak disimpan", it) }
       val name = "OC_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(at)) + ".jpg"
       val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Camera")
@@ -51,6 +58,7 @@ class Store(private val context: Context) {
       return uri
     } finally { temp.delete() }
   }
+  private fun map(g: Glow): ByteArray { val b = Bitmap.createBitmap(IntArray(g.w * g.h) { val v = g.v[it].toInt() and 255; (255 shl 24) or (v shl 16) or (v shl 8) or v }, g.w, g.h, Bitmap.Config.ARGB_8888); val o = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 88, o); b.recycle(); return o.toByteArray() }
   /** Tempat untuk video baru. Belum terlihat di galeri sampai publish. */
   fun video(at: Long, film: Film): Uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
     put(MediaStore.Video.Media.DISPLAY_NAME, "OC_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(at)) + ".mp4"); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Camera")
@@ -65,6 +73,7 @@ class Store(private val context: Context) {
   }
   private fun whole(s: ImageDecoder.Source, side: Int = 0): Bitmap = ImageDecoder.decodeBitmap(s) { d, info, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; d.isMutableRequired = true
     val long = maxOf(info.size.width, info.size.height); if (side in 1 until long) d.setTargetSize(info.size.width * side / long, info.size.height * side / long) }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, true) }
+    .also { if (Build.VERSION.SDK_INT >= 34) it.gainmap = null } // yang ditutup atau diburamkan tidak boleh masih terbaca di peta terangnya
   /** Gambar yang boleh dibaca titik per titik, sisi panjangnya paling besar side. */
   fun plain(uri: Uri, side: Int): Bitmap = whole(ImageDecoder.createSource(resolver, uri), side)
 
@@ -90,10 +99,23 @@ class Store(private val context: Context) {
 
   /** Salinan untuk dibagikan, tanpa EXIF sama sekali. Yang lama dibuang. */
   fun copy(uri: Uri, work: (Bitmap) -> Unit): Uri {
-    val shelf = File(context.cacheDir, "bagikan").apply { mkdirs() }; shelf.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DateUtils.DAY_IN_MILLIS }?.forEach { it.delete() }
-    val f = File(shelf, "foto-aman-" + SimpleDateFormat("HHmmss", Locale.US).format(Date()) + ".jpg"); val b = whole(ImageDecoder.createSource(resolver, uri)); work(b); f.outputStream().buffered(1 shl 16).use { if (!b.compress(Bitmap.CompressFormat.JPEG, 92, it)) throw IOException("JPEG gagal dibuat") }; b.recycle()
+    val f = File(shelf(), "foto-aman-" + SimpleDateFormat("HHmmss", Locale.US).format(Date()) + ".jpg"); val b = whole(ImageDecoder.createSource(resolver, uri)); work(b); f.outputStream().buffered(1 shl 16).use { if (!b.compress(Bitmap.CompressFormat.JPEG, 92, it)) throw IOException("JPEG gagal dibuat") }; b.recycle()
     return Shelf.uri(context.packageName, f.name)
   }
+  /** Menyimpan PDF di folder Unduhan, One Camera. */
+  fun document(name: String, write: (java.io.OutputStream) -> Unit): Uri {
+    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "application/pdf"); put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/One Camera"); put(MediaStore.Downloads.IS_PENDING, 1) }) ?: throw IOException("Folder Unduhan menolak berkas baru")
+    try { (resolver.openOutputStream(uri) ?: throw IOException("Unduhan tidak bisa ditulis")).use { it.buffered(1 shl 16).run { write(this); flush() } }; resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) } catch (e: Exception) { runCatching { resolver.delete(uri, null, null) }; throw e }
+    return uri
+  }
+  /** PDF yang hanya untuk dibagikan atau dikirim. */
+  fun leaflet(name: String, write: (java.io.OutputStream) -> Unit): Uri { File(shelf(), name).outputStream().buffered(1 shl 16).use(write); return Shelf.uri(context.packageName, name) }
+  private fun shelf(): File { val shelf = File(context.cacheDir, "bagikan").apply { mkdirs() }; shelf.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DateUtils.DAY_IN_MILLIS }?.forEach { it.delete() }; return shelf }
+  fun stampName(at: Long): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(at))
+  /** Foto kertas untuk dipindai: ukuran penuh, arahnya di EXIF. */
+  fun paper(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, to: File) { jpeg(w, h, y, vu, 94, to); point(to, turned) }
+  fun paper(jpeg: ByteArray, turned: Int, to: File) { to.writeBytes(jpeg); point(to, turned) }
+  fun paper(uri: Uri, to: File) { (resolver.openInputStream(uri) ?: throw IOException("Foto tidak terbuka")).use { i -> to.outputStream().use { i.copyTo(it, 1 shl 16) } } }
   fun isVideo(uri: Uri) = uri.path?.contains("/video/") == true
 
   /** Menulis arah, waktu, dan setelan kamera ke EXIF. */

@@ -87,7 +87,7 @@ class Shelf : ContentProvider() {
   companion object { fun uri(pack: String, name: String): Uri = Uri.Builder().scheme("content").authority("$pack.salinan").appendPath(name).build() }
   private fun file(uri: Uri): File { val name = uri.lastPathSegment ?: throw FileNotFoundException(); if (uri.pathSegments.size != 1 || name.contains('/') || name.startsWith(".")) throw FileNotFoundException(); return File(File(context!!.cacheDir, "bagikan"), name).also { if (!it.isFile) throw FileNotFoundException() } }
   override fun onCreate() = true
-  override fun getType(uri: Uri) = "image/jpeg"
+  override fun getType(uri: Uri) = if (uri.lastPathSegment?.endsWith(".pdf") == true) "application/pdf" else "image/jpeg"
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor { if (mode != "r") throw FileNotFoundException("Hanya bisa dibaca"); return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY) }
   override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor { val f = file(uri); val cols = (p ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).filter { it == OpenableColumns.DISPLAY_NAME || it == OpenableColumns.SIZE }
     return MatrixCursor(cols.toTypedArray(), 1).apply { addRow(cols.map { if (it == OpenableColumns.SIZE) f.length() else f.name }) } }

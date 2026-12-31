@@ -32,6 +32,10 @@ class Lens(val id: String, val c: C, val wide: String?) {
   /** Penghalus derau dan penajam bawaan yang paling ringan. Penggabungnya mengerjakan keduanya sendiri setelah jepretannya jadi satu, dan hasilnya lebih alami. */
   val calm: Int? = c.get(C.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.let { all -> listOf(M.NOISE_REDUCTION_MODE_MINIMAL, M.NOISE_REDUCTION_MODE_FAST).firstOrNull { it in all } }
   val plain: Boolean = c.get(C.EDGE_AVAILABLE_EDGE_MODES)?.contains(M.EDGE_MODE_OFF) == true
+  val zslEdge: Boolean = c.get(C.EDGE_AVAILABLE_EDGE_MODES)?.contains(M.EDGE_MODE_ZERO_SHUTTER_LAG) == true
+  val zslNoise: Boolean = c.get(C.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.contains(M.NOISE_REDUCTION_MODE_ZERO_SHUTTER_LAG) == true
+  /** Foto ukuran penuh bisa mengalir secepat bidikannya, jadi gambar terakhir selalu siap dipakai. */
+  val swift: Boolean by lazy { level != M.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY && runCatching { c.get(C.SCALER_STREAM_CONFIGURATION_MAP)!!.getOutputMinFrameDuration(ImageFormat.YUV_420_888, still) in 1..42_000_000L }.getOrDefault(false) }
   val focus: Set<Int> = c.get(C.CONTROL_AF_AVAILABLE_MODES)?.toSet() ?: emptySet()
   // Bukan toFloat(): Rational punya metode tersembunyi dengan nama itu, dan Android melarang app memanggilnya
   val evStep = c.get(C.CONTROL_AE_COMPENSATION_STEP)?.let { if (it.denominator == 0) 0f else it.numerator * 1f / it.denominator } ?: 0f
@@ -64,7 +68,7 @@ object Probe {
   @Volatile var back: Lens? = null; private set
   @Volatile var front: Lens? = null; private set
   @Volatile var wide: Lens? = null; private set
-  fun load(m: CameraManager) { if (back == null) back = lens(m, false); if (front == null) front = lens(m, true); if (wide == null) wide = back?.wide?.let { Lens(it, m.getCameraCharacteristics(it), null) }; for (l in listOf(back, front, wide)) l?.films }
+  fun load(m: CameraManager) { if (back == null) back = lens(m, false); if (front == null) front = lens(m, true); if (wide == null) wide = back?.wide?.let { Lens(it, m.getCameraCharacteristics(it), null) }; for (l in listOf(back, front, wide)) if (l != null) { l.films; Extra.load(m, l) } }
 
   /** Kamera utama untuk satu sisi, atau null jika HP tidak punya. */
   fun lens(m: CameraManager, front: Boolean): Lens? {

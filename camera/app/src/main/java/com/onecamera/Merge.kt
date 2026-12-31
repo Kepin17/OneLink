@@ -14,7 +14,10 @@ import kotlin.math.roundToInt
 class Frame(val w: Int, val h: Int, val y: ByteArray, val vu: ByteArray, val ev: Float = 0f)
 
 /** Hasil gabungan. used: berapa jepretan yang benar-benar ikut, selain yang dibuang karena bergerak. base: urutan jepretan acuannya. */
-class Merged(val w: Int, val h: Int, val y: ByteArray, val vu: ByteArray, val used: Int, val base: Int = 0)
+class Merged(val w: Int, val h: Int, val y: ByteArray, val vu: ByteArray, val used: Int, val base: Int = 0, val glow: Glow? = null)
+
+/** Peta terang untuk Ultra HDR: seberapa lebih terang tiap titik di layar HDR. v: 0 sampai 255, dari sama terang sampai 2 pangkat stops kali. */
+class Glow(val w: Int, val h: Int, val v: ByteArray, val stops: Float)
 
 /**
  * Menggabungkan beberapa jepretan jadi satu foto, tanpa kelas Android supaya bisa dites di laptop.
@@ -40,11 +43,11 @@ class Merge(private val threads: Int = (Runtime.getRuntime().availableProcessors
     pool.invokeAll((0 until n step step).map { from -> Callable { work(from, min(n, from + step)) } }).forEach { it.get() }
   }
 
-  /** night: semua jepretan sama terang, jadi dirata-rata. Selain itu dipilih yang terangnya pas. Isi frames selain acuannya ikut berubah. plain: kameranya sudah diminta tidak mempertajam, jadi di sini boleh lebih banyak. */
-  fun merge(frames: List<Frame>, night: Boolean = false, plain: Boolean = true, progress: (Float) -> Unit = {}): Merged {
+  /** night: semua jepretan sama terang, jadi dirata-rata. Selain itu dipilih yang terangnya pas. Isi frames selain acuannya ikut berubah. plain: kameranya sudah diminta tidak mempertajam, jadi di sini boleh lebih banyak. keep: acuan yang harus dipakai, misalnya gambar tepat saat tombol ditekan. */
+  fun merge(frames: List<Frame>, night: Boolean = false, plain: Boolean = true, keep: Int = -1, progress: (Float) -> Unit = {}): Merged {
     val n = frames.size; val w = frames[0].w; val h = frames[0].h
     if (n == 1) return frames[0].let { Merged(w, h, it.y.clone(), it.vu.clone(), 1) }
-    val crisp = FloatArray(n) { crisp(frames[it]) }; val r = refer(frames, crisp); val ref = frames[r]
+    val crisp = FloatArray(n) { crisp(frames[it]) }; val r = if (keep in 0 until n) keep else refer(frames, crisp); val ref = frames[r]
     val qw = w / Q; val qh = h / Q
     val refLow = shrink(ref.y, w, h, qw, qh)
     val refTint = tint(ref.vu, refLow, w, h, qw, qh)
@@ -88,6 +91,7 @@ class Merge(private val threads: Int = (Runtime.getRuntime().availableProcessors
         for (i in 0 until n) weight[i][p] /= sum
       }
     }
+    val lamp = if (night) null else frames.indices.minByOrNull { frames[it].ev }?.takeIf { frames[it].ev <= ref.ev - 1f }; val sure = lamp?.let { trust[it] }
     trust.fill(null) // tidak dipakai lagi, memorinya dibutuhkan di bawah
     val base = fuse(low.requireNoNulls(), weight, qw, qh)
     progress(0.6f)
@@ -96,7 +100,7 @@ class Merge(private val threads: Int = (Runtime.getRuntime().availableProcessors
     rows(qh) { a, b -> for (p in a * qw until b * qw) { var s = 0f; for (i in 0 until n) { val g = weight[i][p] * grain[i][low[i]!![p].toInt().coerceIn(0, 255)]; s += g * g }; rest[p] = kotlin.math.sqrt(s) } }
     val outY = ByteArray(w * h); val outVU = ByteArray(ref.vu.size)
     // Meja nada: rentangnya dibuka secukupnya, lalu sedikit kontras karena gabungan cenderung datar
-    val tone = tone(base, night)
+    val tone = tone(base, night); val glow = lamp?.let { glow(low[it]!!, low[r]!!, sure, base, tone, ref.ev - frames[it].ev, qw, qh) }
 
     // Dikerjakan per lajur dengan tepi yang tumpang tindih, supaya tidak perlu menyimpan foto penuh dalam bentuk pecahan
     lanes(h, 48) { from, to ->
@@ -146,7 +150,7 @@ class Merge(private val threads: Int = (Runtime.getRuntime().availableProcessors
         outVU[o] = (cr[k] * z + 128).roundToInt().coerceIn(0, 255).toByte(); outVU[o + 1] = (cb[k] * z + 128).roundToInt().coerceIn(0, 255).toByte() }
     }
     progress(1f)
-    return Merged(w, h, outY, outVU, used, r)
+    return Merged(w, h, outY, outVU, used, r, glow)
   }
 
   private inline fun lanes(n: Int, size: Int, crossinline work: (Int, Int) -> Unit) { pool.invokeAll((0 until n step size).map { from -> Callable { work(from, min(n, from + size)) } }).forEach { it.get() } }
@@ -453,6 +457,25 @@ class Merge(private val threads: Int = (Runtime.getRuntime().availableProcessors
     var top = out[steps - 1]!!
     for (k in steps - 2 downTo 0) top = addUp(top, out[k]!!, 1f)
     return top.v
+  }
+
+  /**
+   * Terang asli pemandangan dibanding fotonya. Bagian yang pecah putih di jepretan acuan masih terbaca di jepretan paling
+   * gelap, jadi dari situ diketahui berapa kali lebih terang seharusnya. Bagian tengah dan gelap tidak diubah.
+   */
+  private fun glow(dark: FloatArray, mid: FloatArray, sure: FloatArray?, base: FloatArray, tone: ByteArray, gap: Float, qw: Int, qh: Int): Glow? {
+    val line = FloatArray(256) { (it / 255f).let { v -> if (v <= 0.0405f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f) } }; val scale = 2f.pow(gap); val w = qw / 2; val h = qh / 2; val stops = 2.3f
+    fun lit(v: Float) = line[v.toInt().coerceIn(0, 255)]
+    // Skala jepretan gelap diukur dari bagian yang terbaca di keduanya, karena kurva kameranya bukan sRGB murni
+    val ratios = ArrayList<Float>(); var p = 0; while (p < mid.size) { if (mid[p] in 110f..215f && dark[p] > 12) ratios += lit(mid[p]) / lit(dark[p]).coerceAtLeast(1e-4f); p += 37 }
+    ratios.sort(); val up = if (ratios.size > 50) ratios[ratios.size / 2].coerceIn(scale * 0.4f, scale * 2f) else scale
+    val v = FloatArray(w * h); var bright = 0
+    rows(h) { a, b -> for (y in a until b) for (x in 0 until w) { var g = 0f
+      for (d in 0..3) { val q = (y * 2 + d / 2) * qw + x * 2 + d % 2; val scene = lit(dark[q]) * up; val shown = lit((tone[(base[q] * 4).roundToInt().coerceIn(0, 1023)].toInt() and 255).toFloat())
+        val part = ((shown - 0.32f) / 0.4f).coerceIn(0f, 1f); val much = ln((scene / shown.coerceAtLeast(0.05f)).coerceIn(1f, 16f)) / ln(2f); g += much * part * part * (3 - 2 * part) * (sure?.get(q) ?: 1f) }
+      v[y * w + x] = (g / 4 / stops).coerceIn(0f, 1f) } }
+    val calm = soften(soften(v, w, h), w, h); val out = ByteArray(w * h) { val g = (calm[it] * 255).roundToInt().coerceIn(0, 255); if (g > 25) bright++; g.toByte() }
+    return if (bright > w * h / 400) Glow(w, h, out, stops) else null // tidak ada yang perlu lebih terang
   }
 
   private fun tone(base: FloatArray, night: Boolean): ByteArray {

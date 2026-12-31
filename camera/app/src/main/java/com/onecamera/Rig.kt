@@ -35,7 +35,7 @@ import kotlin.math.sqrt
  *
  * sensor: arah sensor kamera. iso: kepekaan yang sedang dipakai kamera. late: jeda dari awal pencahayaan sampai tengah gambarnya, dalam nanodetik.
  */
-class Rig(context: Context, size: Size, private val sensor: Int, private val late: () -> Long, private val iso: () -> Int, private val broken: (Throwable) -> Unit) : SensorEventListener {
+class Rig(context: Context, size: Size, private val sensor: Int, upright: Boolean, private val late: () -> Long, private val iso: () -> Int, private val broken: (Throwable) -> Unit) : SensorEventListener {
   companion object {
     private const val WIDE = 1080; private const val TALL = 1920; const val STRONG = 0.78f
     fun sense(c: Context): Sensor? = c.getSystemService(SensorManager::class.java)?.let { m -> if (m.getDefaultSensor(Sensor.TYPE_GYROSCOPE) == null) null else m.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) }
@@ -48,7 +48,7 @@ class Rig(context: Context, size: Size, private val sensor: Int, private val lat
     const val CRISP = "precision highp float;varying vec2 q;uniform sampler2D z;uniform vec2 e;uniform float k;void main(){vec3 c=texture2D(z,q).rgb;vec3 n=texture2D(z,q+vec2(e.x,0.)).rgb;vec3 w=texture2D(z,q-vec2(e.x,0.)).rgb;vec3 h=texture2D(z,q+vec2(0.,e.y)).rgb;vec3 l=texture2D(z,q-vec2(0.,e.y)).rgb;vec3 a=min(c,min(min(n,w),min(h,l)));vec3 b=max(c,max(max(n,w),max(h,l)));vec3 m=(b-a)*.1;gl_FragColor=vec4(clamp(c+k*(c-(n+w+h+l)*.25),a-m,b+m),1.);}"
   }
   private val high = size.width; private val low = size.height
-  val level = Level(low, high)
+  val level = Level(low, high, upright)
   private val sensors = context.getSystemService(SensorManager::class.java)
   private val feeling = HandlerThread("arah").also { it.start() }
   private val gl = Handler(HandlerThread("tegak").also { it.start() }.looper)

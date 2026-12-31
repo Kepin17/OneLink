@@ -13,17 +13,21 @@ import kotlin.math.sqrt
  *
  * Sumbu HP: x ke kanan layar, y ke atas layar, z ke arah wajah. Kamera belakang melihat ke arah z negatif.
  * w dan h: ukuran gambar kamera setelah ditegakkan.
+ *
+ * upright false: mode gimbal. Videonya mengikuti cara HP dipegang, hanya goyangannya yang hilang. Pandangannya cukup
+ * menyempit sedikit, karena gambar kameranya 4:3 dan videonya 16:9 sehingga sisi kiri dan kanannya sudah lega.
  */
-class Level(private val w: Int, private val h: Int) {
+class Level(private val w: Int, private val h: Int, private val upright: Boolean = true) {
   companion object {
     private const val ROOM = 0.9f // sisanya untuk meredam goyangan
     /** Seberapa sempit pandangannya dibanding video biasa pada zoom yang sama. */
     const val CROP = 1.7f
+    const val GIMBAL = 1.18f
   }
   /** Jarak fokus dalam titik gambar kamera, berubah bersama zoom. */
   @Volatile var focal = h.toFloat()
   private val across = minOf(w, h) * ROOM
-  val long = across * 16 / sqrt(337f); val short = across * 9 / sqrt(337f)
+  val long = if (upright) across * 16 / sqrt(337f) else maxOf(w, h) / GIMBAL; val short = long * 9 / 16
 
   // ---------- Arah HP ----------
 
@@ -42,7 +46,7 @@ class Level(private val w: Int, private val h: Int) {
 
   // ---------- Kamera bayangan ----------
 
-  private var ahead: V? = null; private var smooth = V(0f, 0f, 0f); private var up = V(0f, 1f, 0f); private var before = 0L
+  private var ahead: V? = null; private var smooth = V(0f, 0f, 0f); private var up = V(0f, 1f, 0f); private var tilt = V(0f, 1f, 0f); private var before = 0L
   /** Dari arah kamera bayangan ke arah kamera asli, per baris. */
   val m = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
 
@@ -57,20 +61,29 @@ class Level(private val w: Int, private val h: Int) {
     val a = V(1 - 2 * (y * y + z * z), 2 * (x * y + z * s), 2 * (x * z - y * s)); val b = V(2 * (x * y - z * s), 1 - 2 * (x * x + z * z), 2 * (y * z + x * s)); val c = V(2 * (x * z + y * s), 2 * (y * z - x * s), 1 - 2 * (x * x + y * y)) // sumbu HP di dunia
     val now = c * -1f; val dt = if (before == 0L) 0f else ((t - before) / 1e9f).coerceIn(0f, 0.2f); before = t
     // Dua kali diredam: goyangan hilang, toleh yang disengaja tetap diikuti
-    val k = 1 - exp(-dt / 0.16f); val old = ahead
-    if (old == null || old dot now < 0.5f) { ahead = now; smooth = now } else { smooth = (smooth * (1 - k) + now * k).unit(); ahead = (old * (1 - k) + smooth * k).unit() }
+    // Gimbal menahan lebih lama, tetapi makin jauh tolehannya makin cepat ia mengikuti, supaya tidak menabrak tepi gambarnya
+    val room = if (upright) 0f else ((ahead ?: now) - now).size / ((h - long) / 2 / focal).coerceAtLeast(0.02f)
+    val k = 1 - exp(-dt / if (upright) 0.16f else 0.42f - 0.3f * (room * room).coerceAtMost(1f)); val old = ahead
+    if (old == null || old dot now < 0.5f) { ahead = now; smooth = now; up = b; tilt = b } else { smooth = (smooth * (1 - k) + now * k).unit(); ahead = (old * (1 - k) + smooth * k).unit(); if (!upright) { tilt = (tilt * (1 - k) + b * k).unit(); up = (up * (1 - k) + tilt * k).unit() } }
     // Sudah terlalu jauh dari arah aslinya: ditarik secukupnya sampai semua sudutnya masih ada gambarnya
-    var f = ahead!!; build(f, a, b, c, dt)
+    var f = ahead!!
+    if (!upright) { var u = up; frame(f, u, a, b, c); if (!fits()) { var lo = 0f; var hi = 1f; repeat(7) { val mid = (lo + hi) / 2; frame((f * (1 - mid) + now * mid).unit(), (u * (1 - mid) + b * mid).unit(), a, b, c); if (fits()) hi = mid else lo = mid }; f = (f * (1 - hi) + now * hi).unit(); u = (u * (1 - hi) + b * hi).unit(); frame(f, u, a, b, c); ahead = f; up = u }; return moved() }
+    build(f, a, b, c, dt)
     if (!fits()) { var lo = 0f; var hi = 1f; repeat(7) { val mid = (lo + hi) / 2; build((f * (1 - mid) + now * mid).unit(), a, b, c, 0f); if (fits()) hi = mid else lo = mid }; f = (f * (1 - hi) + now * hi).unit(); build(f, a, b, c, 0f); ahead = f }
-    for (i in 0..2) for (j in 0..2) drift[i * 3 + j] = past[i] dot axes[j]; past = axes
+    moved()
   }
+  private fun moved() { for (i in 0..2) for (j in 0..2) drift[i * 3 + j] = past[i] dot axes[j]; past = axes }
 
   private fun build(f: V, a: V, b: V, c: V, dt: Float) {
     // Tegak menurut gravitasi. Saat HP menunduk lurus ke bawah tidak ada atas yang jelas, jadi memakai yang terakhir
     val g = V(0f, 0f, 1f) - f * f.z; val size = g.size; val sure = ((size - 0.15f) / 0.3f).coerceIn(0f, 1f); val held = (up - f * (up dot f)).unit()
     val u = if (sure >= 1f) g * (1 / size) else { val r = 1 - exp(-dt / 0.3f); (held * (1 - sure * r) + g * (sure * r / size.coerceAtLeast(0.01f))).unit() }
     if (dt > 0 || sure >= 1f) up = u
-    val r = f cross u; val back = f * -1f; val real = arrayOf(a, b, c); axes = arrayOf(r, u, back)
+    frame(f, u, a, b, c)
+  }
+  /** Kamera bayangan yang melihat ke f dengan atasnya ke u. */
+  private fun frame(f: V, over: V, a: V, b: V, c: V) {
+    val u = (over - f * (over dot f)).unit(); val r = f cross u; val back = f * -1f; val real = arrayOf(a, b, c); axes = arrayOf(r, u, back)
     for (i in 0..2) { m[i * 3] = real[i] dot r; m[i * 3 + 1] = real[i] dot u; m[i * 3 + 2] = real[i] dot back }
   }
   private fun fits(): Boolean { val x = short / 2; val y = long / 2; for (i in 0..3) { val p = seen(if (i % 2 == 0) x else -x, if (i < 2) y else -y) ?: return false; if (abs(p[0]) > w / 2f || abs(p[1]) > h / 2f) return false }; return true }

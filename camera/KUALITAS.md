@@ -30,6 +30,13 @@ Kolom 0.6 memakai jepretan yang sudah dihaluskan dan dipertajam HP, kolom 0.7 ya
 
 Video Kunci tegak, dibanding gambar tanpa derau: ISO 1600 dari 33,1 ke 39,6 dB, ISO 3200 dari 30,2 ke 37,4 dB. Di ISO 100 turun 0,7 dB dan tidak terlihat. Angka ini memakai giroskop yang sempurna, jadi di HP hasilnya akan lebih kecil.
 
+## Tambahan 0.8, diukur di komputer
+
+- Gimbal: goyangan jalan di giroskop buatan turun dari 46 ke 2 derajat, HP tegak maupun mendatar.
+- Tepi kertas: meleset paling besar 6 titik di kertas uji, dan tidak ada yang ketemu di sembilan foto tanpa kertas.
+- Ultra HDR: berkasnya dibuka oleh `libultrahdr` 2.0.2. Di foto uji, jendelanya 2,9 kali putih biasa dan ruangannya tidak berubah.
+- Jepret tanpa jeda: diuji dengan kamera tiruan. Gambar paling tajam sebelum tombol ditekan jadi acuannya. Selisih waktunya di HP belum diukur.
+
 ## Sumber
 
 Yang dibaca isinya:

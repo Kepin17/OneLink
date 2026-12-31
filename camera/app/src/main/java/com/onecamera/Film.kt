@@ -16,7 +16,9 @@ import java.io.FileDescriptor
 import kotlin.math.abs
 
 /** Kualitas video yang dipilih. Lebar kali tinggi seperti di sensor, jadi selalu mendatar. */
-data class Film(val size: Size, val fps: Int, val stable: Boolean, val level: Boolean = false) {
+data class Film(val size: Size, val fps: Int, val stable: Boolean, val level: Boolean = false, val gimbal: Boolean = false) {
+  /** Digambar app sendiri lewat GPU, bukan langsung dari kamera. */
+  val own get() = level || gimbal
   val name get() = if (size.height >= 2160) "4K" else "${size.height}p"
   /** H.265 untuk 4K: gambarnya sama bagus dengan berkas yang jauh lebih kecil. */
   val hevc get() = size.height >= 2160
