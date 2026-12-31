@@ -66,6 +66,8 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
   private var speed: VelocityTracker? = null
   private var target: List<Area> = emptyList()
   private var pressed: Tap? = null
+  private var gripped: Hold? = null
+  private val grip = Runnable { val h = pressed?.hold ?: return@Runnable; gripped = h; held = true; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); h.begin() }
   private var gap = 0f
   private var held = false
   private var spent = false // geseran atau cubitan sudah terjadi: melepas jari bukan ketukan
@@ -84,7 +86,7 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
     if (drag != null) return true
     val dx = e.x - startX; val dy = e.y - startY
     if (abs(dx) < slop && abs(dy) < slop) return false
-    removeCallbacks(hold)
+    removeCallbacks(hold); removeCallbacks(grip)
     alongX = abs(dx) > abs(dy)
     val a = target.lastOrNull { (if (alongX) it.dragX else it.dragY) != null }
     drag = a?.let { if (alongX) it.dragX else it.dragY }; fling = a?.fling == true
@@ -97,8 +99,13 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
 
   override fun onTouchEvent(e: MotionEvent): Boolean {
     speed?.addMovement(e)
+    gripped?.let { h -> // jari sedang menahan tombol: hanya geserannya dan saat dilepas yang dihitung
+      if (e.actionMasked == MotionEvent.ACTION_MOVE) h.moved((e.x - startX) / unit) else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { gripped = null; press(null); h.end() }
+      return true
+    }
+    if (e.actionMasked != MotionEvent.ACTION_MOVE) removeCallbacks(grip)
     when (e.actionMasked) {
-      MotionEvent.ACTION_DOWN -> { speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }; begin(e); if (target.isEmpty() && pressed == null) return false; if (pressed == null && target.any { it.hold != null }) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()) }
+      MotionEvent.ACTION_DOWN -> { speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }; begin(e); if (target.isEmpty() && pressed == null) return false; if (pressed?.hold != null) postDelayed(grip, 320) else if (pressed == null && target.any { it.hold != null }) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()) }
       MotionEvent.ACTION_POINTER_DOWN -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null; spent = true; gap = spread(e) }
       MotionEvent.ACTION_MOVE -> if (e.pointerCount >= 2) {
         val now = spread(e); if (gap > 0 && now > 0) target.lastOrNull { it.pinch != null }?.pinch?.invoke(now / gap); gap = now

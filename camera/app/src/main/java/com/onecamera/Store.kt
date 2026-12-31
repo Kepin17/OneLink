@@ -9,11 +9,14 @@ import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.YuvImage
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.text.format.DateUtils
+import android.util.Size
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -47,6 +50,15 @@ class Store(private val context: Context) {
       return uri
     } finally { temp.delete() }
   }
+  /** Tempat untuk video baru. Belum terlihat di galeri sampai publish. */
+  fun video(at: Long, film: Film): Uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+    put(MediaStore.Video.Media.DISPLAY_NAME, "OC_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(at)) + ".mp4"); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Camera")
+    put(MediaStore.Video.Media.DATE_TAKEN, at); put(MediaStore.Video.Media.IS_PENDING, 1)
+  }) ?: throw IOException("Galeri menolak video baru")
+  fun writable(uri: Uri): ParcelFileDescriptor = resolver.openFileDescriptor(uri, "rw") ?: throw IOException("Galeri tidak bisa ditulis")
+  fun publish(uri: Uri) { resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) }
+  fun isVideo(uri: Uri) = uri.path?.contains("/video/") == true
+
   /** Menulis arah, waktu, dan setelan kamera ke EXIF. */
   internal fun stamp(file: File, turned: Int, meta: Meta, comment: String, at: Long) {
     ExifInterface(file.path).run {
@@ -77,20 +89,42 @@ class Store(private val context: Context) {
   }
   private fun orientation(turned: Int) = when (turned) { 90 -> "6"; 180 -> "3"; 270 -> "8"; else -> "1" }
 
-  /** Foto terakhir yang dibuat app ini. Tanpa izin galeri, Android hanya memperlihatkan milik sendiri. */
-  fun last(): Uri? = runCatching {
-    val all = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    resolver.query(all, arrayOf(MediaStore.Images.Media._ID), "${MediaStore.Images.Media.OWNER_PACKAGE_NAME} = ?", arrayOf(context.packageName), "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { if (it.moveToFirst()) ContentUris.withAppendedId(all, it.getLong(0)) else null }
+  /** Foto atau video terakhir yang dibuat app ini. Tanpa izin galeri, Android hanya memperlihatkan milik sendiri. */
+  fun last(): Uri? = listOf(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)).mapNotNull(::newest).maxByOrNull { it.second }?.first
+  /** Semua foto dan video milik app ini, terbaru dulu. */
+  fun album(): List<Uri> = listOf(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)).flatMap { all ->
+    val out = ArrayList<Pair<Uri, Long>>()
+    runCatching { resolver.query(all, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED), "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?", arrayOf(context.packageName), null)?.use { while (it.moveToNext()) out.add(ContentUris.withAppendedId(all, it.getLong(0)) to (if (it.isNull(1)) it.getLong(2) * 1000 else it.getLong(1))) } }.onFailure { Crash.note("daftar foto tidak terbaca", it) }
+    out
+  }.sortedByDescending { it.second }.map { it.first }
+  private fun newest(all: Uri): Pair<Uri, Long>? = runCatching {
+    resolver.query(all, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_ADDED), "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?", arrayOf(context.packageName), "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC")?.use { if (it.moveToFirst()) ContentUris.withAppendedId(all, it.getLong(0)) to it.getLong(1) else null }
   }.getOrNull()
 
-  fun small(uri: Uri): Bitmap? = runCatching { picture(ImageDecoder.createSource(resolver, uri), 320) }.getOrNull()
+  fun small(uri: Uri): Bitmap? = runCatching { if (isVideo(uri)) resolver.loadThumbnail(uri, Size(320, 320), null) else picture(ImageDecoder.createSource(resolver, uri), 320) }.getOrNull()
 
   /** Gambarnya langsung ditaruh di memori GPU, jadi tidak tersendat saat pertama kali tampil. */
   private fun picture(s: ImageDecoder.Source, side: Int): Bitmap = ImageDecoder.decodeBitmap(s) { d, info, _ ->
     val k = maxOf(info.size.width, info.size.height) / side; if (k > 1) d.setTargetSampleSize(k)
   }
 
-  fun open(uri: Uri): Shown? = runCatching {
+  fun open(uri: Uri): Shown? = if (isVideo(uri)) film(uri) else photo(uri)
+
+  private fun film(uri: Uri): Shown? = runCatching {
+    val m = MediaMetadataRetriever()
+    try {
+      context.contentResolver.openFileDescriptor(uri, "r")!!.use { m.setDataSource(it.fileDescriptor) }
+      fun number(k: Int) = m.extractMetadata(k)?.toDoubleOrNull() ?: 0.0
+      val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt(); val h = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt(); val ms = number(MediaMetadataRetriever.METADATA_KEY_DURATION); val frames = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+      var name = ""; var size = 0L; var at = 0L
+      resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN), null, null, null)?.use { if (it.moveToFirst()) { name = it.getString(0) ?: ""; size = it.getLong(1); at = it.getLong(2) } }
+      val p = minOf(w, h); val long = "%d:%02d".format((ms / 60000).toInt(), (ms / 1000).toInt() % 60); val fps = if (ms > 0 && frames > 0) "${(frames * 1000 / ms).roundToInt()} fps" else "Video"; val mega = String.format(Locale.US, "%.1f", size / 1e6).replace('.', ',')
+      val first = m.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, VIEW, VIEW)
+      Shown(first, null, day(at), "Video, disimpan di Kamera", listOf(long, if (p >= 2160) "4K" else "${p}p", fps, "$mega MB"), listOf("Lama" to long, "Ukuran" to "$w × $h, $mega MB", "Nama" to name), 1, true)
+    } finally { m.release() }
+  }.onFailure { Crash.note("video tidak terbuka", it) }.getOrNull()
+
+  private fun photo(uri: Uri): Shown? = runCatching {
     val exif = (resolver.openInputStream(uri) ?: return null).use { ExifInterface(it) }
     var name = ""; var size = 0L; var w = 0; var h = 0; var at = 0L
     resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE, MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT, MediaStore.Images.Media.DATE_TAKEN), null, null, null)?.use { if (it.moveToFirst()) { name = it.getString(0) ?: ""; size = it.getLong(1); w = it.getInt(2); h = it.getInt(3); at = it.getLong(4) } }

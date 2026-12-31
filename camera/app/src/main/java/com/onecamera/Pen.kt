@@ -12,7 +12,10 @@ import android.text.TextUtils
 import kotlin.math.sqrt
 
 /** Tombol. Stage membuat View sungguhan untuk tiap Tap, jadi pembaca layar juga bisa memakainya. */
-class Tap(val x: Float, val y: Float, val w: Float, val h: Float, val label: String, val on: Boolean? = null, val click: () -> Unit)
+class Tap(val x: Float, val y: Float, val w: Float, val h: Float, val label: String, val on: Boolean? = null, val hold: Hold? = null, val click: () -> Unit)
+
+/** Tombol yang juga bisa ditahan. moved: jarak mendatar dari tempat jari mulai. */
+interface Hold { fun begin(); fun moved(dx: Float); fun end() }
 
 /** Bidang yang bisa diketuk di titik mana pun, digeser, atau dicubit. Yang ditambahkan terakhir berada paling atas. */
 class Area(
@@ -109,7 +112,8 @@ class Pen(private val canvas: Canvas, var p: Palette, val height: Float) {
     out.add(now); return out
   }
 
-  fun tap(x: Float, y: Float, w: Float, h: Float, label: String, on: Boolean? = null, click: () -> Unit) { taps.add(Tap(x, y, w, h, label, on, click)) }
+  fun tap(x: Float, y: Float, w: Float, h: Float, label: String, on: Boolean? = null, click: () -> Unit) { taps.add(Tap(x, y, w, h, label, on, null, click)) }
+  fun tapOrHold(x: Float, y: Float, w: Float, h: Float, label: String, hold: Hold, click: () -> Unit) { taps.add(Tap(x, y, w, h, label, null, hold, click)) }
 
   /** Keterangan pendek di atas gambar kamera. */
   fun pill(x: Float, y: Float, icon: String?, said: String) {

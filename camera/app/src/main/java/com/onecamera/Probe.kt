@@ -46,6 +46,9 @@ class Lens(val id: String, val c: C, val wide: String?) {
   val preview: Size get() { val all = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width <= 1920 && it.height <= 1440 }
     // Lebar layar bidik 1080 piksel: lebih besar dari itu hanya menambah kerja HP, tidak menambah tajam
     val good = all.filter(::four).ifEmpty { all }; return good.filter { it.height <= 1200 }.maxByOrNull { it.width } ?: good.minBy { it.width } }
+  /** Bidikan video: 16:9, selebar layar. */
+  val wideView: Size get() { val all = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width * 9 == it.height * 16 && it.height <= 1080 }; return all.maxByOrNull { it.width } ?: preview }
+  val films by lazy { Films(this) }
   private fun four(s: Size) = abs(s.width * 3f / (s.height * 4) - 1) < 0.02f
 }
 
@@ -54,7 +57,7 @@ object Probe {
   @Volatile var back: Lens? = null; private set
   @Volatile var front: Lens? = null; private set
   @Volatile var wide: Lens? = null; private set
-  fun load(m: CameraManager) { if (back == null) back = lens(m, false); if (front == null) front = lens(m, true); if (wide == null) wide = back?.wide?.let { Lens(it, m.getCameraCharacteristics(it), null) } }
+  fun load(m: CameraManager) { if (back == null) back = lens(m, false); if (front == null) front = lens(m, true); if (wide == null) wide = back?.wide?.let { Lens(it, m.getCameraCharacteristics(it), null) }; for (l in listOf(back, front, wide)) l?.films }
 
   /** Kamera utama untuk satu sisi, atau null jika HP tidak punya. */
   fun lens(m: CameraManager, front: Boolean): Lens? {

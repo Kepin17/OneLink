@@ -22,7 +22,7 @@ const own = {
   stack: 'M9 8.5h9a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-9a1.5 1.5 0 0 1-1.5-1.5v-8.5a1.5 1.5 0 0 1 1.5-1.5zM4.5 15v-9a1.8 1.8 0 0 1 1.8-1.8h9.2',
 };
 const icons = { ...shared, ...own };
-const USED = ['archive', 'back', 'bolt', 'boltoff', 'camera', 'check', 'clock', 'close', 'compare', 'dial', 'flip', 'grid', 'hand', 'info', 'lens', 'lock', 'moon', 'more', 'next', 'phone', 'share', 'stack', 'sun', 'trash', 'user', 'video'];
+const USED = ['archive', 'back', 'bolt', 'boltoff', 'camera', 'check', 'clock', 'close', 'compare', 'dial', 'flip', 'grid', 'hand', 'info', 'lens', 'lock', 'mic', 'moon', 'more', 'next', 'pause', 'phone', 'play', 'share', 'stack', 'sun', 'trash', 'user', 'video'];
 const COLORS = ['window', 'card', 'text', 'muted', 'line', 'tile', 'accent', 'link', 'wash', 'object', 'good', 'bad'];
 const hex = (v) => { const m = v.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/); return m ? [Math.round(m[4] * 255), m[1], m[2], m[3]].map((n) => (+n).toString(16).padStart(2, '0')).join('').toUpperCase() : `FF${v.slice(1).toUpperCase()}`; };
 writeFileSync(path.join(root, 'camera/app/src/main/java/com/onecamera/Look.kt'), `package com.onecamera

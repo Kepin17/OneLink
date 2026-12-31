@@ -5,16 +5,19 @@ import android.graphics.Bitmap
 enum class Page { CAMERA, RESULT, CHECK, PERMISSION }
 
 /** Urutan di bilah mode, dan juga urutan saat digeser. ready: sudah bisa dipakai di versi ini. */
-enum class Mode(val title: String, val ready: Boolean = true) { NIGHT("Malam"), PORTRAIT("Potret", false), PHOTO("Foto"), VIDEO("Video", false), MANUAL("Manual") }
+enum class Mode(val title: String, val ready: Boolean = true) { NIGHT("Malam"), PORTRAIT("Potret", false), PHOTO("Foto"), VIDEO("Video"), MANUAL("Manual") }
 
 enum class Flash(val title: String) { OFF("Mati"), AUTO("Auto"), ON("Nyala") }
+
+/** Tombol jepret di mode Foto yang ditahan: jari masih menahan, atau sudah dikunci supaya jari boleh dilepas. */
+enum class Grip { NONE, HELD, LOCKED }
 
 /** Titik fokus, 0 sampai 1 di jendela bidik. */
 class Focus(val x: Float, val y: Float, var locked: Boolean = false)
 
 /** Foto yang sedang dilihat. */
-class Shown(var picture: Bitmap?, var single: Bitmap?, val title: String, val where: String, val facts: List<String>, val details: List<Pair<String, String>>, val merged: Int) {
-  var split = 0.5f; var compare = single != null
+class Shown(var picture: Bitmap?, var single: Bitmap?, val title: String, val where: String, val facts: List<String>, val details: List<Pair<String, String>>, val merged: Int, val video: Boolean = false) {
+  var split = 0.5f; var compare = false // digeser untuk membandingkan, atau untuk pindah foto
   var zoom = 1f; var dx = 0f; var dy = 0f
   var more = false; var asking = false
   var sharp = false // ukuran penuhnya sudah diminta
@@ -39,14 +42,24 @@ class Ui {
   var merging = -1f // kemajuan penggabungan, -1 jika tidak ada
   var thumb: Bitmap? = null
   var note: String? = null
+  // Video
+  var film: Film? = null // kualitas yang dipakai, null jika bukan mode Video
+  var filmable: Map<Int, List<Int>> = emptyMap(); var canSteady = false; var hasTorch = false; var torch = false; var sound = true
+  var quality = false // pilihan kualitas terbuka
+  var rolling = false; var paused = false; var seconds = 0; var loud = 0f
+  var grip = Grip.NONE // tombol jepret ditahan untuk merekam
+  var askMic = false
   var problem: String? = null // kamera tidak bisa dipakai
   var live = false // gambar kamera sudah tampil
   var dials: List<Dial> = emptyList(); var dial = 0
   var bars: FloatArray? = null
   var shown: Shown? = null
+  var place = 0; var many = 0 // foto ke berapa, terbaru dulu
+  var before: Bitmap? = null; var after: Bitmap? = null // tetangganya, untuk digeser
 
   /** Jumlah jepretan sekali tekan, sama dengan jumlah ruas di cincin tombol. */
   val shots: Int get() = when {
+    mode == Mode.VIDEO -> 1
     mode == Mode.MANUAL || flash == Flash.ON && hasFlash -> 1
     ability?.bracket == false -> if (stack && !front) 2 else 1
     mode == Mode.NIGHT -> Bracket.NIGHT
@@ -73,6 +86,18 @@ interface Host {
   fun open(page: Page) {}
   fun back() {}
   fun allow() {}
+  fun quality(height: Int, fps: Int) {}
+  fun steady() {}
+  fun torch() {}
+  fun pause() {}
+  /** Jawaban untuk "Videonya mau bersuara?" */
+  fun voice(yes: Boolean) {}
+  /** Tombol jepret ditahan, digeser ke gembok, lalu dilepas. */
+  fun grip(g: Grip) {}
+  fun play() {}
+  /** Foto berikutnya (1, lebih lama) atau sebelumnya (-1). */
+  fun step(way: Int) {}
+  fun tile() {}
   fun copyReport() {}
   fun share() {}
   fun gallery() {}
