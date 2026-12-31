@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Card, Head, Input, Row, Segmented, T, TextButton, Tile, Title, color, radius, space, useBreakpoint } from '../ui.jsx';
-import { BatteryArt, LinkArt } from '../Art.jsx';
+import { LinkArt } from '../Art.jsx';
 import { availableModes, connectionMode, isLanDevice, linksLabel, mergeDevices } from '../devices.js';
 import ConnectPanels, { BluetoothPanel } from './ConnectPanels.jsx';
 
@@ -22,8 +22,8 @@ const MODE_HINT = {
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' };
 const LAN_HINT = {
-  false: 'Kabel USB atau Proses debug nirkabel. Semua fitur, termasuk galeri dan mirroring dengan kontrol penuh.',
-  true: 'WiFi biasa lewat app HP, tanpa Opsi Pengembang. Di HP: Atur, Tanpa debug, lalu Cari laptop.',
+  false: 'Kabel USB atau debug nirkabel. Semua fitur aktif.',
+  true: 'WiFi lewat app HP, tanpa Opsi Pengembang. Di HP: Atur, Tanpa debug, lalu Cari laptop.',
 };
 
 /** Kartu utama: gambar HP dan laptop, keadaan sambungan, dan jalur yang dipakai (kabel, WiFi, atau keduanya). */
@@ -35,10 +35,17 @@ function Hero({ device, switching, switchMode, scan, scanning }) {
   const missing = device && !lan && !can.turbo ? (can.kabel ? 'WiFi' : 'kabel') : null;
   const busy = device && switching === device.serial;
   return (
-    <View dataSet={{ item: 1 }} style={{ flexDirection: 'row', flexWrap: narrow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 30, padding: 26, borderRadius: 22, backgroundColor: color.wash, marginBottom: space.m }}>
+    <View dataSet={{ item: 1 }} style={{ flexDirection: 'row', flexWrap: narrow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 26, paddingVertical: 20, paddingHorizontal: 24, borderRadius: 22, backgroundColor: color.wash, marginBottom: space.m }}>
       <LinkArt connected={Boolean(device)} level={device?.battery?.level} icon={mode === 'kabel' ? 'bolt' : 'wifi'} />
       <View style={{ flex: 1, minWidth: 260, gap: 3 }}>
-        <T style={{ fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 }}>{device ? 'Tersambung ke laptop ini' : 'Belum ada HP yang tersambung'}</T>
+        <View style={row}>
+          <T style={{ fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 }}>{device ? 'Tersambung ke laptop ini' : 'Belum ada HP yang tersambung'}</T>
+          {batteryText(device?.battery) ? (
+            <View style={{ backgroundColor: color.card, borderRadius: 12, paddingVertical: 3, paddingHorizontal: 10 }}>
+              <T style={{ fontSize: 12.5, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{batteryText(device.battery)}</T>
+            </View>
+          ) : null}
+        </View>
         <T style={{ color: color.muted, fontSize: 13 }}>
           {!device ? 'Colok kabel USB, atau pakai WiFi yang sama lalu tekan Cari perangkat.'
             : busy ? 'Mengganti jalur. HP bisa menghilang sebentar lalu kembali sendiri.'
@@ -59,14 +66,9 @@ function Hero({ device, switching, switchMode, scan, scanning }) {
   );
 }
 
-/** Baterai HP: gambar, persen, keadaan, dan suhunya jika dilaporkan. */
-const Battery = ({ battery: b }) => (
-  <View dataSet={{ item: 1 }} style={{ backgroundColor: color.card, borderRadius: radius.l, padding: 18, alignItems: 'center', justifyContent: 'center', gap: 4, flexGrow: 1, flexBasis: 200, minHeight: 200 }}>
-    <BatteryArt level={b?.level ?? 0} charging={b?.charging} />
-    <T style={{ fontSize: 32, lineHeight: 40, fontWeight: '600', letterSpacing: -0.6, marginTop: 14 }}>{b ? `${b.level}%` : '–'}</T>
-    <T style={{ color: color.muted, fontSize: 12.5 }}>{!b ? 'Belum terbaca' : b.full ? 'Penuh' : b.charging ? 'Mengisi' : 'Tidak mengisi'}{b?.temp != null ? `, ${b.temp}°` : ''}</T>
-  </View>
-);
+/** Satu kalimat baterai untuk kartu utama. Grafik dan suhunya ada di Kondisi HP. */
+const batteryText = (b) => (b ? `Baterai ${b.level}%${b.full ? ', penuh' : b.charging ? ', mengisi' : ''}` : null);
+const column = { display: 'flex', flexDirection: 'column', gap: space.m, minWidth: 0 };
 
 export default function Connect({ devices, device, sessions, adbError, act, pair, select, settings, setSetting }) {
   const [busy, setBusy] = useState(false);
@@ -77,6 +79,8 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
   const [scanning, setScanning] = useState(false);
   const [found, setFound] = useState(null); // hasil Cari perangkat (HP WiFi di jaringan)
   const codeInput = useRef(null);
+  const { width } = useBreakpoint();
+  const [pairing, setPairing] = useState(false); // formulir pasangkan dengan kode dibuka bila diperlukan
   const [switching, setSwitching] = useState(null); // serial yang sedang berganti mode koneksi
   const switchMode = async (d, mode) => {
     setSwitching(d.serial);
@@ -103,7 +107,8 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
   /** Isi form pairing dari hasil pencarian, lalu arahkan ke kotak kode. */
   const startPair = (s) => {
     setPairAddr(s.address);
-    codeInput.current?.focus();
+    setPairing(true);
+    setTimeout(() => codeInput.current?.focus(), 0);
   };
 
   const list = mergeDevices(devices);
@@ -140,78 +145,82 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
       )}
 
       {device && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.m, marginBottom: space.m }}>
-          <div style={{ flex: '999 1 380px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: space.m }}>
-            <Tile icon="send" title="Kirim file" hint="Atau seret ke jendela ini"
-              onPress={() => act(() => link.pickAndPush(serial), (k) => (k ? `${k} file terkirim ke folder Download HP` : null))} />
-            <Tile icon="monitor" title={mirroring ? 'Layar sedang tampil' : 'Tampilkan layar'} hint={mirroring ? 'Tutup jendelanya untuk berhenti' : 'Kendalikan HP dari laptop'} disabled={mirroring} onPress={mirror} />
-            <Tile icon="bell" title={ringing === serial ? 'Hentikan bunyi' : 'Cari HP'} hint="Berbunyi 30 detik, walau senyap" onPress={() => ring(device)} />
-            <Tile icon="folder" title="File dari HP" hint="Unduhan/oneLink" onPress={() => act(() => link.openFolder('downloads'))} />
-          </div>
-          <Battery battery={device.battery} />
-        </View>
+        <div style={{ display: 'grid', gridTemplateColumns: width < 1100 ? '1fr 1fr' : '1fr 1fr 1fr 1fr', gap: space.m, marginBottom: space.m }}>
+          <Tile icon="send" title="Kirim file" hint="Atau seret ke jendela"
+            onPress={() => act(() => link.pickAndPush(serial), (k) => (k ? `${k} file terkirim ke folder Download HP` : null))} />
+          <Tile icon="monitor" title={mirroring ? 'Layar sedang tampil' : 'Tampilkan layar'} hint={mirroring ? 'Tutup jendelanya' : 'Kendalikan dari laptop'} disabled={mirroring} onPress={mirror} />
+          <Tile icon="bell" title={ringing === serial ? 'Hentikan bunyi' : 'Cari HP'} hint="Bunyi walau senyap" onPress={() => ring(device)} />
+          <Tile icon="folder" title="File dari HP" hint="Unduhan/oneLink" onPress={() => act(() => link.openFolder('downloads'))} />
+        </div>
       )}
 
-      <Card style={{ gap: 0, paddingVertical: 4 }}>
-        <Row first icon="link" title="Cara tersambung" hint={LAN_HINT[lanOn]}>
-          <Segmented label="Cara tersambung" options={[['debug', 'Debug aktif'], ['lan', 'Tanpa debug']]} value={lanOn ? 'lan' : 'debug'}
-            onChange={(v) => setSetting('lanEnabled', v === 'lan', v === 'lan' ? 'Tanpa debug menyala: buka oneLink di HP, Atur, lalu Tanpa debug' : 'Debug aktif')} />
-        </Row>
-        {list.map((d) => (
-          <Row key={d.id ?? d.serial} icon="phone" title={d.model}
-            hint={`${linksLabel(d.links)}, ${isLanDevice(d) && d.status === 'offline' ? 'tidak terhubung, buka oneLink di HP' : (STATUS[d.status] ?? '').toLowerCase()}`}>
-            {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
-            {d.status === 'ready' && (
-              <View style={{ flexDirection: 'row' }}>
-                {serial !== d.serial && <TextButton title="Pakai" onPress={() => select(d.serial)} />}
-                {serial !== d.serial && <TextButton title={ringing === d.serial ? 'Hentikan bunyi' : 'Cari HP'} onPress={() => ring(d)} />}
-                <TextButton title="Lupakan" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />
-              </View>
+      {/* Dua kolom: kiri mengurus perangkat, kanan keadaan HP. Jadi satu kolom di jendela sempit. */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(400px, 100%), 1fr))', gap: space.m, alignItems: 'start' }}>
+        <div style={column}>
+          <Card style={{ gap: 0, paddingVertical: 4, marginBottom: 0 }}>
+            <Row first icon="link" title="Cara tersambung" hint={LAN_HINT[lanOn]}
+              below={<Segmented fill label="Cara tersambung" options={[['debug', 'Debug aktif'], ['lan', 'Tanpa debug']]} value={lanOn ? 'lan' : 'debug'}
+                onChange={(v) => setSetting('lanEnabled', v === 'lan', v === 'lan' ? 'Tanpa debug menyala: buka oneLink di HP, Atur, lalu Tanpa debug' : 'Debug aktif')} />} />
+            {list.map((d) => (
+              <Row key={d.id ?? d.serial} icon="phone" title={d.model}
+                hint={`${linksLabel(d.links)}, ${isLanDevice(d) && d.status === 'offline' ? 'tidak terhubung, buka oneLink di HP' : (STATUS[d.status] ?? '').toLowerCase()}`}>
+                {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
+                {d.status === 'ready' && (
+                  <View style={{ flexDirection: 'row' }}>
+                    {serial !== d.serial && <TextButton title="Pakai" onPress={() => select(d.serial)} />}
+                    {serial !== d.serial && <TextButton title={ringing === d.serial ? 'Hentikan bunyi' : 'Cari HP'} onPress={() => ring(d)} />}
+                    <TextButton title="Lupakan" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />
+                  </View>
+                )}
+              </Row>
+            ))}
+            {(found ?? []).map((s) => (
+              <Row key={`${s.type}${s.address}`} icon="wifi" title={s.serial} hint={`${s.address}, ${s.type === 'pairing' ? 'menunggu kode penyambungan' : 'debug nirkabel aktif'}`}>
+                {s.type === 'pairing'
+                  ? <Button kind="ghost" title="Pasangkan" onPress={() => startPair(s)} />
+                  : <Button kind="ghost" title="Sambungkan" onPress={() => run(() => link.wifiConnect(s.address), 'Tersambung lewat WiFi')} />}
+              </Row>
+            ))}
+            {(device || list.length > 0) && (
+              <Row icon="plus" title="Tambah HP" hint={scanning ? 'Memeriksa kabel USB dan HP di WiFi yang sama…' : 'Lewat kabel USB, atau WiFi yang sama'}>
+                <View dataSet={scanning ? { scanning: 1 } : undefined}>
+                  <Button kind="ghost" title={scanning ? 'Mencari…' : 'Cari perangkat'} disabled={scanning} onPress={scan} />
+                </View>
+              </Row>
             )}
-          </Row>
-        ))}
-        {(found ?? []).map((s) => (
-          <Row key={`${s.type}${s.address}`} icon="wifi" title={s.serial} hint={`${s.address}, ${s.type === 'pairing' ? 'menunggu kode penyambungan' : 'debug nirkabel aktif'}`}>
-            {s.type === 'pairing'
-              ? <Button kind="ghost" title="Pasangkan" onPress={() => startPair(s)} />
-              : <Button kind="ghost" title="Sambungkan" onPress={() => run(() => link.wifiConnect(s.address), 'Tersambung lewat WiFi')} />}
-          </Row>
-        ))}
-        {(device || list.length > 0) && (
-          <Row icon="plus" title="Tambah HP" hint={scanning ? 'Memeriksa kabel USB dan HP di WiFi yang sama…' : 'Lewat kabel USB, atau WiFi yang sama'}>
-            <View dataSet={scanning ? { scanning: 1 } : undefined}>
-              <Button kind="ghost" title={scanning ? 'Mencari…' : 'Cari perangkat'} disabled={scanning} onPress={scan} />
-            </View>
-          </Row>
-        )}
-      </Card>
-
-      {list.length === 0 && !adbError && (
-        <Card style={{ gap: 0, paddingVertical: 4 }}>
-          <Row first icon="bolt" title="Lewat kabel" hint="Aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP." />
-          <Row icon="wifi" title="Lewat WiFi (Android 11 ke atas)" hint="Buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat." />
-          <Row icon="phone" title="Tanpa debug" hint="Pilih Tanpa debug di atas, lalu cari laptop dari app oneLink di HP." />
-        </Card>
-      )}
-
-      {device && <ConnectPanels device={device} settings={settings} setSetting={setSetting} act={act} />}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: space.m, alignItems: 'start' }}>
-        {!lanOn && (
-          <Card style={{ gap: 12, marginBottom: 0 }}>
-            <Head title="Pasangkan dengan kode" />
-            <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>Android 11 ke atas: Opsi Pengembang, Proses debug nirkabel, lalu Pasangkan dengan kode. HP yang pernah tersambung lewat WiFi disambung ulang sendiri.</T>
-            <View style={row}>
-              <Input value={pairAddr} onChangeText={setPairAddr} placeholder="Alamat, mis. 192.168.1.5:37123" />
-              <Input ref={codeInput} value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
-              <Input value={addr} onChangeText={setAddr} placeholder="Alamat sambung (opsional)" />
-            </View>
-            <View style={row}>
-              <Button title="Pasangkan" disabled={busy || !pairAddr || !code} onPress={() => run(() => link.wifiPair(pairAddr.trim(), code.trim(), addr.trim()), 'Pairing berhasil')} />
-              <Button kind="ghost" title="Sambung saja" disabled={busy || !addr} onPress={() => run(() => link.wifiConnect(addr.trim()), 'Tersambung')} />
-            </View>
+            {!lanOn && (
+              <Row icon="text" title="Pasangkan dengan kode" hint="Android 11 ke atas, tanpa kabel"
+                below={pairing ? (
+                  <View style={{ gap: 10 }}>
+                    <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>Opsi Pengembang, Proses debug nirkabel, lalu Pasangkan dengan kode. HP yang pernah tersambung lewat WiFi disambung ulang sendiri.</T>
+                    <View style={row}>
+                      <Input value={pairAddr} onChangeText={setPairAddr} placeholder="Alamat, mis. 192.168.1.5:37123" />
+                      <Input ref={codeInput} value={code} onChangeText={setCode} placeholder="Kode 6 digit" maxLength={6} />
+                      <Input value={addr} onChangeText={setAddr} placeholder="Alamat sambung (opsional)" />
+                    </View>
+                    <View style={row}>
+                      <Button title="Pasangkan" disabled={busy || !pairAddr || !code} onPress={() => run(() => link.wifiPair(pairAddr.trim(), code.trim(), addr.trim()), 'Pairing berhasil')} />
+                      <Button kind="ghost" title="Sambung saja" disabled={busy || !addr} onPress={() => run(() => link.wifiConnect(addr.trim()), 'Tersambung')} />
+                    </View>
+                  </View>
+                ) : null}>
+                <Button kind="ghost" title={pairing ? 'Tutup' : 'Isi kode'} onPress={() => setPairing(!pairing)} />
+              </Row>
+            )}
           </Card>
-        )}
-        <BluetoothPanel serial={serial} act={act} />
+
+          <BluetoothPanel serial={serial} act={act} />
+        </div>
+        <div style={column}>
+          {device && <ConnectPanels device={device} settings={settings} setSetting={setSetting} act={act} />}
+          {list.length === 0 && !adbError && (
+            <Card style={{ gap: 0, paddingVertical: 4, marginBottom: 0 }}>
+              <Row first icon="bolt" title="Lewat kabel" hint="Aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP." />
+              <Row icon="wifi" title="Lewat WiFi (Android 11 ke atas)" hint="Buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat." />
+              <Row icon="phone" title="Tanpa debug" hint="Pilih Tanpa debug di atas, lalu cari laptop dari app oneLink di HP." />
+            </Card>
+          )}
+        </div>
       </div>
     </View>
   );

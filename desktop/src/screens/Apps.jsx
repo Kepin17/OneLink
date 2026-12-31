@@ -149,9 +149,13 @@ export default function Apps({ device, sessions, act }) {
   return (
     <View>
       <Title hint="Buka app HP dari komputer, atau kelola app yang terpasang.">Aplikasi</Title>
-      <Card>
-        <Chips options={MODES} value={mode} onChange={setMode} />
-        <SearchBar value={query} onChange={setQuery} placeholder="Cari app, mis. whatsap atau com.whatsapp" />
+      <Card style={{ gap: 10, padding: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.m }}>
+          <Segmented label="Yang dilakukan" options={MODES} value={mode} onChange={setMode} />
+          <View style={{ flex: 1, minWidth: 260 }}>
+            <SearchBar value={query} onChange={setQuery} placeholder="Cari app, mis. whatsap atau com.whatsapp" />
+          </View>
+        </View>
         <View style={{ flexDirection: 'row', gap: space.m, flexWrap: 'wrap', alignItems: 'center' }}>
           <Chips options={KINDS} value={kind} onChange={setKind} />
           {mode === 'manage' && <Chips options={SORTS} value={sort} onChange={setSort} />}

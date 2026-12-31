@@ -1,4 +1,4 @@
-// Pintasan: mode presentasi, equalizer laptop, pengaturan otomatis, dan alat yang dijalankan bersama HP.
+// Pintasan, tiga bagian: pengaturan otomatis, equalizer laptop, dan alat yang dijalankan bersama HP.
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Card, Chips, Head, Row, Segmented, Switch, T, TextButton, Title, color, space, useBreakpoint } from '../ui.jsx';
@@ -93,6 +93,7 @@ function EqCard({ act }) {
   );
 }
 
+const TABS = [['auto', 'Otomatis'], ['sound', 'Suara'], ['tools', 'Alat HP']];
 const BATTERY_LOW = [10, 15, 20, 30];
 const BATTERY_FULL = [80, 90, 100];
 
@@ -112,7 +113,7 @@ const Limit = ({ label, list, value, onChange }) => (
 );
 
 /**
- * Semua sakelar dalam satu daftar. Yang menyangkut keamanan mati secara bawaan.
+ * Sakelar otomatis, dikelompokkan menurut kegunaannya. Yang menyangkut keamanan mati secara bawaan.
  * `input` datang dari featureState: alat yang dipakai untuk menggerakkan penunjuk, dan HP yang sedang memakainya.
  */
 function Automatic({ settings, setSetting, input }) {
@@ -126,19 +127,25 @@ function Automatic({ settings, setSetting, input }) {
   const touch = input.error ?? (!input.tool ? 'Belum didukung di sistem ini; tersedia untuk Linux dan Windows.'
     : input.phone ? `Sedang dipakai ${input.phone}.`
       : 'HP bisa menggerakkan penunjuk dan mengetik di laptop ini. Di app HP: Remote, lalu Touchpad.');
+  const group = (title, rows) => (
+    <Card style={{ gap: 0, paddingTop: 14, paddingBottom: 4, marginBottom: 0 }}>
+      <Head title={title} />
+      {rows}
+    </Card>
+  );
+  const column = { display: 'flex', flexDirection: 'column', gap: space.m, minWidth: 0 };
   return (
-    <Card style={{ gap: 0, paddingVertical: 4 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: space.m, alignItems: 'start' }}>
+      <div style={column}>
+        {group('Keamanan', <>
       {row('lock', 'Kunci otomatis', linux ? 'Laptop terkunci 30 detik setelah HP menjauh, kecuali laptopnya masih dipakai.' : 'Hanya tersedia di Linux.', 'autolock', linux && settings.autolock, { first: true, disabled: !linux })}
       {linux && settings.autolock && row('user', 'Buka kunci saat HP kembali',
         'Hanya kunci yang dibuat oneLink. Jika wajahmu terdaftar di OneDesk, laptop baru terbuka setelah wajahmu juga terlihat. Tanpa itu, siapa pun yang membawa HP ini bisa membukanya.', 'autounlock', settings.autounlock)}
       {row('text', 'Salin kode OTP', 'Dari notifikasi HP ke clipboard, lalu dihapus setelah 30 detik. Tidak berjalan saat laptop terkunci.', 'otpAuto', settings.otpAuto)}
-      {row('touch', 'Touchpad dari HP', touch, 'phoneInput', settings.phoneInput, { disabled: !input.tool })}
       {row('power', 'Tidurkan dan matikan dari HP', 'HP selalu meminta konfirmasi dulu. Musik, volume dan kunci layar tetap bisa tanpa izin ini.', 'phonePower', settings.phonePower)}
-      {row('pause', 'Jeda musik saat ada telepon', 'Musik dan video di laptop berhenti saat HP berdering, lalu lanjut setelah telepon selesai.', 'callPause', settings.callPause !== false)}
-      {linux && row('play', 'Lanjutkan video di HP', 'Video yang dibuka di browser laptop ditawarkan di HP tanpa bunyi. Butuh ekstensi browser Plasma Integration dari KDE.', 'handoff', settings.handoff !== false)}
-      {linux && row('volume', 'Pindahkan headset ke HP saat ada telepon', 'Laptop melepas Buds saat HP berdering, lalu HP menyambungnya sendiri. Musik ikut dijeda. Coba dulu dengan satu panggilan, karena cepatnya tergantung headset dan HP.', 'budsMove', settings.budsMove)}
-      {linux && settings.budsMove && row('monitor', 'Kembali ke laptop setelah selesai', 'Laptop menyambungkan headsetnya lagi setelah telepon ditutup.', 'budsBack', settings.budsBack !== false)}
-      {linux && settings.budsMove && row('mic', 'Jangan pindah saat rapat', 'Selama app lain memakai mikrofon laptop, misalnya Discord.', 'budsMeeting', settings.budsMeeting !== false)}
+        </>)}
+        {group('Kendali dan kabar', <>
+      {row('touch', 'Touchpad dari HP', touch, 'phoneInput', settings.phoneInput, { first: true, disabled: !input.tool })}
       {row('battery', 'Kabar baterai HP', 'Notifikasi di laptop saat baterai HP hampir habis atau sudah penuh.', 'battery', battery.enabled, {
         onChange: (v) => setBattery({ enabled: v }),
         below: battery.enabled ? (
@@ -148,7 +155,18 @@ function Automatic({ settings, setSetting, input }) {
           </View>
         ) : null,
       })}
-    </Card>
+        </>)}
+      </div>
+      <div style={column}>
+        {group('Telepon dan media', <>
+      {row('pause', 'Jeda musik saat ada telepon', 'Musik dan video di laptop berhenti saat HP berdering, lalu lanjut setelah telepon selesai.', 'callPause', settings.callPause !== false, { first: true })}
+      {linux && row('play', 'Lanjutkan video di HP', 'Video yang dibuka di browser laptop ditawarkan di HP tanpa bunyi. Butuh ekstensi browser Plasma Integration dari KDE.', 'handoff', settings.handoff !== false)}
+      {linux && row('volume', 'Pindahkan headset ke HP saat ada telepon', 'Laptop melepas Buds saat HP berdering, lalu HP menyambungnya sendiri. Musik ikut dijeda. Coba dulu dengan satu panggilan, karena cepatnya tergantung headset dan HP.', 'budsMove', settings.budsMove)}
+      {linux && settings.budsMove && row('monitor', 'Kembali ke laptop setelah selesai', 'Laptop menyambungkan headsetnya lagi setelah telepon ditutup.', 'budsBack', settings.budsBack !== false)}
+      {linux && settings.budsMove && row('mic', 'Jangan pindah saat rapat', 'Selama app lain memakai mikrofon laptop, misalnya Discord.', 'budsMeeting', settings.budsMeeting !== false)}
+        </>)}
+      </div>
+    </div>
   );
 }
 
@@ -188,6 +206,7 @@ function PhoneTools({ f, act }) {
 export default function Shortcuts({ device, act, settings = {}, setSetting }) {
   const { narrow } = useBreakpoint();
   const [hot, setHot] = useState(null);
+  const [tab, setTab] = useState('auto');
   const [f, setF] = useState(null);
   useEffect(() => {
     link.featureState?.().then(setF).catch(() => {});
@@ -210,45 +229,51 @@ export default function Shortcuts({ device, act, settings = {}, setSetting }) {
   return (
     <View>
       <Title hint="Hal yang berjalan sendiri antara HP dan laptop.">Pintasan</Title>
-
-      <View dataSet={{ item: 1 }} style={{ flexDirection: 'row', flexWrap: narrow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 30, padding: 26, borderRadius: 22, backgroundColor: color.wash, marginBottom: space.m }}>
-        <SlideArt />
-        <View style={{ flex: 1, minWidth: 260, gap: 3 }}>
-          <T style={{ fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 }}>Mode presentasi</T>
-          <T style={{ color: color.muted, fontSize: 13 }}>HP menjadi pengganti slide dan laser. Di app HP: Remote, lalu Mode presentasi.</T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 13 }}>
-            <Button kind="ghost" title="Coba sebelumnya" onPress={() => act(() => link.pressKey('prev'))} />
-            <Button title="Coba berikutnya" onPress={() => act(() => link.pressKey('next'))} />
-          </View>
-        </View>
+      <View style={{ marginBottom: space.m }}>
+        <Segmented label="Bagian Pintasan" options={TABS} value={tab} onChange={setTab} />
       </View>
 
-      <EqCard act={act} />
-      <Automatic settings={settings} setSetting={setSetting} input={f?.input ?? {}} />
+      {tab === 'auto' && <Automatic settings={settings} setSetting={setSetting} input={f?.input ?? {}} />}
+      {tab === 'sound' && <EqCard act={act} />}
+      {tab === 'tools' && (
+        <>
+          <View dataSet={{ item: 1 }} style={{ flexDirection: 'row', flexWrap: narrow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 30, padding: 26, borderRadius: 22, backgroundColor: color.wash, marginBottom: space.m }}>
+            <SlideArt />
+            <View style={{ flex: 1, minWidth: 260, gap: 3 }}>
+              <T style={{ fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 }}>Mode presentasi</T>
+              <T style={{ color: color.muted, fontSize: 13 }}>HP menjadi pengganti slide dan laser. Di app HP: Remote, lalu Mode presentasi.</T>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 13 }}>
+                <Button kind="ghost" title="Coba sebelumnya" onPress={() => act(() => link.pressKey('prev'))} />
+                <Button title="Coba berikutnya" onPress={() => act(() => link.pressKey('next'))} />
+              </View>
+            </View>
+          </View>
 
-      <div style={twoCols}>
-        <Tool title="Hotspot HP" aside={hotOn ? (hot.mode === 'usb' ? 'USB tethering' : 'Menyala') : 'Mati'} actions={(
-          <>
-            {usb && <Button title="USB tethering" onPress={() => startHotspot('usb')} />}
-            <Button kind={usb ? 'ghost' : 'primary'} title="Nyalakan hotspot" onPress={() => startHotspot('wifi')} />
-            <TextButton title="Matikan" onPress={() => startHotspot('off')} />
-          </>
-        )}>
-          <Hint>Laptop memakai internet HP. Lewat kabel, USB tethering paling cepat dan tidak memutus WiFi HP.</Hint>
-          {hot?.mode === 'manual' && <Hint>Nyalakan hotspot di HP dengan nama {hot.ssid} dan sandi {hot.pass}, supaya laptop bisa tersambung otomatis berikutnya.</Hint>}
-          {!usb && <Hint>Sekarang tersambung lewat {linksLabel(device.links ?? [])}. Hotspot bisa memutus WiFi HP, jadi colok kabel supaya oneLink tetap tersambung.</Hint>}
-        </Tool>
-        <PhoneTools f={f} act={act} />
-        <Tool title="Lanjut di laptop">
-          <Hint>Video YouTube atau artikel di HP langsung terbuka di browser laptop, dan video lanjut dari detik yang sama.</Hint>
-          <Fact k="Caranya">Di HP tekan Bagikan, lalu Buka di laptop</Fact>
-        </Tool>
-        <Tool title="Panggilan">
-          <Fact k="Angkat">Lewat jendela panggilan di laptop. Izinkan dulu di app HP: Atur, Angkat panggilan.</Fact>
-          <Fact k="Suara">Suara penelepon keluar di laptop. Bicara tetap lewat mikrofon HP, karena Android tidak mengizinkan suara dari luar masuk ke panggilan.</Fact>
-          <Fact k="Tolak">Tolak, bisukan dan akhiri lewat tombol keras HP. Di beberapa HP tombol Tolak bisa tidak berlaku.</Fact>
-        </Tool>
-      </div>
+          <div style={twoCols}>
+            <Tool title="Hotspot HP" aside={hotOn ? (hot.mode === 'usb' ? 'USB tethering' : 'Menyala') : 'Mati'} actions={(
+              <>
+                {usb && <Button title="USB tethering" onPress={() => startHotspot('usb')} />}
+                <Button kind={usb ? 'ghost' : 'primary'} title="Nyalakan hotspot" onPress={() => startHotspot('wifi')} />
+                <TextButton title="Matikan" onPress={() => startHotspot('off')} />
+              </>
+            )}>
+              <Hint>Laptop memakai internet HP. Lewat kabel, USB tethering paling cepat dan tidak memutus WiFi HP.</Hint>
+              {hot?.mode === 'manual' && <Hint>Nyalakan hotspot di HP dengan nama {hot.ssid} dan sandi {hot.pass}, supaya laptop bisa tersambung otomatis berikutnya.</Hint>}
+              {!usb && <Hint>Sekarang tersambung lewat {linksLabel(device.links ?? [])}. Hotspot bisa memutus WiFi HP, jadi colok kabel supaya oneLink tetap tersambung.</Hint>}
+            </Tool>
+            <PhoneTools f={f} act={act} />
+            <Tool title="Lanjut di laptop">
+              <Hint>Video YouTube atau artikel di HP langsung terbuka di browser laptop, dan video lanjut dari detik yang sama.</Hint>
+              <Fact k="Caranya">Di HP tekan Bagikan, lalu Buka di laptop</Fact>
+            </Tool>
+            <Tool title="Panggilan">
+              <Fact k="Angkat">Lewat jendela panggilan di laptop. Izinkan dulu di app HP: Atur, Angkat panggilan.</Fact>
+              <Fact k="Suara">Suara penelepon keluar di laptop. Bicara tetap lewat mikrofon HP, karena Android tidak mengizinkan suara dari luar masuk ke panggilan.</Fact>
+              <Fact k="Tolak">Tolak, bisukan dan akhiri lewat tombol keras HP. Di beberapa HP tombol Tolak bisa tidak berlaku.</Fact>
+            </Tool>
+          </div>
+        </>
+      )}
     </View>
   );
 }

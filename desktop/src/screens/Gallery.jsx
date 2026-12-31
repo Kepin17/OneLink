@@ -187,10 +187,14 @@ export default function Gallery({ device, act }) {
   return (
     <View>
       <Title hint="Foto dan video di HP. Klik foto untuk melihat lebih besar.">Galeri</Title>
-      <Card>
-        <Chips options={albums.map((a) => [a.id, a.label])} value={album} onChange={setAlbum} />
-        <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, tanggal (mis. des 2026), atau jenis" />
-        <View style={{ flexDirection: 'row', gap: space.m, flexWrap: 'wrap' }}>
+      <Card style={{ gap: 10, padding: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.m }}>
+          <Chips options={albums.map((a) => [a.id, a.label])} value={album} onChange={setAlbum} />
+          <View style={{ flex: 1, minWidth: 260 }}>
+            <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, tanggal (mis. des 2026), atau jenis" />
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.m }}>
           <Chips options={KIND_FILTERS} value={kind} onChange={setKind} />
           <Chips options={DATE_FILTERS} value={date} onChange={setDate} />
         </View>

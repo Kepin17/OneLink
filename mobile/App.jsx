@@ -160,25 +160,36 @@ export function Row({ icon, title, hint, bad, right, onPress, disabled, first, c
     : <View style={look}>{body}</View>;
 }
 
-/** Kotak aksi, dua sebaris. */
+/** Kotak aksi ringkas, dua sebaris: ikon di kiri, nama di kanan. */
 function Tile({ icon, title, hint, onPress, disabled }) {
   const { s } = useUi();
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" style={({ pressed }) => [s.card, s.tile, disabled && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}>
-      <Badge name={icon} />
-      <View>
-        <Text style={s.rowTitle}>{title}</Text>
-        <Text style={s.hintSmall}>{hint}</Text>
+      <Badge name={icon} size={38} />
+      <View style={s.flex}>
+        <Text style={s.rowTitle} numberOfLines={1}>{title}</Text>
+        <Text style={s.hintSmall} numberOfLines={1}>{hint}</Text>
       </View>
     </Pressable>
   );
 }
 
-/** Angka kecil dengan keterangan di bawahnya, dua sebaris. */
+/** Aksi cepat di Beranda: empat sebaris, ikon di atas nama. */
+function Quick({ icon, label, onPress, disabled }) {
+  const { s } = useUi();
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" style={({ pressed }) => [s.quick, disabled && { opacity: 0.4 }, pressed && { opacity: 0.6 }]}>
+      <Badge name={icon} size={46} />
+      <Text style={s.quickText} numberOfLines={1}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Angka kecil dengan keterangan di bawahnya, tiga sebaris di dalam kartu. */
 function Stat({ value, label, bad }) {
   const { s, c } = useUi();
   return (
-    <View style={[s.card, s.stat]}>
+    <View style={s.stat}>
       <Text style={[s.statValue, bad && { color: c.bad }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       <Text style={s.hintSmall}>{label}</Text>
     </View>
@@ -219,13 +230,13 @@ function LinkArt({ online, level, icon }) {
       <View style={s.artDots}>{dots}</View>
       <View style={{ alignItems: 'center' }}>
         <View style={[s.artLaptop, line]}>
-          <View style={{ flex: 1, borderRadius: 4, padding: 7, gap: 5 }}>
+          <View style={{ flex: 1, borderRadius: 4, padding: 5, gap: 4 }}>
             <View style={[StyleSheet.absoluteFill, { borderRadius: 4, backgroundColor: c.accent, opacity: online ? 0.22 : 0.08 }]} />
             <View style={{ width: 26, height: 5, borderRadius: 3, backgroundColor: online ? c.accent : c.object, opacity: online ? 1 : 0.35 }} />
             <View style={{ width: 42, height: 5, borderRadius: 3, backgroundColor: c.object, opacity: 0.35 }} />
           </View>
         </View>
-        <View style={{ width: 114, height: 8, marginTop: 3, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, backgroundColor: c.object }} />
+        <View style={{ width: 92, height: 6, marginTop: 3, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, backgroundColor: c.object }} />
       </View>
     </View>
   );
@@ -1196,7 +1207,7 @@ function CloudTab({ online, paired, mode, notifications, links, onBar, onTop }) 
         <View style={s.kinds}>
           {KINDS.map(([id, label, icon, color]) => (
             <Pressable key={id} onPress={() => go({ kind: id })} accessibilityRole="button" accessibilityLabel={`${label}, ${kinds[id] ?? 0} file`} style={({ pressed }) => [s.kind, pressed && { opacity: 0.5 }]}>
-              <Icon name={icon} size={29} tint={c[color]} />
+              <Icon name={icon} size={24} tint={c[color]} />
               <View style={{ alignItems: 'center' }}>
                 <Text style={s.kindText}>{label}</Text>
                 <Text style={s.hintSmall}>{kinds[id] ?? 0}</Text>
@@ -1290,6 +1301,7 @@ function Equalizer({ online }) {
   const { s, c } = useUi();
   const [eq, setEq] = useState(null);
   const [msg, setMsg] = useState(null);
+  const [open, setOpen] = useState(false); // pita per frekuensi dibuka bila perlu; preset selalu terlihat
   const timer = useRef(null);
   const last = useRef(0); // hanya jawaban permintaan terbaru yang dipakai, supaya penggeser tidak melompat balik
   const send = async (patch) => {
@@ -1335,11 +1347,14 @@ function Equalizer({ online }) {
               );
             })}
           </View>
-          <View style={[s.bands, off && { opacity: 0.45 }]}>
-            {eq.bands.map((f, i) => (
-              <Band key={f} freq={f} value={eq.gains[i]} limit={eq.limit} disabled={off} onChange={(v) => slide(i, v)} />
-            ))}
-          </View>
+          {open ? (
+            <View style={[s.bands, off && { opacity: 0.45 }]}>
+              {eq.bands.map((f, i) => (
+                <Band key={f} freq={f} value={eq.gains[i]} limit={eq.limit} disabled={off} onChange={(v) => slide(i, v)} />
+              ))}
+            </View>
+          ) : null}
+          <Act title={open ? 'Sembunyikan pita' : 'Atur per frekuensi'} onPress={() => setOpen(!open)} />
           {msg ? <Text style={[s.hintSmall, { color: c.bad }]}>{msg}</Text> : null}
         </>
       )}
@@ -1498,15 +1513,30 @@ function TodayCard({ state }) {
   const known = state.batHealth && state.batHealth !== 'unknown';
   const stats = [
     typeof state.batTemp === 'number' && state.batTemp > -100 && { value: `${state.batTemp.toFixed(1)}°`, label: 'Suhu baterai' },
-    (known || health > 0) && { value: [known && (HEALTH[state.batHealth] ?? '–'), health > 0 && `${health}%`].filter(Boolean).join(', '), label: health > 0 && state.batSoh <= 0 ? 'Kesehatan, perkiraan' : 'Kesehatan baterai', bad: known && state.batHealth !== 'good' },
+    (known || health > 0) && { value: [known && (HEALTH[state.batHealth] ?? '–'), health > 0 && `${health}%`].filter(Boolean).join(', '), label: health > 0 && state.batSoh <= 0 ? 'Kesehatan, perkiraan' : 'Kesehatan', bad: known && state.batHealth !== 'good' },
     state.batCycles >= 0 && { value: String(state.batCycles), label: 'Siklus pengisian' },
     u?.screenMs != null && { value: fmtDuration(u.screenMs), label: 'Layar hari ini' },
     u?.day && { value: sum.sessions ? `${sum.sessions}x, ${fmtDuration(sum.chargeMs)}` : 'Belum', label: 'Mengisi hari ini' },
     samples.length > 1 && { value: `${sum.drop}%`, label: 'Baterai turun' },
   ].filter(Boolean);
+  const lowBattery = state.battery >= 0 && state.battery <= 15;
   return (
     <>
-      <View style={s.grid}>{stats.map((x) => <Stat key={x.label} {...x} />)}</View>
+      {state.battery >= 0 || stats.length ? (
+        <Card>
+          {state.battery >= 0 ? (
+            <View style={s.battery}>
+              <View style={s.flex}>
+                <Text style={[s.big, lowBattery && { color: c.bad }]}>{state.battery}%</Text>
+                <Text style={s.hintSmall}>{state.charging ? 'Mengisi' : 'Tidak mengisi'}</Text>
+              </View>
+              <BatteryArt level={state.battery} charging={state.charging} low={lowBattery} />
+            </View>
+          ) : null}
+          {state.battery >= 0 && stats.length ? <View style={s.rule} /> : null}
+          {stats.length ? <View style={s.stats}>{stats.map((x) => <Stat key={x.label} {...x} />)}</View> : null}
+        </Card>
+      ) : null}
       {u?.day ? (
         <Card>
           <Head title="Baterai hari ini" aside="Hijau: mengisi" />
@@ -1561,6 +1591,8 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [checking, setChecking] = useState(false);
   const [tab, setTab] = useState('home');
+  const [allPerms, setAllPerms] = useState(false); // izin yang sudah aktif disembunyikan sampai diminta
+  const [can, setCan] = useState(false); // daftar "yang bisa dilakukan dari laptop"
   const [links, setLinks] = useState(0); // bertambah tiap halaman Tautan diminta dari luar
   const [bar, setBar] = useState(null); // aksi untuk file cloud yang dipilih, menggantikan bilah tab
   const scroll = useRef(null);
@@ -1706,12 +1738,20 @@ export default function App() {
   };
   const [statusText, statusColor] = STATUS[link] ?? STATUS.unknown;
   // Izin yang relevan: Debug USB hanya untuk mode Debug aktif
-  const perms = [mode === 'debug' && ['usb', state.usbDebug], ['notif', state.notifications],
-    paired && ['sms', state.sms], paired && ['calls', state.answerCalls], paired && ['post', state.postNotifications]].filter(Boolean);
-  const ready = perms.filter(([, on]) => on).length;
+  const perms = [
+    mode === 'debug' && { icon: 'link', title: 'Debug USB', hint: 'Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging.', on: state.usbDebug, action: 'Buka', onAction: () => OneLink.openSettings('developer') },
+    { icon: 'bell', title: 'Notifikasi ke laptop', hint: 'Agar notifikasi dan panggilan tampil di laptop.', on: state.notifications, action: 'Atur', onAction: () => OneLink.openSettings('notifications') },
+    paired && { icon: 'chat', title: 'SMS di laptop', hint: 'Membaca dan mengirim SMS dari laptop.', on: state.sms, action: 'Izinkan', onAction: allowSms },
+    paired && { icon: 'call', title: 'Angkat panggilan', hint: 'Agar tombol Angkat di laptop bisa menjawab panggilan.', on: state.answerCalls, action: 'Izinkan', onAction: allowCalls },
+    paired && { icon: 'bluetooth', title: 'Bluetooth', on: state.bluetooth, action: 'Izinkan', onAction: allowBluetooth,
+      hint: mode === 'lan' ? 'Agar tetap tersambung ke laptop tanpa WiFi, dan headset tampil di kedua perangkat.' : 'Agar headset HP dan baterainya tampil di laptop.' },
+    paired && { icon: 'download', title: 'Kabar file dari laptop', hint: 'Notifikasi saat laptop mengirim file ke HP ini.', on: state.postNotifications, action: 'Izinkan', onAction: allowPost },
+    paired && mode === 'lan' && { icon: 'touch', title: 'Kontrol saat mirroring', hint: 'Nyalakan oneLink di Setelan, Aksesibilitas. Hanya untuk ketukan dan geseran; isi layar tidak dibaca.', on: state.touch, action: 'Buka', onAction: () => OneLink.openAccessibility?.() },
+  ].filter(Boolean);
+  const ready = perms.filter((p) => p.on).length;
+  const shown = allPerms ? perms : perms.filter((p) => !p.on);
   const total = perms.length;
   const model = device.Model ?? 'HP ini';
-  const lowBattery = state.battery >= 0 && state.battery <= 15;
   const laptop = (mode === 'lan' && state.lanName) || 'Laptop';
   const LINK_TEXT = {
     connected: `Tersambung${state.viaBluetooth ? ' lewat Bluetooth' : mode === 'lan' ? ' lewat WiFi' : ''}`,
@@ -1771,9 +1811,14 @@ export default function App() {
               </Rise>
 
               {paired ? (
-                <Rise delay={80} style={s.grid}>
-                  <Tile icon="send" title={sending ? 'Mengirim…' : 'Kirim file'} hint={fileMsg ?? 'Ke laptop'} disabled={!online || sending} onPress={pickFiles} />
-                  <Tile icon="play" title="Presentasi" hint="Slide dan laser" disabled={!online} onPress={() => setPresenting(true)} />
+                <Rise delay={80}>
+                  <Card style={s.quicks}>
+                    <Quick icon="send" label={sending ? 'Mengirim…' : 'Kirim file'} disabled={!online || sending} onPress={pickFiles} />
+                    <Quick icon="text" label="Clipboard" disabled={!online} onPress={sendClipboard} />
+                    <Quick icon="play" label="Presentasi" disabled={!online} onPress={() => setPresenting(true)} />
+                    <Quick icon="touch" label="Touchpad" disabled={!online} onPress={() => setPadOpen(true)} />
+                  </Card>
+                  {fileMsg || clipMsg ? <Text style={[s.hintSmall, s.center, { marginTop: 8 }]}>{[fileMsg, clipMsg].filter(Boolean).join(' ')}</Text> : null}
                 </Rise>
               ) : mode === 'lan' ? (
                 <Rise delay={80}>
@@ -1802,17 +1847,6 @@ export default function App() {
                 </Rise>
               )}
 
-              {state.battery >= 0 && (
-                <Rise delay={110}>
-                  <Card style={s.battery}>
-                    <View style={s.flex}>
-                      <Text style={[s.big, lowBattery && { color: c.bad }]}>{state.battery}%</Text>
-                      <Text style={s.hintSmall}>{state.charging ? 'Mengisi' : 'Tidak mengisi'}</Text>
-                    </View>
-                    <BatteryArt level={state.battery} charging={state.charging} low={lowBattery} />
-                  </Card>
-                </Rise>
-              )}
               <TodayCard state={state} />
               <Text style={[s.hintSmall, s.center]}>{model}, Android {device.Release ?? ''}</Text>
             </>
@@ -1869,6 +1903,7 @@ export default function App() {
                 <Tile icon="play" title="Presentasi" hint="Slide dan laser" disabled={!online} onPress={() => setPresenting(true)} />
                 <Tile icon="touch" title="Touchpad" hint="Dan keyboard" disabled={!online} onPress={() => setPadOpen(true)} />
               </Rise>
+              <Rise delay={45}><Laptop online={online} /></Rise>
               <Rise delay={50}>
                 <Card style={s.list}>
                   <Row first icon="chat" title="Ask AI" hint="Riwayat yang sama dengan laptop" disabled={!online} onPress={() => setAsking(true)} />
@@ -1877,7 +1912,6 @@ export default function App() {
               </Rise>
               <Rise delay={60}><Equalizer online={online} /></Rise>
               <Rise delay={80}><MicCam state={state} online={online} /></Rise>
-              <Rise delay={100}><Laptop online={online} /></Rise>
               <Rise delay={120}><Bluetooth online={online} /></Rise>
             </>
           )}
@@ -1888,10 +1922,20 @@ export default function App() {
               <PageHead title="Atur" />
               <Rise delay={20}>
                 <Card style={s.list}>
+                  <View style={s.listNote}><Head title="Izin" aside={ready < total ? `${total - ready} belum aktif` : 'Semua aktif'} /></View>
+                  {shown.map((p, i) => <Permission key={p.icon} first={i === 0} {...p} />)}
+                  {ready ? (
+                    <Row first={!shown.length} title={allPerms ? 'Sembunyikan yang sudah aktif' : `${ready} izin sudah aktif`} onPress={() => setAllPerms(!allPerms)}
+                      right={<Text style={s.act}>{allPerms ? 'Tutup' : 'Lihat'}</Text>} />
+                  ) : null}
+                </Card>
+              </Rise>
+              <Rise delay={50}>
+                <Card style={s.list}>
                   <View style={s.listNote}><Head title="Cara tersambung" /></View>
                   {[
-                    ['debug', 'link', 'Debug aktif', 'Kabel USB atau debug nirkabel. Semua fitur, termasuk galeri dan mirroring dengan kontrol penuh.'],
-                    ['lan', 'wifi', 'Tanpa debug', 'WiFi biasa, tanpa Opsi Pengembang. Mirroring minta izin tiap sesi; galeri, app dan rekam layar tidak tersedia.'],
+                    ['debug', 'link', 'Debug aktif', 'Kabel USB atau debug nirkabel. Semua fitur aktif.'],
+                    ['lan', 'wifi', 'Tanpa debug', 'WiFi biasa, tanpa Opsi Pengembang. Mirroring minta izin tiap sesi; tanpa galeri, app, dan rekam layar.'],
                   ].map(([id, icon, title, hint], i) => (
                     <Row key={id} first={i === 0} icon={icon} title={title} hint={hint} onPress={() => chooseMode(id)} role="radio" state={{ checked: mode === id }}
                       right={<View style={[s.radio, mode === id && s.radioOn]} />} />
@@ -1901,45 +1945,21 @@ export default function App() {
                   ) : null}
                 </Card>
               </Rise>
-              <Rise delay={50}>
+              <Rise delay={80}>
                 <Card style={s.list}>
                   <Row first icon="picture" title="Screenshot otomatis"
                     hint={state.autoShot && !state.shotAllowed ? 'Izin foto dicabut. Matikan lalu nyalakan lagi untuk mengizinkan.'
                       : 'Tiap screenshot langsung ada di clipboard laptop, dan terhapus dari laptop setelah 24 jam.'}
                     right={<Switch label="Screenshot otomatis ke laptop" value={state.autoShot} disabled={!paired} onChange={toggleAutoShot} />} />
                   {mode === 'debug' && state.autoShot && !state.notifications ? (
-                    <Text style={[s.hintSmall, s.listNote]}>Nyalakan juga Notifikasi ke laptop di bawah, supaya pemantau screenshot tetap berjalan.</Text>
+                    <Text style={[s.hintSmall, s.listNote]}>Nyalakan juga Notifikasi ke laptop di Izin, supaya pemantau screenshot tetap berjalan.</Text>
                   ) : null}
-                </Card>
-              </Rise>
-              <Rise delay={80}>
-                <Card style={s.list}>
-                  <View style={s.listNote}><Head title="Izin" aside={`${ready} dari ${total} aktif`} /></View>
-                  {mode === 'debug' && (
-                    <Permission first icon="link" title="Debug USB" hint="Ketuk Nomor Versi 7 kali, lalu nyalakan USB debugging."
-                      on={state.usbDebug} action="Buka" onAction={() => OneLink.openSettings('developer')} />
-                  )}
-                  <Permission first={mode !== 'debug'} icon="bell" title="Notifikasi ke laptop" hint="Agar notifikasi dan panggilan tampil di laptop."
-                    on={state.notifications} action="Atur" onAction={() => OneLink.openSettings('notifications')} />
-                  {paired && (
-                    <>
-                      <Permission icon="chat" title="SMS di laptop" hint="Membaca dan mengirim SMS dari laptop." on={state.sms} action="Izinkan" onAction={allowSms} />
-                      <Permission icon="call" title="Angkat panggilan" hint="Agar tombol Angkat di laptop bisa menjawab panggilan." on={state.answerCalls} action="Izinkan" onAction={allowCalls} />
-                      <Permission icon="bluetooth" title="Bluetooth" on={state.bluetooth} action="Izinkan" onAction={allowBluetooth}
-                        hint={mode === 'lan' ? 'Agar tetap tersambung ke laptop tanpa WiFi, dan headset tampil di kedua perangkat.' : 'Agar headset HP dan baterainya tampil di laptop.'} />
-                      <Permission icon="download" title="Kabar file dari laptop" hint="Notifikasi saat laptop mengirim file ke HP ini." on={state.postNotifications} action="Izinkan" onAction={allowPost} />
-                    </>
-                  )}
-                  {paired && mode === 'lan' && (
-                    <Permission icon="touch" title="Kontrol saat mirroring" hint="Nyalakan oneLink di Setelan, Aksesibilitas. Hanya untuk ketukan dan geseran; isi layar tidak dibaca."
-                      on={state.touch} action="Buka" onAction={() => OneLink.openAccessibility?.()} />
-                  )}
                 </Card>
               </Rise>
               <Rise delay={110}>
                 <Card style={s.list}>
-                  <View style={s.listNote}><Head title="Dari laptop kamu bisa" /></View>
-                  {FEATURES.map(([icon, title, hint], i) => <Row key={title} first={i === 0} icon={icon} title={title} hint={hint} />)}
+                  <Row first icon="monitor" title="Yang bisa dilakukan dari laptop" onPress={() => setCan(!can)} right={<Text style={s.act}>{can ? 'Tutup' : 'Lihat'}</Text>} />
+                  {can ? FEATURES.map(([icon, title, hint]) => <Row key={title} icon={icon} title={title} hint={hint} />) : null}
                 </Card>
               </Rise>
               {paired ? <Button kind="danger" title="Lupakan laptop" onPress={() => OneLink.forget()} /> : null}
@@ -2023,9 +2043,14 @@ const makeStyles = (c) => StyleSheet.create({
   list: { paddingVertical: 4, gap: 0 },
   listNote: { paddingVertical: 11 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  tile: { flexGrow: 1, flexBasis: '45%', justifyContent: 'space-between', gap: 16 },
-  stat: { flexGrow: 1, flexBasis: '45%', gap: 2, paddingVertical: 15 },
-  statValue: { color: c.text, fontSize: 19, lineHeight: 26, fontWeight: '600' },
+  tile: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  quicks: { flexDirection: 'row', paddingHorizontal: 6, paddingVertical: 14, gap: 4 },
+  quick: { flex: 1, alignItems: 'center', gap: 7 },
+  quickText: { color: c.text, fontSize: 12.5, lineHeight: 17 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
+  stat: { width: '33.33%', gap: 1, paddingRight: 8 },
+  statValue: { color: c.text, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  rule: { height: HAIR, backgroundColor: c.line },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, minHeight: 60 },
   rowRule: { borderTopWidth: HAIR, borderColor: c.line },
   rowTitle: { color: c.text, fontSize: 15, lineHeight: 21, fontWeight: '600' },
@@ -2042,14 +2067,14 @@ const makeStyles = (c) => StyleSheet.create({
   pageHead: { paddingHorizontal: 4, paddingTop: 8, paddingBottom: 4 },
   pageTitle: { fontSize: 29, lineHeight: 38, fontWeight: '600', letterSpacing: -0.6, color: c.text },
 
-  hero: { backgroundColor: c.wash, borderRadius: 24, padding: 22, alignItems: 'center', gap: 2 },
+  hero: { backgroundColor: c.wash, borderRadius: 24, padding: 18, alignItems: 'center', gap: 2 },
   heroRow: { flexDirection: 'row', gap: 18 },
   heroTitle: { color: c.text, fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 },
-  art: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, marginBottom: 18 },
-  artPhone: { width: 52, height: 98, borderWidth: 2.5, borderRadius: 13, paddingHorizontal: 4, paddingTop: 5, paddingBottom: 4, gap: 5 },
+  art: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  artPhone: { width: 40, height: 72, borderWidth: 2.5, borderRadius: 11, paddingHorizontal: 3, paddingTop: 4, paddingBottom: 3, gap: 4 },
   artScreen: { flex: 1, borderRadius: 6, overflow: 'hidden', justifyContent: 'flex-end' },
   artDots: { flexDirection: 'row', gap: 4 },
-  artLaptop: { width: 90, height: 62, borderWidth: 2.5, borderRadius: 9, padding: 4 },
+  artLaptop: { width: 72, height: 48, borderWidth: 2.5, borderRadius: 8, padding: 3 },
   battery: { flexDirection: 'row', alignItems: 'center' },
   big: { color: c.text, fontSize: 32, lineHeight: 40, fontWeight: '600', letterSpacing: -0.8 },
   meter: { height: 6, borderRadius: 3, backgroundColor: c.tile, marginTop: 7, overflow: 'hidden' },
@@ -2140,7 +2165,7 @@ const makeStyles = (c) => StyleSheet.create({
   linkInput: { height: 52, borderRadius: 18, paddingHorizontal: 16, backgroundColor: c.tile },
   linkGo: { height: 42, borderRadius: 21, backgroundColor: c.tile, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   linkGone: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: c.wash },
-  kinds: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 18, paddingVertical: 4 },
+  kinds: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
   kind: { width: '33.33%', alignItems: 'center', gap: 5 },
   kindText: { color: c.text, fontSize: 13, lineHeight: 18 },
   recent: { width: 92, gap: 6 },

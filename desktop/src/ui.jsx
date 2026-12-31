@@ -99,13 +99,13 @@ export const Switch = ({ value, onChange, disabled, label }) => (
   </Pressable>
 );
 
-/** Kotak aksi: ikon di atas, judul dan keterangan di bawah. */
+/** Kotak aksi ringkas: ikon di kiri, judul dan keterangan di kanannya. */
 export const Tile = ({ icon, title, hint, onPress, disabled }) => (
   <Pressable role="button" onPress={onPress} disabled={disabled}
-    style={({ hovered, pressed }) => [s.card, { flex: 1, marginBottom: 0, justifyContent: 'space-between', gap: 18, minHeight: 128, opacity: disabled ? 0.5 : 1,
+    style={({ hovered, pressed }) => [s.card, { marginBottom: 0, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, opacity: disabled ? 0.5 : 1,
       boxShadow: hovered && !disabled ? `inset 0 0 0 1.5px ${color.line}` : 'none' }, smooth, pressed && { transform: [{ scale: 0.98 }] }]}>
     <Badge name={icon} />
-    <View>
+    <View style={{ flex: 1, minWidth: 0 }}>
       <T style={{ fontWeight: '600' }}>{title}</T>
       <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>{hint}</T>
     </View>

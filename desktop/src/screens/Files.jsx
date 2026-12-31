@@ -59,11 +59,11 @@ export default function Files({ device, act }) {
             onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); send(e.dataTransfer.files); }}>
             <View style={{
-              flexDirection: 'row', flexWrap: 'wrap', gap: 20, borderRadius: 22, padding: 24, alignItems: 'center', marginBottom: space.m,
+              flexDirection: 'row', flexWrap: 'wrap', gap: 16, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center', marginBottom: space.m,
               backgroundColor: color.wash, boxShadow: over ? `inset 0 0 0 2px ${color.accent}` : 'none', transform: [{ scale: over ? 1.01 : 1 }],
               transitionProperty: 'transform', transitionDuration: '300ms',
             }}>
-              <Badge name="send" size={52} solid />
+              <Badge name="send" size={42} solid />
               <View style={{ flex: 1, minWidth: 240 }}>
                 <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>{busy ? 'Mengirim…' : 'Seret file ke sini'}</T>
                 <T style={{ color: color.muted, fontSize: 13 }}>Masuk ke folder Download HP. Dari HP: Bagikan, lalu File ke laptop.</T>
@@ -78,10 +78,11 @@ export default function Files({ device, act }) {
           </div>
           <Card>
             <SearchBar value={query} onChange={setQuery} placeholder="Cari: nama, salah ketik pun boleh, tanggal, atau jenis" />
-            <Chips options={kinds} value={kind} onChange={setKind} />
-            <Chips options={DATE_FILTERS} value={date} onChange={setDate} />
-          </Card>
-          <Card>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.m }}>
+              <Chips options={kinds} value={kind} onChange={setKind} />
+              <Chips options={DATE_FILTERS} value={date} onChange={setDate} />
+            </View>
+            <View style={{ height: 1, backgroundColor: color.line }} />
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <T style={{ fontWeight: '600', fontSize: 15 }}>Folder Download HP</T>
               <T style={{ color: color.muted, fontSize: 12.5, flex: 1 }}>{results.length} dari {files.length} file</T>
