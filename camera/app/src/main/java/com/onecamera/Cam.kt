@@ -74,6 +74,8 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     fun shot(done: Int) {}
     fun burst(b: Burst) {}
     fun burstFailed(reason: String) {}
+    /** Cahaya panjang sedang dikumpulkan, 0 sampai 1. */
+    fun gathering(part: Float) {}
     /** Rekaman benar-benar mulai. */
     fun rolling() {}
     fun loud(level: Float) {}
@@ -102,6 +104,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   private var fresh = false // gambar pertama belum datang
   private var job: Job? = null
   private var id = "" // kamera yang sedang terbuka
+  private var bulb: Gather? = null // cahaya panjang yang sedang berjalan
   private var film: Film? = null; private var filmSurface: Surface? = null; private var tape: MediaRecorder? = null
 
   private fun work(delay: Long = 0, what: () -> Unit) { back.postDelayed({ runCatching(what).onFailure { Crash.note("pekerjaan kamera gagal", it) } }, delay) }
@@ -170,14 +173,14 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
 
   /** Melepas sambungan, kameranya tetap terbuka. */
   private fun unwire() {
-    endTape("")
+    endTape(""); drop()
     job?.let { j -> job = null; back.removeCallbacks(j.late); main.post { busy = false; listener.burstFailed("") } }
     runCatching { session?.stopRepeating() }; runCatching { session?.close() }; session = null; wiring = false; seen = null
     reader?.let { r -> work(400) { r.close() } }; reader = null; filmSurface?.let { s -> work(400) { s.release() } }; filmSurface = null
   }
 
   private fun release() {
-    endTape("")
+    endTape(""); drop()
     job?.let { j -> job = null; back.removeCallbacks(j.late); main.post { busy = false; listener.burstFailed("") } }
     session = null; wiring = false; runCatching { device?.close() }; device = null; id = "" // menutup kamera sekaligus menutup sesinya
     runCatching { reader?.close() }; reader = null; filmSurface?.release(); filmSurface = null; seen = null
@@ -208,7 +211,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   private val want = AtomicReference<Wish?>(null)
   private val queued = AtomicBoolean(false); @Volatile private var sent = 0L
   /** Mengirim pengaturan terbaru. Jari bisa menggeser 120 kali per detik: yang dikirim hanya yang terakhir, paling cepat tiap GAP. */
-  fun apply() { want.set(wish.copy()); if (queued.compareAndSet(false, true)) work((sent + GAP - SystemClock.uptimeMillis()).coerceIn(0, GAP)) { queued.set(false); want.getAndSet(null)?.let { now = it; if (job == null) send() } } }
+  fun apply() { want.set(wish.copy()); if (queued.compareAndSet(false, true)) work((sent + GAP - SystemClock.uptimeMillis()).coerceIn(0, GAP)) { queued.set(false); want.getAndSet(null)?.let { now = it; if (job == null && bulb == null) send() } } }
 
   private fun send() {
     val s = session ?: return; sent = SystemClock.uptimeMillis()
@@ -274,7 +277,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     trigger(if (M.CONTROL_AF_MODE_AUTO in l.focus && wish.far == null) M.CONTROL_AF_TRIGGER_START else null)
   }
   fun unfocus() { wish.spot = null; wish.locked = false; trigger(M.CONTROL_AF_TRIGGER_CANCEL) }
-  private fun trigger(af: Int?) { val w = wish.copy(); work { val before = now; now = w; val s = session; if (s != null && job == null) {
+  private fun trigger(af: Int?) { val w = wish.copy(); work { val before = now; now = w; val s = session; if (s != null && job == null && bulb == null) {
     if (af == M.CONTROL_AF_TRIGGER_CANCEL) { now = before; runCatching { s.capture(request(PREVIEW).apply { set(R.CONTROL_AF_TRIGGER, af) }.build(), null, back) }; now = w; send() }
     else { send(); if (af != null) runCatching { s.capture(request(PREVIEW).apply { set(R.CONTROL_AF_TRIGGER, af) }.build(), watch, back) } } } } }
 
@@ -360,14 +363,15 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
 
   /** Di thread kamera: salin gambarnya secepatnya, supaya tempatnya bisa dipakai jepretan berikutnya. */
   private fun image(r: ImageReader) {
+    bulb?.let { return gather(r, it) }
     val i = runCatching { r.acquireNextImage() }.getOrNull() ?: return
     val stamp = runCatching { i.timestamp }.getOrDefault(-1)
     val f = try { copy(i) } catch (e: OutOfMemoryError) { null } catch (e: RuntimeException) { null } finally { i.close() }
     val j = job ?: return; if (f == null) j.lost++ else j.images[stamp] = f; finish(false)
   }
 
-  private fun copy(i: Image): Frame {
-    val w = i.width; val h = i.height; val y = ByteArray(w * h); val vu = ByteArray(w * h / 2)
+  private fun copy(i: Image, y: ByteArray = ByteArray(i.width * i.height), vu: ByteArray = ByteArray(i.width * i.height / 2)): Frame {
+    val w = i.width; val h = i.height
     i.planes[0].run { val b = buffer; for (r in 0 until h) { b.position(r * rowStride); b.get(y, r * w, w) } }
     val u = i.planes[1]; val v = i.planes[2]; val ub = u.buffer; val vb = v.buffer
     if (v.pixelStride == 2 && u.pixelStride == 2 && swapped(ub, vb)) {
@@ -378,6 +382,43 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   }
   /** Benar jika bita setelah V adalah U dari piksel yang sama. Dilihat dari beberapa titik. */
   private fun swapped(u: java.nio.ByteBuffer, v: java.nio.ByteBuffer): Boolean { val step = maxOf(2, v.limit() / 97 and 1.inv()); var p = 0; while (p + 1 < v.limit() && p < u.limit()) { if (v.get(p + 1) != u.get(p)) return false; p += step }; return true }
+
+  // ---------- Cahaya panjang ----------
+
+  private inner class Gather(val trail: Trail, val y: ByteArray, val vu: ByteArray, val millis: Long, val meta: Meta) { var from = 0L; var last = 0L; val late = Runnable { gathered(this) } }
+
+  /** Mengumpulkan cahaya selama beberapa detik. smooth: dihaluskan, kalau tidak lampunya meninggalkan jejak. */
+  fun expose(seconds: Int, smooth: Boolean) {
+    if (!open || busy || film != null) return
+    busy = true; val w = wish.copy(); work { now = w; val l = lens; val s = session; val r = reader; if (l == null || s == null || r == null || job != null) main.post { busy = false; listener.burstFailed("") } else runCatching {
+      val size = l.stills[step]; val n = size.width * size.height; val b = request(PREVIEW); val auto = metered(); var iso = auto?.first ?: 0; var time = auto?.second ?: 0
+      if (l.bracket && auto != null && now.iso == null) {
+        // Rananya selama mungkin sampai seperempat detik, supaya jejaknya tersambung. ISO-nya serendah mungkin
+        val light = auto.first.toDouble() * auto.second; val t = (light / l.iso!!.first).coerceIn(l.time!!.first.toDouble(), minOf(250_000_000L, l.time.last).toDouble()); iso = (light / t).toInt().coerceIn(l.iso.first, l.iso.last); time = t.toLong()
+        b.set(R.CONTROL_AE_MODE, M.CONTROL_AE_MODE_OFF); b.set(R.SENSOR_SENSITIVITY, iso); b.set(R.SENSOR_EXPOSURE_TIME, time); b.set(R.SENSOR_FRAME_DURATION, time)
+      } else b.set(R.CONTROL_AE_LOCK, true)
+      b.set(R.CONTROL_AWB_LOCK, true); b.addTarget(r.surface)
+      val g = Gather(Trail(size.width, size.height, smooth), ByteArray(n), ByteArray(n / 2), seconds * 1000L, Meta(iso, seconds * 1_000_000_000L, l.c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.firstOrNull() ?: 0f, l.c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f, false))
+      bulb = g; Crash.note("cahaya panjang $seconds detik, ISO $iso, rana ${time / 1_000_000} ms"); s.setRepeatingRequest(b.build(), null, back); back.postDelayed(g.late, g.millis + 3000)
+    }.onFailure { e -> Crash.note("cahaya panjang gagal", e); bulb = null; send(); main.post { busy = false; listener.burstFailed(if (e is OutOfMemoryError) "Memori HP tidak cukup untuk ini." else "Fotonya gagal diambil, coba lagi.") } } }
+  }
+  /** Selesai lebih cepat: yang sudah terkumpul tetap jadi foto. */
+  fun enough() { work { bulb?.let(::gathered) } }
+  private fun gather(r: ImageReader, g: Gather) {
+    val i = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
+    val at = SystemClock.elapsedRealtime(); if (g.from == 0L) g.from = at
+    val due = at - g.last >= g.millis / (Trail.MOST - 10) // jepretannya disebar sampai akhir
+    val ok = try { if (due) copy(i, g.y, g.vu); due } catch (e: RuntimeException) { false } finally { i.close() }
+    if (ok) { g.last = at; g.trail.add(g.y, g.vu) }; val part = (at - g.from).toFloat() / g.millis; main.post { if (busy) listener.gathering(part.coerceAtMost(1f)) }
+    if (part >= 1) gathered(g)
+  }
+  private fun gathered(g: Gather) {
+    if (bulb !== g) return; bulb = null; back.removeCallbacks(g.late); send(); work(1500) { if (job == null && bulb == null) reader?.discardFreeBuffers() }
+    val l = lens; Crash.note("terkumpul ${g.trail.count} jepretan")
+    if (g.trail.count == 0 || l == null) return main.post { busy = false; listener.burstFailed("Fotonya gagal diambil, coba lagi.") }.let {}
+    val spent = (SystemClock.elapsedRealtime() - g.from).coerceAtLeast(1) * 1_000_000; val b = Burst(listOf(g.trail.result()), Meta(g.meta.iso, spent, g.meta.aperture, g.meta.focal, false), l); main.post { busy = false; listener.burst(b) }
+  }
+  private fun drop() { bulb?.let { g -> bulb = null; back.removeCallbacks(g.late); main.post { busy = false; listener.burstFailed("") } } }
 
   private fun finish(late: Boolean) {
     val j = job ?: return
@@ -406,6 +447,19 @@ object Turn {
   }
   /** Putaran supaya foto tampil tegak. held: kemiringan HP saat memotret, 0, 90, 180, 270. */
   fun upright(sensor: Int, held: Int, front: Boolean) = if (front) (sensor - held + 360) % 360 else (sensor + held) % 360
+
+  /** Gambar kecil yang sudah tegak, langsung dari data kameranya. */
+  fun small(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, side: Int): Pic {
+    val k = maxOf(2, (maxOf(w, h) + side - 1) / side) and 1.inv(); val a = w / k; val b = h / k; val side90 = turned % 180 != 0; val ow = if (side90) b else a; val oh = if (side90) a else b; val out = IntArray(a * b)
+    for (j in 0 until b) for (i in 0 until a) {
+      var l = 0; for (q in 0 until k) { val o = (j * k + q) * w + i * k; for (p in 0 until k) l += y[o + p].toInt() and 255 }; var v = 0; var u = 0; val c = k / 2; for (q in 0 until c) { val o = (j * c + q) * w + i * k; for (p in 0 until k step 2) { v += vu[o + p].toInt() and 255; u += vu[o + p + 1].toInt() and 255 } }
+      val yy = l.toFloat() / (k * k); val cr = v.toFloat() / (c * c) - 128; val cb = u.toFloat() / (c * c) - 128
+      val rgb = (255 shl 24) or ((yy + 1.402f * cr).toInt().coerceIn(0, 255) shl 16) or ((yy - 0.344f * cb - 0.714f * cr).toInt().coerceIn(0, 255) shl 8) or (yy + 1.772f * cb).toInt().coerceIn(0, 255)
+      val x = when (turned) { 90 -> b - 1 - j; 180 -> a - 1 - i; 270 -> j; else -> i }; val z = when (turned) { 90 -> i; 180 -> b - 1 - j; 270 -> a - 1 - i; else -> j }
+      out[z * ow + x] = rgb
+    }
+    return Pic(ow, oh, out)
+  }
 
   /** Membalik foto seperti cermin, dilihat setelah ditegakkan. */
   fun mirror(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int) {

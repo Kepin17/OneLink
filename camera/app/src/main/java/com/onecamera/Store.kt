@@ -29,15 +29,16 @@ import kotlin.math.roundToInt
 class Store(private val context: Context) {
   private val resolver = context.contentResolver
   private val folder = File(context.filesDir, "satu").apply { mkdirs() }
-  private companion object { const val VIEW = 1900 } // sisi panjang hasil baca paling kecil, cukup untuk selebar layar
+  private companion object { const val VIEW = 1900
+    val KEPT = listOf(ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_SOFTWARE, ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FLASH) } // sisi panjang hasil baca paling kecil, cukup untuk selebar layar
   private fun singleOf(id: Long) = File(folder, "$id.jpg")
 
   /** turned: putaran supaya tegak. Pikselnya tidak diputar, arahnya ditulis di EXIF seperti kamera lain. */
-  fun save(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, meta: Meta, comment: String, at: Long): Uri {
+  fun save(w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, meta: Meta, comment: String, at: Long, redo: ((Bitmap) -> Unit)? = null): Uri {
     val temp = File(context.cacheDir, "simpan-$at.jpg")
     try {
       jpeg(w, h, y, vu, 95, temp)
-      stamp(temp, turned, meta, comment, at)
+      if (redo == null) stamp(temp, turned, meta, comment, at) else { point(temp, turned); redraw(temp, temp, redo); stamp(temp, 0, meta, comment, at) }
       val name = "OC_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(at)) + ".jpg"
       val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Camera")
@@ -57,6 +58,42 @@ class Store(private val context: Context) {
   }) ?: throw IOException("Galeri menolak video baru")
   fun writable(uri: Uri): ParcelFileDescriptor = resolver.openFileDescriptor(uri, "rw") ?: throw IOException("Galeri tidak bisa ditulis")
   fun publish(uri: Uri) { resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) }
+  private fun point(f: File, turned: Int) = ExifInterface(f.path).run { set(ExifInterface.TAG_ORIENTATION, orientation(turned)); saveAttributes() }
+  /** Membuka foto ukuran penuh dalam keadaan tegak, mengubahnya, lalu menulisnya lagi sebagai JPEG. */
+  private fun redraw(from: File, to: File, work: (Bitmap) -> Unit, quality: Int = 95) {
+    val b = whole(ImageDecoder.createSource(from)); work(b); to.outputStream().buffered(1 shl 16).use { if (!b.compress(Bitmap.CompressFormat.JPEG, quality, it)) throw IOException("JPEG gagal dibuat") }; b.recycle()
+  }
+  private fun whole(s: ImageDecoder.Source, side: Int = 0): Bitmap = ImageDecoder.decodeBitmap(s) { d, info, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; d.isMutableRequired = true
+    val long = maxOf(info.size.width, info.size.height); if (side in 1 until long) d.setTargetSize(info.size.width * side / long, info.size.height * side / long) }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, true) }
+  /** Gambar yang boleh dibaca titik per titik, sisi panjangnya paling besar side. */
+  fun plain(uri: Uri, side: Int): Bitmap = whole(ImageDecoder.createSource(resolver, uri), side)
+
+  /** Menyimpan foto sebelum latarnya diburamkan, supaya buramnya masih bisa diubah. */
+  fun keepSharp(uri: Uri, w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, cut: Cut) = runCatching {
+    val id = ContentUris.parseId(uri); val f = singleOf(id); jpeg(w, h, y, vu, 93, f); point(f, turned); File(folder, "$id.cut").writeBytes(ByteArray(cut.v.size) { (cut.v[it] * 255).roundToInt().toByte() }); tidy()
+  }
+  fun cutOf(uri: Uri): Cut? = File(folder, "${ContentUris.parseId(uri)}.cut").takeIf { it.isFile && singleOf(ContentUris.parseId(uri)).isFile }?.readBytes()?.takeIf { it.size == Cut.N * Cut.N }?.let { b -> Cut(FloatArray(b.size) { (b[it].toInt() and 255) / 255f }) }
+  fun sharpBase(uri: Uri, side: Int): Bitmap = whole(ImageDecoder.createSource(singleOf(ContentUris.parseId(uri))), side)
+  private fun tidy() { val old = folder.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.lastModified() }?.drop(30) ?: return; for (f in old) { f.delete(); File(folder, f.name.removeSuffix(".jpg") + ".cut").delete() } }
+
+  /** Menulis ulang foto Potret dengan buram yang lain. Waktu dan setelan kameranya tetap. */
+  fun reblur(uri: Uri, percent: Int, work: (Bitmap) -> Unit) {
+    val temp = File(context.cacheDir, "ubah.jpg")
+    try {
+      val old = (resolver.openInputStream(uri) ?: throw IOException("Foto tidak terbuka")).use { ExifInterface(it) }
+      redraw(singleOf(ContentUris.parseId(uri)), temp, work)
+      ExifInterface(temp.path).run { for (t in KEPT) old.getAttribute(t)?.let { setAttribute(t, it) }; Note.read(old.getAttribute(ExifInterface.TAG_USER_COMMENT) ?: "")?.let { set(ExifInterface.TAG_USER_COMMENT, Note(it.used, it.total, it.millis, percent, it.lines).toString()) }; set(ExifInterface.TAG_ORIENTATION, "1"); saveAttributes() }
+      (resolver.openOutputStream(uri, "rwt") ?: throw IOException("Foto tidak bisa ditulis")).use { out -> temp.inputStream().use { it.copyTo(out, 1 shl 16) } }
+    } finally { temp.delete() }
+  }
+  fun note(uri: Uri): Note? = runCatching { resolver.openInputStream(uri)?.use { Note.read(ExifInterface(it).getAttribute(ExifInterface.TAG_USER_COMMENT) ?: "") } }.getOrNull()
+
+  /** Salinan untuk dibagikan, tanpa EXIF sama sekali. Yang lama dibuang. */
+  fun copy(uri: Uri, work: (Bitmap) -> Unit): Uri {
+    val shelf = File(context.cacheDir, "bagikan").apply { mkdirs() }; shelf.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DateUtils.DAY_IN_MILLIS }?.forEach { it.delete() }
+    val f = File(shelf, "foto-aman-" + SimpleDateFormat("HHmmss", Locale.US).format(Date()) + ".jpg"); val b = whole(ImageDecoder.createSource(resolver, uri)); work(b); f.outputStream().buffered(1 shl 16).use { if (!b.compress(Bitmap.CompressFormat.JPEG, 92, it)) throw IOException("JPEG gagal dibuat") }; b.recycle()
+    return Shelf.uri(context.packageName, f.name)
+  }
   fun isVideo(uri: Uri) = uri.path?.contains("/video/") == true
 
   /** Menulis arah, waktu, dan setelan kamera ke EXIF. */
@@ -80,7 +117,7 @@ class Store(private val context: Context) {
   fun keepSingle(uri: Uri, f: Frame, turned: Int) = runCatching {
     val file = singleOf(ContentUris.parseId(uri)); jpeg(f.w, f.h, f.y, f.vu, 88, file)
     ExifInterface(file.path).run { set(ExifInterface.TAG_ORIENTATION, orientation(turned)); saveAttributes() }
-    folder.listFiles()?.sortedByDescending { it.lastModified() }?.drop(30)?.forEach { it.delete() }
+    tidy()
   }
 
   private fun jpeg(w: Int, h: Int, y: ByteArray, vu: ByteArray, quality: Int, to: File) {
@@ -137,25 +174,30 @@ class Store(private val context: Context) {
     if (note != null) details += "Waktu proses" to String.format(Locale.US, "%.1f detik", note.millis / 1000f).replace('.', ',')
     details += "Ukuran" to "$w × $h, ${String.format(Locale.US, "%.1f", size / 1e6).replace('.', ',')} MB"; details += "Nama" to name
     val one = singleOf(ContentUris.parseId(uri)).takeIf { it.exists() }?.let { file -> runCatching { picture(ImageDecoder.createSource(file), VIEW) }.getOrNull() }
-    Shown(picture(ImageDecoder.createSource(resolver, uri), VIEW), one, day(at), if (note != null && note.total > 1) "${note.total} foto digabung, disimpan di Kamera" else "Disimpan di Kamera", facts, details, note?.total ?: 1)
+    Shown(picture(ImageDecoder.createSource(resolver, uri), VIEW), one, day(at), if (note?.blur != null && one != null) "Potret, buramnya masih bisa diubah" else if (note != null && note.total > 1) "${note.total} foto digabung, disimpan di Kamera" else "Disimpan di Kamera", facts, details, note?.total ?: 1).also { if (note?.blur != null && one != null && cutOf(uri) != null) it.blur = note.blur / 100f }
   }.getOrNull()
 
   /** Ukuran penuh, baru dibaca saat fotonya dilihat dari dekat. */
   fun sharp(uri: Uri, single: Boolean): Bitmap? = runCatching { picture(if (single) ImageDecoder.createSource(singleOf(ContentUris.parseId(uri))) else ImageDecoder.createSource(resolver, uri), 4000) }.getOrNull()
+
+  /** Waktu untuk cap di foto. */
+  fun clock(at: Long): String { val c = Calendar.getInstance().apply { timeInMillis = at }; return "${c.get(Calendar.DAY_OF_MONTH)} ${MONTHS[c.get(Calendar.MONTH)]} ${c.get(Calendar.YEAR)}, ${SimpleDateFormat("HH.mm", Locale.US).format(Date(at))}" }
+  private val MONTHS get() = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
 
   private fun day(at: Long): String {
     val clock = SimpleDateFormat("HH.mm", Locale.US).format(Date(at))
     if (DateUtils.isToday(at)) return "Hari ini, $clock"
     if (DateUtils.isToday(at + DateUtils.DAY_IN_MILLIS)) return "Kemarin, $clock"
     val c = Calendar.getInstance().apply { timeInMillis = at }
-    return "${c.get(Calendar.DAY_OF_MONTH)} ${listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")[c.get(Calendar.MONTH)]} ${c.get(Calendar.YEAR)}, $clock"
+    return "${c.get(Calendar.DAY_OF_MONTH)} ${MONTHS[c.get(Calendar.MONTH)]} ${c.get(Calendar.YEAR)}, $clock"
   }
 
-  fun delete(uri: Uri): Boolean = runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false).also { if (it) singleOf(ContentUris.parseId(uri)).delete() }
+  fun delete(uri: Uri): Boolean = runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false).also { if (it) { singleOf(ContentUris.parseId(uri)).delete(); File(folder, "${ContentUris.parseId(uri)}.cut").delete() } }
 }
 
-/** Catatan kecil di EXIF: berapa jepretan yang digabung dan berapa lama prosesnya. */
-class Note(val used: Int, val total: Int, val millis: Long) {
-  override fun toString() = "One Camera $used/$total ${millis}ms"
-  companion object { private val FORM = Regex("One Camera (\\d+)/(\\d+) (\\d+)ms"); fun read(s: String) = FORM.find(s)?.destructured?.let { (a, b, c) -> Note(a.toInt(), b.toInt(), c.toLong()) } }
+/** Catatan kecil di EXIF: berapa jepretan yang digabung, berapa lama prosesnya, buram Potret dalam persen, dan cap yang ikut ditulis. */
+class Note(val used: Int, val total: Int, val millis: Long, val blur: Int? = null, val lines: List<String> = emptyList()) {
+  override fun toString() = "One Camera $used/$total ${millis}ms" + (if (blur != null) " b$blur" else "") + if (lines.isNotEmpty()) " cap:" + lines.joinToString("|") { java.net.URLEncoder.encode(it, "UTF-8") } else ""
+  companion object { private val FORM = Regex("One Camera (\\d+)/(\\d+) (\\d+)ms(?: b(\\d+))?(?: cap:(\\S+))?")
+    fun read(s: String) = FORM.find(s)?.destructured?.let { (a, b, c, d, e) -> Note(a.toInt(), b.toInt(), c.toLong(), d.toIntOrNull(), if (e.isEmpty()) emptyList() else e.split("|").map { java.net.URLDecoder.decode(it, "UTF-8") }) } }
 }

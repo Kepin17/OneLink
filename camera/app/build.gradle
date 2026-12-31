@@ -1,7 +1,7 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 
-// One Camera. Tanpa pustaka tambahan: kamera lewat Camera2, layarnya digambar sendiri (Pen.kt), jadi APK-nya kecil.
+// One Camera. Kamera lewat Camera2 dan layarnya digambar sendiri (Pen.kt). Satu-satunya pustaka: TensorFlow Lite, untuk Potret, bagikan aman, dan telapak tangan.
 android {
     testBuildType "release" // cekKamera memakai susunan yang sama dengan APK
 
@@ -12,8 +12,9 @@ android {
         applicationId "com.onecamera"
         minSdkVersion 30
         targetSdkVersion 36
-        versionCode 4
-        versionName "0.4"
+        versionCode 5
+        versionName "0.5"
+        ndk { abiFilters "arm64-v8a" } // pustaka modelnya hanya untuk HP 64 bit, supaya APK-nya tidak membengkak
     }
     signingConfigs {
         // Kunci yang sama dengan app oneLink, supaya nanti kedua app boleh saling mempercayai
@@ -28,12 +29,15 @@ android {
         debug { signingConfig signingConfigs.debug }
         release { signingConfig signingConfigs.debug }
     }
+    androidResources { noCompress "tflite" } // supaya modelnya bisa dibaca langsung dari APK
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
 kotlin { jvmToolchain(17) }
+
+dependencies { implementation "org.tensorflow:tensorflow-lite:2.16.1" }
 
 // Tes penggabung foto, hitungan ISO dan rana, dan arah foto, tanpa HP dan tanpa JUnit: ./gradlew :app:cekKamera
 tasks.register("cekKamera", JavaExec) {

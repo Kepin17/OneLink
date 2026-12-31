@@ -76,6 +76,30 @@ fun main() {
   check("tulisan rana", Values.exposure(16_666_667) == "1/60 dtk" && Values.exposure(500_000_000) == "0,5 dtk")
   check("catatan foto terbaca lagi", Note.read(Note(4, 5, 1830).toString())!!.let { it.used == 4 && it.total == 5 && it.millis == 1830L } && Note.read("lain") == null)
 
+  check("catatan Potret dan capnya terbaca lagi", Note.read(Note(5, 5, 900, 60, listOf("31 Des 2026, 12.34", "Solo, Jawa Tengah")).toString())!!.let { it.blur == 60 && it.lines == listOf("31 Des 2026, 12.34", "Solo, Jawa Tengah") })
+
+  // ---------- Bagikan aman: yang ditutup dan yang dibiarkan ----------
+  fun kinds(s: String) = Secret.find(s).map { s.substring(it.from, it.to) to it.kind }
+  check("NIK ditutup tanpa tulisan di depannya", kinds("NIK : 3372014507990001") == listOf("3372014507990001" to "NIK atau nomor kartu"))
+  check("nomor HP, juga yang bertanda hubung", kinds("WA 0812-3456-7890") == listOf("0812-3456-7890" to "Nomor HP") && kinds("+62 812 3456 789").single().second == "Nomor HP")
+  check("rekening dan nomor pendek yang ada petunjuknya", kinds("No. Rek 0123456789").single().second == "Nomor" && kinds("rek 1234567").size == 1)
+  check("PIN dan email", kinds("PIN: 482913") == listOf("482913" to "Kode") && kinds("contoh.surat@contoh.id").single().second == "Email")
+  check("pelat nomor dan tanggal lahir", kinds("AD 1234 XY").single().second == "Pelat nomor" && kinds("Tgl Lahir : 05-07-1999") == listOf("05-07-1999" to "Tanggal lahir"))
+  check("harga, tanggal transaksi, dan tulisan biasa dibiarkan", listOf("Total Rp 1.250.000", "1.250.000", "12/03/2026 14:22", "12/03/2026", "Alamat : JL. MELATI NO. 12", "RT/RW : 001/002", "Berlaku Hingga : SEUMUR HIDUP").all { kinds(it).isEmpty() })
+
+  // ---------- Cahaya panjang ----------
+  // Titik lampu berjalan di latar gelap yang berderau: jadi garis, latarnya jadi bersih
+  val road = Trail(64, 48, false); val water = Trail(64, 48, true); val dice = java.util.Random(4)
+  for (i in 0 until 60) { val y = ByteArray(64 * 48) { (30 + dice.nextGaussian() * 6).toInt().coerceIn(0, 255).toByte() }; val c = ByteArray(64 * 24) { 128.toByte() }; for (r in 20..23) { y[r * 64 + i] = 230.toByte(); y[r * 64 + i + 1] = 230.toByte() }; for (r in 10..11) for (x in listOf(i, i + 1)) c[r * 64 + (x and 1.inv())] = 200.toByte(); road.add(y, c); water.add(y, c) }
+  val line = road.result(); val calm = water.result()
+  check("lampu yang lewat jadi garis yang tersambung", (2..58).all { line.y.u(21 * 64 + it) > 200 } && line.vu.u(10 * 64 + 30) > 180)
+  check("latarnya tidak ikut terang (${line.y.u(5 * 64 + 9)})", (0 until 64).all { line.y.u(5 * 64 + it) in 27..33 })
+  check("air halus: semuanya dirata-rata", (2..58).all { calm.y.u(21 * 64 + it) < 50 })
+
+  // ---------- Gambar tegak untuk pengenal ----------
+  val py = ByteArray(8 * 4) { (it % 8 * 10 + it / 8 * 100 % 156).toByte() }; val pv = ByteArray(8 * 2) { 128.toByte() }
+  check("gambar kecil ikut tegak", Turn.small(8, 4, py, pv, 90, 4).let { it.w == 2 && it.h == 4 } && Turn.small(8, 4, py, pv, 0, 4).let { it.w == 4 && it.h == 2 } && (Turn.small(8, 4, ByteArray(32) { if (it % 8 < 2 && it / 8 < 2) 200.toByte() else 0 }, pv, 90, 4).px[1] and 255) == 200)
+
   // ---------- Penggabung ----------
   val merge = Merge(4); val clean = shoot(0f, 0, 0, 300.0, 1e-9, 1)
   val moves = listOf(9 to -6, -7 to 4, 0 to 0, 12 to 8, -10 to -9)

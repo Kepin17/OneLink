@@ -17,12 +17,18 @@ const own = {
   flip: 'M5 9.5a7.5 7.5 0 0 1 13.2-2.2M18.8 3.8v3.8h-3.8M19 14.5a7.5 7.5 0 0 1-13.2 2.2M5.2 20.2v-3.8h3.8',
   grid: 'M5.5 4h13a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-13a1.5 1.5 0 0 1-1.5-1.5v-13a1.5 1.5 0 0 1 1.5-1.5zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16',
   hand: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
+  hash: 'M9.5 4l-2 16M16.5 4l-2 16M4.5 9h15.5M4 15h15.5',
+  palm: 'M8 13v-6.5a1.4 1.4 0 0 1 2.8 0v4.5M10.8 10.8v-6.3a1.4 1.4 0 0 1 2.8 0v6.3M13.6 11v-5a1.4 1.4 0 0 1 2.8 0v8.5a6.2 6.2 0 0 1-6.2 6.2c-2.6 0-4-1.2-5.3-3.4l-2-3.4a1.4 1.4 0 0 1 2.4-1.4l2.5 2.8',
+  pin: 'M12 21c-4-4.6-6.5-7.6-6.5-11a6.5 6.5 0 0 1 13 0c0 3.4-2.5 6.4-6.5 11zM12 7.7a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6z',
+  shield: 'M12 3l7.5 3v5.5c0 4.6-3 7.9-7.5 9.5c-4.5-1.6-7.5-4.9-7.5-9.5v-5.5z',
+  trail: 'M3.5 17c4.5-1 6-9 10.5-10M6.5 20.5c4.5-1 6.5-9 11-10M18.5 3.5v4M16.5 5.5h4',
+  type: 'M5 7.5v-2.5h14v2.5M12 5v14M9 19h6',
   lens: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z',
   more: 'M6 11.3a.7.7 0 1 0 0 1.4a.7.7 0 1 0 0-1.4zM12 11.3a.7.7 0 1 0 0 1.4a.7.7 0 1 0 0-1.4zM18 11.3a.7.7 0 1 0 0 1.4a.7.7 0 1 0 0-1.4z',
   stack: 'M9 8.5h9a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-9a1.5 1.5 0 0 1-1.5-1.5v-8.5a1.5 1.5 0 0 1 1.5-1.5zM4.5 15v-9a1.8 1.8 0 0 1 1.8-1.8h9.2',
 };
 const icons = { ...shared, ...own };
-const USED = ['archive', 'back', 'bolt', 'boltoff', 'camera', 'check', 'clock', 'close', 'compare', 'dial', 'flip', 'grid', 'hand', 'info', 'lens', 'lock', 'mic', 'moon', 'more', 'next', 'pause', 'phone', 'play', 'share', 'stack', 'sun', 'trash', 'user', 'video'];
+const USED = ['archive', 'back', 'bolt', 'boltoff', 'camera', 'check', 'clock', 'close', 'compare', 'dial', 'flip', 'grid', 'hand', 'hash', 'info', 'lens', 'lock', 'mic', 'moon', 'more', 'next', 'palm', 'pause', 'phone', 'pin', 'play', 'share', 'shield', 'stack', 'sun', 'trail', 'trash', 'type', 'user', 'video'];
 const COLORS = ['window', 'card', 'text', 'muted', 'line', 'tile', 'accent', 'link', 'wash', 'object', 'good', 'bad'];
 const hex = (v) => { const m = v.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/); return m ? [Math.round(m[4] * 255), m[1], m[2], m[3]].map((n) => (+n).toString(16).padStart(2, '0')).join('').toUpperCase() : `FF${v.slice(1).toUpperCase()}`; };
 writeFileSync(path.join(root, 'camera/app/src/main/java/com/onecamera/Look.kt'), `package com.onecamera

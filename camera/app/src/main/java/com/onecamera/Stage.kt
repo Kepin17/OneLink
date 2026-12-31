@@ -62,6 +62,7 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
 
   private var startX = 0f; private var startY = 0f
   private var drag: ((Float, Boolean) -> Unit)? = null
+  private var sketch: ((Float, Float, Boolean) -> Unit)? = null // menggambar kotak bebas
   private var alongX = true; private var fling = false
   private var speed: VelocityTracker? = null
   private var target: List<Area> = emptyList()
@@ -77,16 +78,18 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
   }
 
   private fun at(x: Float, y: Float) = areas.filter { x / unit in it.x..it.x + it.w && y / unit in it.y..it.y + it.h }
-  private fun begin(e: MotionEvent) { startX = e.x; startY = e.y; drag = null; held = false; spent = false; target = at(e.x, e.y); press(taps.lastOrNull { inside(it, e) }) }
+  private fun begin(e: MotionEvent) { startX = e.x; startY = e.y; drag = null; sketch = null; held = false; spent = false; target = at(e.x, e.y); press(taps.lastOrNull { inside(it, e) }) }
   private fun inside(t: Tap, e: MotionEvent) = e.x / unit in t.x..t.x + t.w && e.y / unit in t.y..t.y + t.h
   private fun press(t: Tap?) { if (pressed !== t) { pressed = t; postInvalidateOnAnimation() } }
 
   /** true jika geseran sudah jelas dan ada yang menanganinya. */
   private fun moved(e: MotionEvent): Boolean {
+    sketch?.let { it(e.x / unit, e.y / unit, false); return false }
     if (drag != null) return true
     val dx = e.x - startX; val dy = e.y - startY
     if (abs(dx) < slop && abs(dy) < slop) return false
     removeCallbacks(hold); removeCallbacks(grip)
+    target.lastOrNull { it.draw != null }?.draw?.let { d -> sketch = d; spent = true; press(null); d(startX / unit, startY / unit, false); d(e.x / unit, e.y / unit, false); return false }
     alongX = abs(dx) > abs(dy)
     val a = target.lastOrNull { (if (alongX) it.dragX else it.dragY) != null }
     drag = a?.let { if (alongX) it.dragX else it.dragY }; fling = a?.fling == true
@@ -106,15 +109,16 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
     if (e.actionMasked != MotionEvent.ACTION_MOVE) removeCallbacks(grip)
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> { speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }; begin(e); if (target.isEmpty() && pressed == null) return false; if (pressed?.hold != null) postDelayed(grip, 320) else if (pressed == null && target.any { it.hold != null }) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()) }
-      MotionEvent.ACTION_POINTER_DOWN -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null; spent = true; gap = spread(e) }
+      MotionEvent.ACTION_POINTER_DOWN -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null; sketch?.invoke(startX / unit, startY / unit, true); sketch = null; spent = true; gap = spread(e) }
       MotionEvent.ACTION_MOVE -> if (e.pointerCount >= 2) {
         val now = spread(e); if (gap > 0 && now > 0) target.lastOrNull { it.pinch != null }?.pinch?.invoke(now / gap); gap = now
-      } else if (!held && !(spent && drag == null) && moved(e)) drag?.invoke((if (alongX) e.x - startX else e.y - startY) / unit, false)
+      } else if (!held && !(spent && drag == null && sketch == null) && moved(e)) drag?.invoke((if (alongX) e.x - startX else e.y - startY) / unit, false)
       else pressed?.let { if (!inside(it, e)) { press(null); spent = true } }
       MotionEvent.ACTION_UP -> {
         removeCallbacks(hold)
-        val d = drag; drag = null; val t = pressed; press(null)
-        if (t != null && d == null && !spent) click(t)
+        val d = drag; drag = null; val t = pressed; press(null); val k = sketch; sketch = null
+        if (k != null) k(e.x / unit, e.y / unit, true)
+        else if (t != null && d == null && !spent) click(t)
         else if (d != null) {
           // Sentilan cepat yang pendek dihitung sejauh jari akan sampai
           val more = if (fling) speed?.run { computeCurrentVelocity(1000); if (alongX) xVelocity else yVelocity } ?: 0f else 0f
@@ -122,7 +126,7 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
         }
         else if (!held && !spent) { target.lastOrNull { it.tap != null }?.tap?.invoke(e.x / unit, e.y / unit); performClick() }
       }
-      MotionEvent.ACTION_CANCEL -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null }
+      MotionEvent.ACTION_CANCEL -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null; sketch?.invoke(startX / unit, startY / unit, true); sketch = null }
     }
     return true
   }

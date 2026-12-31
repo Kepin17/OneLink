@@ -2,10 +2,10 @@ package com.onecamera
 
 import android.graphics.Bitmap
 
-enum class Page { CAMERA, RESULT, CHECK, PERMISSION }
+enum class Page { CAMERA, RESULT, SAFE, CHECK, PERMISSION }
 
 /** Urutan di bilah mode, dan juga urutan saat digeser. ready: sudah bisa dipakai di versi ini. */
-enum class Mode(val title: String, val ready: Boolean = true) { NIGHT("Malam"), PORTRAIT("Potret", false), PHOTO("Foto"), VIDEO("Video"), MANUAL("Manual") }
+enum class Mode(val title: String, val ready: Boolean = true) { NIGHT("Malam"), PORTRAIT("Potret"), PHOTO("Foto"), VIDEO("Video"), MANUAL("Manual") }
 
 enum class Flash(val title: String) { OFF("Mati"), AUTO("Auto"), ON("Nyala") }
 
@@ -21,6 +21,8 @@ class Shown(var picture: Bitmap?, var single: Bitmap?, val title: String, val wh
   var zoom = 1f; var dx = 0f; var dy = 0f
   var more = false; var asking = false
   var sharp = false // ukuran penuhnya sudah diminta
+  /** Buram latar untuk foto Potret, 0 sampai 1. null jika bukan Potret, atau aslinya sudah tidak disimpan. */
+  var blur: Float? = null
 }
 
 /** Semua yang tampil di layar. Diubah hanya di thread utama. */
@@ -33,7 +35,7 @@ class Ui {
   var front = false; var canFlip = true
   var zoom = 1f; var zooms = listOf(1f, 2f); var zoomMax = 10f
   var flash = Flash.OFF; var hasFlash = true
-  var timer = 0; var count = 0
+  var timer = 0; var count = 0; var countFrom = 3
   var ev = 0f; var evs = listOf(0f); var light = false // penggaris terang terbuka
   var more = false
   var grid = false; var stack = true; var mirror = true
@@ -49,6 +51,14 @@ class Ui {
   var rolling = false; var paused = false; var seconds = 0; var loud = 0f
   var grip = Grip.NONE // tombol jepret ditahan untuk merekam
   var askMic = false
+  // Potret, cahaya panjang, dan cap
+  var blur = 60 // persen
+  var trail = 0; var trailTime = 10 // 0 mati, 1 jejak cahaya, 2 air halus; lamanya dalam detik
+  var gathering = -1f // cahaya panjang yang sedang dikumpulkan
+  var palm = false; var palmSeen = false // telapak tangan memulai hitung mundur
+  var stampTime = false; var stampPlace = false
+  var working = "" // yang sedang dikerjakan pada foto barusan
+  var safe: Safe? = null
   var problem: String? = null // kamera tidak bisa dipakai
   var live = false // gambar kamera sudah tampil
   var dials: List<Dial> = emptyList(); var dial = 0
@@ -59,7 +69,7 @@ class Ui {
 
   /** Jumlah jepretan sekali tekan, sama dengan jumlah ruas di cincin tombol. */
   val shots: Int get() = when {
-    mode == Mode.VIDEO -> 1
+    mode == Mode.VIDEO || mode == Mode.NIGHT && trail > 0 -> 1
     mode == Mode.MANUAL || flash == Flash.ON && hasFlash -> 1
     ability?.bracket == false -> if (stack && !front) 2 else 1
     mode == Mode.NIGHT -> Bracket.NIGHT
@@ -98,6 +108,16 @@ interface Host {
   /** Foto berikutnya (1, lebih lama) atau sebelumnya (-1). */
   fun step(way: Int) {}
   fun tile() {}
+  /** Buram berikutnya untuk foto Potret yang akan diambil. */
+  fun depth() {}
+  /** Mengubah buram foto Potret yang sedang dilihat. end: jari sudah dilepas, simpan. */
+  fun blur(value: Float, end: Boolean) {}
+  fun trail(kind: Int, seconds: Int) {}
+  // Bagikan aman
+  fun guard() {}
+  fun cover(at: Spot) {}
+  fun mark() {}
+  fun send() {}
   fun copyReport() {}
   fun share() {}
   fun gallery() {}

@@ -28,6 +28,8 @@ class Area(
   val pinch: ((Float) -> Unit)? = null,
   /** Sentilan cepat ikut dihitung. */
   val fling: Boolean = false,
+  /** Digeser ke mana saja: letak jari sejak awal, lalu true saat dilepas. Menggantikan dragX dan dragY. */
+  val draw: ((Float, Float, Boolean) -> Unit)? = null,
 )
 
 /** Alat gambar dengan lebar acuan 412, sama dengan rancangannya. */
@@ -82,6 +84,9 @@ class Pen(private val canvas: Canvas, var p: Palette, val height: Float) {
     val k = mix(maxOf(w / b.width, h / b.height), minOf(w / b.width, h / b.height), t); val cx = x + w / 2; val cy = y + h / 2
     canvas.drawBitmap(b, null, RectF(cx - b.width * k / 2, cy - b.height * k / 2, cx + b.width * k / 2, cy + b.height * k / 2), picture.also { it.alpha = 255 })
   }
+
+  /** Penutup dan watermark dari bagikan aman, digambar persis seperti di salinannya. */
+  fun guarded(s: Safe, x: Float, y: Float, k: Float) { canvas.save(); canvas.translate(x, y); Guard.paint(canvas, s, k); canvas.restore() }
 
   fun icon(name: String, x: Float, y: Float, size: Float, color: Int, width: Float = 1.7f) {
     canvas.save()
