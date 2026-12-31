@@ -89,7 +89,7 @@ export function tiles(info) {
     ['users', 'user', 'Pengguna', 'Tambah user dan kunci SSH'],
     info.has.has('sshd') && ['sshd', 'lock', 'Pengaturan SSH', 'Port dan cara masuk'],
     info.has.has('ufw') && ['ufw', 'power', 'Firewall', 'UFW'],
-    ['cleanup', 'trash', 'Bersih-bersih', 'Kosongkan disk'],
+    ['cleanup', 'trash', 'Disk dan Sampah', 'Analisa dan bersihkan'],
     ['setup', 'spark', 'Siapkan server', 'Untuk server baru'],
   ].filter(Boolean);
 }

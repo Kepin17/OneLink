@@ -323,58 +323,109 @@ crontab -l 2>/dev/null | while IFS= read -r l; do printf 'line\\t%s\\n' "$(print
   },
 };
 
-// ---------- Bersih-bersih disk ----------
+// ---------- Analisa dan bersih-bersih disk ----------
+
+/** Semua pindai dan hapus berjalan dengan prioritas paling rendah, supaya aplikasi di server tidak ikut lambat. */
+const LOW = 'renice -n 19 -p $$ >/dev/null 2>&1 || true; ionice -c 3 -p $$ >/dev/null 2>&1 || true';
+/** Hapus sedikit-sedikit dengan jeda, bukan sekaligus. */
+const SLOWLY = `pelan() { xargs -0 -r -n 200 sh -c 'rm -f -- "$@"; sleep 0.2' sh; }`;
+
+/** Yang boleh dibersihkan. Database, volume Docker, unggahan aplikasi, dan backup tidak ada di sini. */
+const TRASH = [
+  { id: 'apt', title: 'Unduhan paket', hint: 'Berkas pemasang yang sudah selesai dipakai.', safe: true, script: 'apt-get clean' },
+  { id: 'logs', title: 'Log yang sudah diputar', hint: 'Arsip .gz dan .1 di /var/log.', safe: true,
+    script: `find /var/log -xdev -type f \\( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \\) -print0 | pelan` },
+  { id: 'journal', title: 'Log sistem lama', hint: 'Disisakan 200 MB terbaru.', safe: true, script: 'journalctl --vacuum-size=200M 2>&1 | tail -n 3' },
+  { id: 'tmp', title: 'File sementara', hint: 'Di /tmp, tidak diubah lebih dari 7 hari.', script: 'find /tmp /var/tmp -xdev -type f -mtime +7 -print0 | pelan' },
+  { id: 'pm2', title: 'Log PM2', hint: 'Catatan keluaran aplikasi. Aplikasinya tetap jalan.', script: `${NODE_PATH}\nsudo -H -u "$OL_USER" env PATH="$PATH" pm2 flush >/dev/null` },
+  { id: 'npm', title: 'Cache npm', hint: 'Diunduh ulang sendiri saat perlu. Build berikutnya lebih lama.', min: 10240, script: 'find "$OL_HOME"/.npm/_cacache -xdev -type f -print0 | pelan; rm -rf "$OL_HOME"/.npm/_cacache' },
+  { id: 'pip', title: 'Cache pip', hint: 'Diunduh ulang sendiri saat perlu.', min: 10240, script: 'find "$OL_HOME"/.cache/pip -xdev -type f -print0 | pelan; rm -rf "$OL_HOME"/.cache/pip' },
+  { id: 'cache', title: 'Cache build Docker', hint: 'Sisa proses build.', script: 'docker builder prune -f 2>&1 | tail -n 3' },
+  { id: 'images', title: 'Image Docker tak terpakai', hint: 'Tidak dipakai container mana pun. Container dan datanya tidak disentuh.',
+    // satu per satu dengan jeda; rmi menolak sendiri image yang masih dipakai container
+    script: `for i in $(docker images -q | sort -u); do docker rmi "$i" >/dev/null 2>&1 && sleep 1 || true; done` },
+];
+
+const clean = (items) => ({
+  root: true, show: true, timeout: 1_800_000, done: `Dibersihkan: ${items.map((t) => t.title).join(', ')}`,
+  script: `${LOW}\n${SLOWLY}\nbefore="$(df -Pk / | awk 'NR==2{print $4}')"\n${items.map((t) => `echo ${q(`== ${t.title}`)}\n{ ${t.script}\n} || echo 'Sebagian tidak bisa dihapus.'`).join('\n')}\nafter="$(df -Pk / | awk 'NR==2{print $4}')"\necho "Lega $(( (after - before) / 1024 )) MB."`,
+});
+
+/** Isi satu folder: subfolder dan file besar, hanya dibaca. */
+const scan = (dir) => `${LOW}
+st=0
+out="$(timeout 50 du -xk --max-depth=1 ${q(dir)} 2>/dev/null)" || st=$?
+[ "$st" != 124 ] || printf 'partial\\t1\\n'
+printf '%s\\n' "$out" | awk -F '\\t' -v d=${q(dir)} '$2 != "" && $2 != d {print "big\\t"$2"\\t"$1}' | sort -t "$(printf '\\t')" -k3 -rn | head -n 15 || true
+timeout 40 find ${q(dir)} -xdev -type f -size +50M -printf '%s\\t%p\\n' 2>/dev/null | sort -rn | head -n 15 | awk -F '\\t' '{print "file\\t"$2"\\t"$1}' || true`;
 
 export const cleanup = {
-  title: 'Bersih-bersih',
+  title: 'Disk dan Sampah',
   root: true,
-  load: () => `df -Pk / | awk 'NR==2 {print "root\\t"$4"\\t"$5}'
-size() { du -skc "$@" 2>/dev/null | tail -n 1 | awk '{print $1}'; }
+  load: ({ params = {} } = {}) => (params.dir ? scan(params.dir) : `${LOW}
+df -Pk 2>/dev/null | awk 'NR>1 && $1 ~ /^\\/dev\\// && $1 !~ /loop/ {print "disk\\t"$6"\\t"$2"\\t"$4"\\t"$5}'
+size() { timeout 30 du -skc "$@" 2>/dev/null | tail -n 1 | awk '{print $1}'; }
 [ -d /var/cache/apt/archives ] && printf 'apt\\t%s\\n' "$(size /var/cache/apt/archives)" || true
 if [ -d /var/log/journal ]; then printf 'journal\\t%s\\n' "$(size /var/log/journal)"; fi
-printf 'logs\\t%s\\n' "$(find /var/log -type f \\( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \\) -print0 2>/dev/null | du -skc --files0-from=- 2>/dev/null | tail -n 1 | awk '{print $1}')"
+printf 'logs\\t%s\\n' "$(find /var/log -xdev -type f \\( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \\) -print0 2>/dev/null | du -skc --files0-from=- 2>/dev/null | tail -n 1 | awk '{print $1}')"
 printf 'tmp\\t%s\\n' "$(find /tmp /var/tmp -xdev -type f -mtime +7 -print0 2>/dev/null | du -skc --files0-from=- 2>/dev/null | tail -n 1 | awk '{print $1}')"
-for h in "$OL_HOME"; do
-  [ -d "$h/.pm2/logs" ] && printf 'pm2\\t%s\\n' "$(size "$h/.pm2/logs")" || true
-  [ -d "$h/.npm/_cacache" ] && printf 'npm\\t%s\\n' "$(size "$h/.npm/_cacache")" || true
-done
+[ -d "$OL_HOME/.pm2/logs" ] && printf 'pm2\\t%s\\n' "$(size "$OL_HOME/.pm2/logs")" || true
+[ -d "$OL_HOME/.npm/_cacache" ] && printf 'npm\\t%s\\n' "$(size "$OL_HOME/.npm/_cacache")" || true
+[ -d "$OL_HOME/.cache/pip" ] && printf 'pip\\t%s\\n' "$(size "$OL_HOME/.cache/pip")" || true
 if command -v docker >/dev/null 2>&1; then docker system df --format '{{.Type}}\\t{{.Reclaimable}}' 2>/dev/null | sed 's/^/docker\\t/' || true; fi
 find "$OL_HOME"/oneLink-backup -maxdepth 1 -type f ! -name '*.info' -mtime +30 -printf 'old\\t%f\\t%s\\n' 2>/dev/null | head -n 50 || true
-du -xk --max-depth=1 /var /home /opt /srv 2>/dev/null | sort -rn | awk 'NR<=12 && $2 !~ /^\\/(var|home|opt|srv)$/ {print "big\\t"$2"\\t"$1}' | head -n 6 || true`,
-  view(text) {
-    const kb = (tag) => Number(rows(text, tag)[0]?.[0]) || 0;
-    const [free, used] = rows(text, 'root')[0] ?? ['0', '0%'];
-    const items = [];
-    const add = (key, title, amount, hint, confirm, script, min = 1024) => {
-      if (amount < min) return;
-      items.push({
-        key, icon: 'trash', title, badge: gb(amount), hint, main: 'Bersihkan',
-        actions: [{ label: 'Bersihkan', kind: 'danger', confirm, run: () => ({ root: true, script, done: `${title} dibersihkan`, show: true, timeout: 600_000 }) }],
-      });
-    };
-    add('apt', 'Unduhan paket', kb('apt'), 'Berkas pemasang yang sudah selesai dipakai.', 'Cache apt dikosongkan. Paket yang terpasang tidak berubah.', 'apt-get clean && echo Selesai');
-    add('journal', 'Log sistem lama', kb('journal') - 204800, 'Disisakan 200 MB terbaru.', 'Log journal lama dihapus, 200 MB terbaru disimpan.', 'journalctl --vacuum-size=200M 2>&1 | tail -n 3');
-    add('logs', 'Log yang sudah diputar', kb('logs'), 'Arsip .gz dan .1 di /var/log.', 'Arsip log lama di /var/log dihapus. Log yang sedang ditulis tidak disentuh.', `find /var/log -type f \\( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \\) -delete && echo Selesai`);
-    add('tmp', 'File sementara', kb('tmp'), 'Di /tmp, tidak diubah lebih dari 7 hari.', 'File di /tmp yang lebih tua dari 7 hari dihapus.', 'find /tmp /var/tmp -xdev -type f -mtime +7 -delete && echo Selesai');
-    add('pm2', 'Log PM2', kb('pm2'), 'Catatan keluaran aplikasi.', 'Semua log PM2 dikosongkan. Aplikasinya tetap jalan.', `${NODE_PATH}\nsudo -H -u "$OL_USER" env PATH="$PATH" pm2 flush >/dev/null && echo Selesai`);
-    add('npm', 'Cache npm', kb('npm'), 'Diunduh ulang sendiri saat perlu.', 'Cache npm dihapus. Build berikutnya sedikit lebih lama.', 'rm -rf "$OL_HOME"/.npm/_cacache && echo Selesai', 10240);
-    for (const [type, amount = ''] of rows(text, 'docker')) {
-      const m = amount.match(/^([\d.]+)\s*([kMGT]?B)/);
-      const n = m ? Number(m[1]) * ({ B: 1 / 1024, kB: 1, MB: 1024, GB: 1048576, TB: 1073741824 }[m[2]] ?? 0) : 0;
-      if (type === 'Images') add('images', 'Image Docker tak terpakai', n, 'Image yang tidak dipakai container mana pun.', 'Image tanpa container dihapus. Container dan datanya tidak disentuh.', 'docker image prune -a -f 2>&1 | tail -n 5');
-      if (type === 'Build Cache') add('cache', 'Cache build Docker', n, 'Sisa proses build.', 'Cache build Docker dihapus.', 'docker builder prune -f 2>&1 | tail -n 5');
+timeout 40 du -xk --max-depth=1 /var /home /opt /srv /usr 2>/dev/null | awk -F '\\t' '$2 !~ /^\\/(var|home|opt|srv|usr)$/ {print "big\\t"$2"\\t"$1}' | sort -t "$(printf '\\t')" -k3 -rn | head -n 8 || true`),
+  view(text, { params = {} }) {
+    const folders = rows(text, 'big').map(([dir, amount]) => ({
+      key: dir, icon: 'folder', title: dir, badge: gb(Number(amount)), hint: '', main: 'Lihat isinya',
+      actions: [{ label: 'Lihat isinya', run: () => ({ params: { dir } }) }],
+    }));
+    if (params.dir) {
+      const up = params.dir.replace(/\/[^/]*$/, '') || '/';
+      const files = rows(text, 'file').map(([file, bytes]) => ({ key: file, icon: 'text', title: file.split('/').pop(), badge: gb(Number(bytes) / 1024), hint: file, actions: [] }));
+      return {
+        note: `Isi ${params.dir}. Hanya dilihat; untuk menghapus satu file, buka File Manager.${rows(text, 'partial').length ? ' Foldernya besar, sebagian belum terhitung.' : ''}`,
+        sections: [
+          { rows: [], actions: [{ label: 'Kembali', run: () => ({ params: params.dir === '/' || up === '/' ? {} : { dir: up } }) }, { label: 'Ringkasan', run: () => ({ params: {} }) }] },
+          { title: 'Folder di dalamnya', rows: folders, empty: 'Tidak ada subfolder.' },
+          { title: 'File besar (di atas 50 MB)', rows: files, empty: 'Tidak ada.' },
+        ],
+      };
     }
+    const kb = (tag) => Number(rows(text, tag)[0]?.[0]) || 0;
+    const docker = Object.fromEntries(rows(text, 'docker').map(([type, amount = '']) => {
+      const m = amount.match(/^([\d.]+)\s*([kMGT]?B)/);
+      return [type, m ? Number(m[1]) * ({ B: 1 / 1024, kB: 1, MB: 1024, GB: 1048576, TB: 1073741824 }[m[2]] ?? 0) : 0];
+    }));
+    const amounts = { apt: kb('apt'), logs: kb('logs'), journal: kb('journal') - 204800, tmp: kb('tmp'), pm2: kb('pm2'), npm: kb('npm'), pip: kb('pip'), cache: docker['Build Cache'] ?? 0, images: docker.Images ?? 0 };
+    const found = TRASH.filter((t) => amounts[t.id] >= (t.min ?? 1024)).sort((a, b) => amounts[b.id] - amounts[a.id]);
+    const items = found.map((t) => ({
+      key: t.id, icon: 'trash', title: t.title, badge: gb(amounts[t.id]), hint: t.hint, main: 'Bersihkan',
+      actions: [{ label: 'Bersihkan', kind: 'danger', confirm: `${t.title} dihapus, sekitar ${gb(amounts[t.id])}. ${t.hint}`, run: () => clean([t]) }],
+    }));
+    const pick = found.length > 1 && {
+      label: 'Bersihkan pilihan', kind: 'primary', submit: 'Lanjutkan',
+      fields: found.map((t) => ({ key: t.id, label: `${t.title}, ${gb(amounts[t.id])}`, type: 'switch', value: Boolean(t.safe) })),
+      ask: (v) => `Yang dihapus: ${found.filter((t) => v[t.id]).map((t) => `${t.title} (${gb(amounts[t.id])})`).join(', ')}. Tidak bisa dikembalikan.`,
+      run: (v) => {
+        const chosen = found.filter((t) => v[t.id]);
+        must(chosen.length, 'Pilih minimal satu.');
+        return clean(chosen);
+      },
+    };
     const old = rows(text, 'old').map(([name, bytes]) => ({
       key: name, icon: 'archive', title: name, badge: gb(Number(bytes) / 1024), hint: 'Backup lebih tua dari 30 hari', main: 'Hapus',
       actions: [{ label: 'Hapus', kind: 'danger', confirm: `Backup ${name} dihapus. Tidak bisa dikembalikan.`, run: () => { must(/^[\w.-]+$/.test(name), 'Nama berkas tidak bisa dipakai.'); return { root: true, script: `rm -f "$OL_HOME"/oneLink-backup/${q(name)} "$OL_HOME"/oneLink-backup/${q(`${name}.info`)}`, done: 'Backup lama dihapus' }; } }],
     }));
-    const big = rows(text, 'big').map(([dir, amount]) => ({ key: dir, icon: 'folder', title: dir, badge: gb(Number(amount)), hint: '', actions: [] }));
+    const disks = rows(text, 'disk').map(([mount, total, free, used]) => ({ key: mount, icon: 'chart', title: `Disk ${mount}`, badge: used, hint: `Sisa ${gb(Number(free))} dari ${gb(Number(total))}`, actions: [] }));
     return {
-      note: `Disk utama terisi ${used}, sisa ${gb(Number(free))}. Tidak ada yang dihapus sebelum kamu setujui satu per satu.`,
+      note: 'Database, volume Docker, unggahan aplikasi, dan backup tidak pernah dibersihkan sendiri. Hapusnya pelan-pelan supaya server tidak berat.',
       sections: [
+        { rows: [], actions: [pick, { label: 'Periksa seluruh disk', run: () => ({ params: { dir: '/' } }) }].filter(Boolean) },
+        { title: 'Pemakaian', rows: disks },
         { title: 'Bisa dibersihkan', rows: items, empty: 'Tidak ada sampah yang berarti.' },
-        ...(old.length ? [{ title: 'Backup lama', rows: old }] : []),
-        { title: 'Folder terbesar', rows: big },
+        ...(old.length ? [{ title: 'Backup lama (hapus satu per satu)', rows: old }] : []),
+        { title: 'Folder terbesar', rows: folders },
       ],
     };
   },
