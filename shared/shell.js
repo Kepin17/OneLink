@@ -70,3 +70,14 @@ export function gitHead(head) {
   const parts = [behind && `tertinggal ${behind} commit dari ${remote}`, ahead && `${ahead} commit belum di-push`].filter(Boolean);
   return `${name}, ${parts.length ? parts.join(', ') : `sama dengan ${remote}`}`;
 }
+
+/** Pasang kunci publik ke authorized_keys milik `user` (skrip root). */
+export const addKey = (user, key) => {
+  const k = String(key ?? '').trim();
+  must(/^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp\d+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/=]+( [^\r\n]*)?$/.test(k), 'Tempel kunci publik (isi berkas .pub), satu baris.');
+  return `H="$(getent passwd ${q(user)} | cut -d: -f6)"; G="$(id -gn ${q(user)})"
+install -d -m 700 -o ${q(user)} -g "$G" "$H/.ssh"
+touch "$H/.ssh/authorized_keys"
+grep -qxF ${q(k)} "$H/.ssh/authorized_keys" || { [ -s "$H/.ssh/authorized_keys" ] && [ -n "$(tail -c1 "$H/.ssh/authorized_keys")" ] && echo >> "$H/.ssh/authorized_keys"; printf '%s\\n' ${q(k)} >> "$H/.ssh/authorized_keys"; }
+chown ${q(user)}:"$G" "$H/.ssh/authorized_keys"; chmod 600 "$H/.ssh/authorized_keys"`;
+};

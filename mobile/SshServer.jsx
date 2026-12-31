@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { STATS_COMMAND, parseStats, upFor } from '../shared/ssh';
 import { TERM_BG, TERM_FG } from '../shared/vt';
 import { PANELS, PROBE, parseProbe, perform, runScript, tiles } from '../shared/tools';
+import { STATE_LABEL, checkServer } from '../shared/ops';
 import { Act, Badge, Button, Card, Notice, Rise, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
 
@@ -245,7 +246,7 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
       if (r.needSudo) return setNeedSudo({ wrong: r.wrong, retry: () => execute(action, row, job) });
       if (r.params) { params.current = r.params; setView(null); return load(r.params); }
       if (r.message) setNote({ text: r.message, bad: r.bad });
-      if (r.output !== undefined && job.show) setOutput({ title: label, text: r.output });
+      if (r.output !== undefined && job.show) setOutput({ title: job.follow ? `${label}, diperbarui tiap 3 detik` : label, text: r.output, follow: job.follow ? job : null });
       if (!job.keep) await load();
     } catch (e) {
       setOutput({ title: `${label} gagal`, text: e.message });
@@ -253,6 +254,21 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
       setBusy(null);
     }
   };
+
+  // "Ikuti": baca ulang lognya tiap 3 detik, hanya selama jendelanya terbuka
+  useEffect(() => {
+    const job = output?.follow;
+    if (!job) return undefined;
+    let on = true, timer;
+    const tick = async () => {
+      const r = await runScript(ssh, session, job.script, { root: job.root, sudo: sudo.current }).catch(() => null);
+      if (!on) return;
+      if (r?.text !== undefined) setOutput((now) => (now?.follow === job ? { ...now, text: r.text.trim() } : now));
+      timer = setTimeout(tick, 3000);
+    };
+    timer = setTimeout(tick, 3000);
+    return () => { on = false; clearTimeout(timer); };
+  }, [output?.follow]);
 
   const submit = (action, row, values) => {
     let job;
@@ -315,5 +331,55 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
         onSubmit={(v) => { sudo.current = v.sudo; const { retry } = needSudo; setNeedSudo(null); retry(); }} /> : null}
       {output ? <Output title={output.title} text={output.text} onClose={() => setOutput(null)} /> : null}
     </View>
+  );
+}
+
+/** Cek semua server satu per satu; hasil tiap server muncul begitu selesai. */
+function useFleet(ssh, profiles) {
+  const [found, setFound] = useState({});
+  const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    let on = true;
+    setFound({});
+    setBusy(true);
+    (async () => {
+      for (const p of profiles) {
+        const result = await checkServer(ssh, p);
+        if (!on) return;
+        setFound((now) => ({ ...now, [p.id]: result }));
+      }
+      setBusy(false);
+    })();
+    return () => { on = false; };
+  }, [round]);
+  return { found, busy, again: () => setRound((n) => n + 1) };
+}
+
+/** Semua server dalam satu layar: sehat atau tidak, pemakaian, dan SSL yang hampir habis. */
+export function Fleet({ ssh, profiles, onOpen }) {
+  const { s, c } = useUi();
+  const { found, busy, again } = useFleet(ssh, profiles);
+  const tone = { ok: c.good, warn: c.bad, down: c.bad, login: c.muted };
+  return (
+    <>
+      <ScrollView style={s.flex} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 16 }}>
+        <Text style={[s.hintSmall, s.section]}>{busy ? 'Mengecek satu per satu…' : 'Selesai dicek.'}</Text>
+        {profiles.map((p) => {
+          const r = found[p.id];
+          return (
+            <Pressable key={p.id} accessibilityRole="button" onPress={() => onOpen(p)} style={[s.card, { backgroundColor: c.card, padding: 14, gap: 4 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text style={[s.rowTitle, s.flex]} numberOfLines={1}>{p.name}</Text>
+                <Text style={[s.hintSmall, { color: r ? tone[r.state] : c.muted }]}>{r ? STATE_LABEL[r.state] : 'menunggu'}</Text>
+              </View>
+              {r?.line ? <Text style={s.hintSmall}>{r.line}</Text> : null}
+              {r?.notes.map((n) => <Text key={n} style={[s.hintSmall, { color: r.state === 'login' ? c.muted : c.bad }]}>{n}</Text>)}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <Button title={busy ? 'Mengecek…' : 'Cek lagi'} onPress={busy ? undefined : again} />
+    </>
   );
 }

@@ -8,7 +8,7 @@ import { PANELS } from '../shared/tools';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../shared/vt';
 import { Act, Badge, Button, Card, FullHead, Icon, Notice, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
-import { Choices, ConfirmSheet, Field, FormSheet, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
+import { Choices, ConfirmSheet, Field, Fleet, FormSheet, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
 
 const { OneLink } = NativeModules;
 const ssh = async (request) => {
@@ -31,6 +31,7 @@ export function SshPage({ onClose }) {
   const [form, setForm] = useState(null);
   const [menu, setMenu] = useState(null); // server yang lembar pilihannya terbuka
   const [removing, setRemoving] = useState(null);
+  const [fleet, setFleet] = useState(false);
   const [ask, setAsk] = useState(null); // yang ditanyakan sebelum tersambung
   const [live, setLive] = useState(kept.live); // {id, session, page, info, vt}
   const [busy, setBusy] = useState(false);
@@ -102,9 +103,10 @@ export function SshPage({ onClose }) {
   // Kembali dari beranda server menutup halaman SSH; sambungannya tetap hidup sampai ditekan Putuskan
   const back = useCallback(() => {
     if (form) setForm(null);
+    else if (fleet) setFleet(false);
     else if (live && live.page !== 'home') open('home');
     else onClose();
-  }, [form, live, onClose]);
+  }, [form, fleet, live, onClose]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
     return () => sub.remove();
@@ -112,7 +114,12 @@ export function SshPage({ onClose }) {
 
   return (
     <KeyboardAvoidingView behavior="padding" style={s.presenter}>
-      {live && profile ? (
+      {fleet ? (
+        <>
+          <FullHead title="Semua server" onClose={back} />
+          <Fleet ssh={ssh} profiles={profiles} onOpen={(p) => { setFleet(false); if (live?.id !== p.id) { disconnect(); connect(p); } }} />
+        </>
+      ) : live && profile ? (
         <>
           <FullHead title={live.page === 'home' ? profile.name : TITLES[live.page]} onClose={back} right={<Act title="Putuskan" onPress={disconnect} />} />
           {problem ? <Notice text={problem} /> : null}
@@ -144,6 +151,7 @@ export function SshPage({ onClose }) {
               </Card>
             ) : null}
           </ScrollView>
+          {profiles?.length > 1 ? <Button kind="ghost" title="Cek semua server" onPress={() => setFleet(true)} /> : null}
           <Button title="Tambah server" onPress={() => { setProblem(null); setForm(emptyProfile()); }} />
         </>
       )}

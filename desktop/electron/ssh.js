@@ -3,6 +3,7 @@
 // oleh sistem (env.seal); kalau sistem tidak bisa mengenkripsi, tidak disimpan. Kunci tetap berupa berkas milik pengguna.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { MAX_EDIT, checkProfile, cleanCommands, joinPath, validName } from '../../shared/ssh.js';
@@ -66,6 +67,25 @@ export function createSsh(env) {
     return { ...list(), id: p.id };
   }
 
+  const closeTunnels = (s) => { for (const server of s.tunnels?.values() ?? []) server.close(); s.tunnels = undefined; };
+  /** Port di komputer ini yang diteruskan lewat SSH ke port di server (hanya bisa dipakai dari komputer ini). */
+  async function tunnel(s, remote) {
+    if (!Number.isInteger(remote) || remote < 1 || remote > 65535) throw new Error('Port tidak dikenal');
+    s.tunnels ??= new Map();
+    if (!s.tunnels.has(remote)) {
+      const server = createServer((socket) => {
+        s.conn.forwardOut('127.0.0.1', socket.remotePort ?? 0, '127.0.0.1', remote, (error, channel) => {
+          if (error) return socket.destroy();
+          socket.on('error', () => channel.destroy());
+          channel.on('error', () => socket.destroy());
+          socket.pipe(channel).pipe(socket);
+        });
+      });
+      await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
+      s.tunnels.set(remote, server);
+    }
+    return { port: s.tunnels.get(remote).address().port };
+  }
   const get = (id) => {
     const s = sessions.get(id);
     if (!s) throw new Error('Sambungan sudah terputus. Sambungkan lagi.');
@@ -76,6 +96,7 @@ export function createSsh(env) {
     if (!s) return;
     sessions.delete(id);
     s.wake?.();
+    closeTunnels(s);
     s.conn.end();
   };
 
@@ -127,7 +148,7 @@ export function createSsh(env) {
     const s = { profile: p.id, conn, out: '', closed: false, cols: 80, rows: 24, login: { id, password, passphrase, remember: false } };
     sessions.set(session, s);
     conn.on('error', (e) => { s.error = e.message; });
-    conn.on('close', () => { s.closed = true; s.wake?.(); });
+    conn.on('close', () => { s.closed = true; closeTunnels(s); s.wake?.(); });
     return { session };
   }
 
@@ -276,6 +297,7 @@ export function createSsh(env) {
       return {};
     }
     if (r.op === 'exec') return exec(s, r);
+    if (r.op === 'tunnel') return tunnel(s, r.port);
     if (r.op === 'commands') {
       store(load().map((p) => (p.id === s.profile ? { ...p, commands: cleanCommands(r.commands) } : p)));
       return list();

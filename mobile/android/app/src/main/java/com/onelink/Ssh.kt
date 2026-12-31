@@ -189,6 +189,7 @@ object Ssh {
         val p = load(context).firstOrNull { it.getString("id") == live.server } ?: throw SshSession.Problem("Server ini sudah dihapus")
         if (!r.has("value")) done.put("value", secretOf(p, name)) else setSecret(context, live.server, name, r.getString("value"))
       }
+      "tunnel" -> done.put("port", link.tunnel(r.getInt("port")))
       "copy" -> done.put("saved", link.copyTo(get(r.getString("to")).link, r.getString("path"), r.optString("dir")))
       "ls" -> link.list(r.optString("path")).let { (path, items) ->
         done.put("path", path).put("items", JSONArray(items.map { JSONObject().put("name", it.name).put("dir", it.dir).put("size", it.size).put("mtime", it.mtime) }))

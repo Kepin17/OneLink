@@ -2,9 +2,11 @@
 // Semuanya berupa skrip bash yang disusun di sini, jadi laptop dan HP memakai logika yang sama dan cukup menjalankan 'exec'.
 // Isian pengguna selalu diperiksa dan dikutip (q) sebelum masuk skrip. Skrip dikirim lewat stdin, jadi rahasia tidak tampil di daftar proses.
 
-import { NODE_PATH, fromBase64, gitHead, must, oneLine, path, port, q, rows, withToken } from './shell.js';
+import { NODE_PATH, addKey, fromBase64, gitHead, must, oneLine, path, port, q, rows, withToken } from './shell.js';
 import { nginx, services, deploy, AUTO_LOAD, autoInfo } from './web.js';
 import { database } from './db.js';
+import { cleanup, cron, cronSet, cronText, security } from './ops.js';
+import { setup } from './setup.js';
 
 export { q };
 export { gitHead };
@@ -17,9 +19,9 @@ const END = 'OL_SELESAI_SKRIP';
 export function wrap(script, { root = false, sudo = '' } = {}) {
   if (script.split('\n').includes(END)) throw new Error('Isian tidak bisa dipakai');
   const body = `set -eo pipefail\nexport LC_ALL=C.UTF-8\n${script}\n`;
-  if (!root) return `OL_HOME="$HOME"\nOL_USER="$(id -un)"\n${body}`;
+  if (!root) return `OL_HOME="$HOME"\nOL_USER="$(id -un)"\nOL_CLIENT="\${SSH_CONNECTION%% *}"\n${body}`;
   const block = `<<'${END}'\n${body}${END}\n`;
-  const vars = 'OL_HOME="$HOME" OL_USER="$(id -un)"';
+  const vars = 'OL_HOME="$HOME" OL_USER="$(id -un)" OL_CLIENT="${SSH_CONNECTION%% *}"';
   return `if [ "$(id -u)" = 0 ]; then
 env ${vars} bash -s ${block}elif sudo -n true 2>/dev/null; then
 sudo -n env ${vars} bash -s ${block}elif [ -z ${q(sudo)} ]; then
@@ -75,6 +77,7 @@ export function tiles(info) {
     ['terminal', 'terminal', 'Terminal', 'Ketik perintah sendiri'],
     ['files', 'folder', 'File Manager', 'Lihat, edit, unggah, unduh'],
     ['stats', 'chart', 'Pantau', 'CPU, RAM, dan disk'],
+    ['security', 'alert', 'Keamanan dan Log', 'Peringatan, log, notifikasi'],
     ['git', 'node', 'pm2', 'docker'].some((c) => info.has.has(c)) && ['deploy', 'bolt', 'Deploy', 'Tarik, build, jalankan'],
     ['nginx', 'wifi', 'Domain dan SSL', info.has.has('nginx') ? 'Nginx' : 'Pasang Nginx'],
     ['services', 'settings', 'Layanan', 'PM2, Docker, sistem'],
@@ -82,9 +85,12 @@ export function tiles(info) {
     ['database', 'list', 'Database', 'Masuk, lihat, query'],
     ['backup', 'archive', 'Backup', found.length ? found.join(', ') : 'Folder dan repo'],
     info.has.has('git') && ['git', 'cloud', 'Git', info.updates ? `${info.updates} repo perlu dilihat` : info.repos ? `${info.repos} repo ditemukan` : 'Clone dari GitHub'],
+    ['cron', 'clock', 'Jadwal', 'Perintah berkala (cron)'],
     ['users', 'user', 'Pengguna', 'Tambah user dan kunci SSH'],
     info.has.has('sshd') && ['sshd', 'lock', 'Pengaturan SSH', 'Port dan cara masuk'],
     info.has.has('ufw') && ['ufw', 'power', 'Firewall', 'UFW'],
+    ['cleanup', 'trash', 'Bersih-bersih', 'Kosongkan disk'],
+    ['setup', 'spark', 'Siapkan server', 'Untuk server baru'],
   ].filter(Boolean);
 }
 
@@ -123,15 +129,6 @@ fi`;
 
 // ---------- Pengguna ----------
 
-const addKey = (user, key) => {
-  const k = String(key ?? '').trim();
-  must(/^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp\d+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/=]+( [^\r\n]*)?$/.test(k), 'Tempel kunci publik (isi berkas .pub), satu baris.');
-  return `H="$(getent passwd ${q(user)} | cut -d: -f6)"; G="$(id -gn ${q(user)})"
-install -d -m 700 -o ${q(user)} -g "$G" "$H/.ssh"
-touch "$H/.ssh/authorized_keys"
-grep -qxF ${q(k)} "$H/.ssh/authorized_keys" || { [ -s "$H/.ssh/authorized_keys" ] && [ -n "$(tail -c1 "$H/.ssh/authorized_keys")" ] && echo >> "$H/.ssh/authorized_keys"; printf '%s\\n' ${q(k)} >> "$H/.ssh/authorized_keys"; }
-chown ${q(user)}:"$G" "$H/.ssh/authorized_keys"; chmod 600 "$H/.ssh/authorized_keys"`;
-};
 const setPassword = (user, password) => {
   must(password?.length >= 8 && oneLine(password), 'Kata sandi minimal 8 huruf.');
   return `printf '%s\\n' ${q(`${user}:${password}`)} | chpasswd`;
@@ -451,6 +448,38 @@ const restoreTarget = (type, source) => {
 };
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
 
+const backupName = (from) => from.split('/').filter(Boolean).pop().replace(/[^\w.-]/g, '_').slice(0, 60);
+const backupKey = (text) => [...text].reduce((h, c) => (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0, 5381).toString(16);
+const AUTO_DIR = '/var/lib/onelink-auto';
+
+/** Pasang cron backup: simpan `keep` hasil terakhir, catat berhasil atau gagalnya untuk notifikasi. */
+export function scheduleBackup(type, source, { when, keep, secret = '' }) {
+  const from = checkSource(type, source);
+  must(Number.isInteger(keep) && keep >= 1 && keep <= 90, 'Simpan 1 sampai 90 backup.');
+  const key = `backup-${backupKey(`${type}:${from}`)}`;
+  const file = `${AUTO_DIR}/${key}`;
+  const prefix = `${type}_${backupName(from)}_`;
+  const body = `set -eo pipefail\n${backupScript(type, from, secret)}`;
+  const runner = `set -o pipefail
+catat() { printf '%s\\t%s\\t%s\\n' "$1" "$(date '+%d/%m %H:%M')" "$2" > ${file}.status; chmod 644 ${file}.status; }
+if bash ${file}.job > ${file}.log 2>&1; then
+  ls -1t "$OL_HOME"/oneLink-backup/${q(prefix)}[0-9]* 2>/dev/null | grep -v -e '\\.info$' -e '\\.part$' | tail -n +${keep + 1} | while IFS= read -r f; do rm -f "$f" "$f.info"; done
+  catat ok ${q(`Backup ${from} berhasil`)}
+else
+  catat gagal ${q(`Backup ${from} gagal`)}; exit 1
+fi`;
+  return `mkdir -p ${AUTO_DIR}; chmod 755 ${AUTO_DIR}
+VARS="$(printf 'export PATH=%q OL_HOME=%q OL_USER=%q LC_ALL=C.UTF-8' "$PATH" "$OL_HOME" "$OL_USER")"
+(umask 077; { printf '%s\\n' "$VARS"; printf '%s\\n' ${q(body)}; } > ${file}.job)
+{ printf '#!/usr/bin/env bash\\n%s\\n' "$VARS"; printf '%s\\n' ${q(runner)}; } > ${file}.sh; chmod 700 ${file}.sh
+printf '%s' ${q(JSON.stringify({ type, source: from, when, keep, locked: Boolean(secret) }))} > ${file}.json; chmod 644 ${file}.json
+rm -f ${file}.status
+${cronSet(key, when, `bash ${file}.sh >/dev/null 2>&1`)}
+pgrep -x cron >/dev/null 2>&1 || pgrep -x crond >/dev/null 2>&1 || echo 'Catatan: layanan cron belum jalan di server ini.'
+echo 'Jadwal backup dipasang.'`;
+}
+const unschedule = (key) => `${cronSet(key, '', '')}\nrm -f ${AUTO_DIR}/${key}.sh ${AUTO_DIR}/${key}.job ${AUTO_DIR}/${key}.json ${AUTO_DIR}/${key}.status ${AUTO_DIR}/${key}.log`;
+
 const backup = {
   title: 'Backup',
   root: true,
@@ -476,6 +505,7 @@ if command -v docker >/dev/null 2>&1; then
   done || true
 fi
 for d in /var/www/* "$OL_HOME"/*; do if [ -d "$d" ] && [ "$d" != "$OL_HOME/oneLink-backup" ]; then printf 'dir\\t%s\\n' "$d"; fi; done | head -n 30 || true
+for j in /var/lib/onelink-auto/backup-*.json; do if [ -f "$j" ]; then k="\${j##*/}"; k="\${k%.json}"; printf 'job\\t%s\\t%s\\t%s\\n' "$k" "$(base64 -w0 < "$j")" "$(head -n1 "/var/lib/onelink-auto/$k.status" 2>/dev/null | base64 -w0)"; fi; done
 for i in "$OL_HOME"/oneLink-backup/*.info; do
   [ -f "$i" ] || continue
   f="\${i%.info}"; [ -f "$f" ] || continue
@@ -484,19 +514,47 @@ done`,
   view(text, { profile, others }) {
     const secretField = { key: 'secret', label: 'Kunci backup dengan kata sandi (boleh kosong)', type: 'password', optional: true };
     const make = (type, source) => ({ label: 'Backup sekarang', kind: 'primary', fields: [secretField], run: (v) => ({ root: true, script: backupScript(type, source, v.secret ?? ''), done: 'Backup selesai', timeout: 3_600_000 }) });
+    const plan = (type, source) => ({
+      label: 'Jadwalkan', submit: 'Simpan',
+      fields: [
+        { key: 'every', label: 'Seberapa sering', type: 'select', value: 'daily', options: [['daily', 'Tiap hari'], ['weekly', 'Tiap Senin']] },
+        { key: 'time', label: 'Jam (waktu server)', value: '02:00' },
+        { key: 'keep', label: 'Simpan berapa hasil terakhir (yang lebih lama dihapus)', value: '7' },
+        { key: 'secret', label: 'Kunci dengan kata sandi (boleh kosong; disimpan di server, hanya root)', type: 'password', optional: true },
+      ],
+      run: (v) => {
+        const m = String(v.time ?? '').match(/^([01]?\d|2[0-3])[:.]([0-5]\d)$/);
+        must(m, 'Jam ditulis seperti 02:00.');
+        must(['daily', 'weekly'].includes(v.every), 'Pilih seberapa sering.');
+        const when = `${Number(m[2])} ${Number(m[1])} * * ${v.every === 'weekly' ? '1' : '*'}`;
+        return { root: true, script: scheduleBackup(type, source, { when, keep: Number(v.keep), secret: v.secret ?? '' }), done: 'Backup dijadwalkan' };
+      },
+    });
+    const planned = rows(text, 'job').map(([key, meta = '', status = '']) => {
+      let info = null;
+      try { info = JSON.parse(fromBase64(meta)); } catch {}
+      if (!info || !/^backup-[0-9a-f]+$/.test(key)) return null;
+      const [code, when, message] = status ? fromBase64(status).trim().split('\t') : [];
+      return {
+        key, icon: 'clock', title: info.source.split('/').pop(), badge: code === 'gagal' ? 'gagal' : '',
+        hint: `${cronText(info.when)}, simpan ${info.keep}${info.locked ? ', terkunci' : ''}\n${message ? `${message} (${when})` : 'Belum pernah jalan.'}`,
+        actions: [{ label: 'Hentikan jadwal', kind: 'danger', confirm: `Backup otomatis ${info.source} dihentikan. Hasil yang sudah ada tetap disimpan.`, run: () => ({ root: true, script: unschedule(key), done: 'Jadwal backup dihentikan' }) }],
+      };
+    }).filter(Boolean);
     const list = rows(text, 'backup').map(([file, type, source, bytes, at]) => ({ file, type, source, bytes: Number(bytes), at: Number(at) * 1000 })).filter((b) => TYPES[b.type]).sort((a, b) => b.at - a.at);
     return {
       note: rows(text, 'warn').map((r) => r[0]).join('. '),
       sections: [
         {
           title: 'Database', empty: 'Tidak ada database yang ditemukan.',
-          rows: rows(text, 'db').filter(([type, source]) => TYPES[type] && source).map(([type, source]) => ({ key: `${type}:${source}`, icon: 'list', title: source, hint: TYPES[type].label, actions: [make(type, source)] })),
+          rows: rows(text, 'db').filter(([type, source]) => TYPES[type] && source).map(([type, source]) => ({ key: `${type}:${source}`, icon: 'list', title: source, hint: TYPES[type].label, main: 'Backup sekarang', actions: [make(type, source), plan(type, source)] })),
         },
         {
           title: 'Folder dan repo',
-          rows: rows(text, 'dir').map(([dir]) => ({ key: dir, icon: 'folder', title: dir.split('/').pop(), hint: dir, actions: [make('folder', dir)] })),
+          rows: rows(text, 'dir').map(([dir]) => ({ key: dir, icon: 'folder', title: dir.split('/').pop(), hint: dir, main: 'Backup sekarang', actions: [make('folder', dir), plan('folder', dir)] })),
           actions: [{ label: 'Backup folder lain', fields: [{ key: 'dir', label: 'Folder', placeholder: '/var/www/app' }, secretField], run: (v) => ({ root: true, script: backupScript('folder', v.dir, v.secret ?? ''), done: 'Backup selesai', timeout: 3_600_000 }) }],
         },
+        ...(planned.length ? [{ title: 'Jadwal backup', rows: planned }] : []),
         {
           title: 'Hasil backup', empty: 'Belum ada backup.',
           rows: list.map((b) => ({
@@ -575,6 +633,7 @@ printf 'port\\t%s\\n' ${q(profile.port)}
         title: `${e.number} ${e.proto.toUpperCase()}  ${name}`, badge: ssh ? 'SSH' : open === 'Terbuka ke luar' ? 'publik' : '',
         hint: `${open}${info ? `, dijalankan ${info.user}` : ''}${info?.cmd ? `\n${info.cmd}` : ''}`,
         actions: ssh ? [] : [
+          e.proto === 'tcp' && { label: 'Buka lewat tunnel', run: () => ({ op: { op: 'tunnel', port: e.number }, show: true, text: (r) => `http://127.0.0.1:${r.port}\n\nBuka alamat itu di perangkat ini. Sambungannya lewat SSH, jadi port ${e.number} tidak perlu dibuka ke internet. Tunnel hidup selama kamu tersambung.` }) },
           stop && { ...stop, kind: 'danger', confirm: `${stop.unit ? `Layanan ${stop.unit}` : name} di port ${e.number} berhenti, dan yang memakainya ikut terputus.` },
           ufwOn && open === 'Terbuka ke luar' && !container && { label: 'Tutup di firewall', confirm: `Port ${e.number} ${e.proto.toUpperCase()} tidak bisa diakses dari luar.`, run: () => ({ root: true, script: `ufw insert 1 deny ${port(e.number)}/${e.proto === 'udp' ? 'udp' : 'tcp'}`, done: 'Port ditutup di firewall' }) },
         ].filter(Boolean),
@@ -588,7 +647,7 @@ printf 'port\\t%s\\n' ${q(profile.port)}
   },
 };
 
-export const PANELS = { deploy, nginx, services, database, ports, users, sshd, ufw, git, backup };
+export const PANELS = { security, deploy, nginx, services, database, backup, git, ports, cron, users, sshd, ufw, cleanup, setup };
 
 // ---------- Menjalankan satu aksi ----------
 
@@ -609,6 +668,7 @@ export async function perform(ssh, session, job, { sudo, connectOther, label = '
   if (!job.script && job.params) return { params: job.params };
   if (job.op) {
     const r = await ssh({ session, ...job.op });
+    if (job.text) return { output: job.text(r) };
     return { message: typeof job.done === 'function' ? job.done(r) : job.done };
   }
   if (job.copy) {

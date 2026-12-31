@@ -150,11 +150,33 @@ command -v npm >/dev/null 2>&1 || { echo 'Node.js belum terpasang di server ini.
 if [ "$(stat -c %U "$(command -v npm)")" = "$OL_USER" ]; then sudo -H -u "$OL_USER" env PATH="$PATH" npm install -g pm2 2>&1
 else npm install -g pm2 2>&1; fi`;
 
+/** Halaman .env satu project: isinya baru diambil saat dibuka. */
+function envView(dir, [name, content = ''] = []) {
+  const current = fromBase64(content);
+  const back = { label: 'Kembali', run: () => ({ params: {} }) };
+  const edit = {
+    label: 'Edit .env', kind: 'primary', submit: 'Simpan',
+    fields: [{ key: 'content', label: `${dir}/.env`, type: 'area', rows: 14, value: current, placeholder: 'NAMA=nilai' }],
+    run: (v) => {
+      const next = String(v.content ?? '').replace(/\r\n/g, '\n').replace(/\n*$/, '\n');
+      // Kalau .env di server berubah sejak dibuka, jangan ditimpa
+      const check = name === '.env' ? `[ "$(base64 -w0 < .env)" = ${q(content)} ] || { echo '.env sudah berubah di server. Muat ulang dulu.'; exit 1; }` : `[ ! -f .env ] || { echo '.env sudah dibuat orang lain. Muat ulang dulu.'; exit 1; }`;
+      return { script: `cd ${q(dir)}\n${check}\n(umask 077; printf '%s' ${q(next)} > .env)\nchmod 600 .env`, done: '.env disimpan. Deploy ulang supaya dipakai' };
+    },
+  };
+  return {
+    note: name === '.env' ? 'Simpan, lalu Deploy ulang supaya aplikasinya memakai isi yang baru.' : name ? `Belum ada .env. Isinya diambil dari ${name}.` : 'Belum ada .env di project ini.',
+    sections: [{ rows: [], actions: [edit, back] }],
+  };
+}
+
 export const deploy = {
   title: 'Deploy',
   root: false,
   token: true,
-  load: () => `${NODE_PATH}
+  load: ({ params = {} } = {}) => (params.env ? `cd ${q(path(params.env, 'Folder'))}
+F=.env; [ -f "$F" ] || F=.env.example
+if [ -f "$F" ]; then [ "$(stat -c %s "$F")" -le 65536 ] || { echo 'File .env terlalu besar untuk disunting di sini.'; exit 1; }; printf 'env\\t%s\\t%s\\n' "$F" "$(base64 -w0 < "$F")"; fi` : `${NODE_PATH}
 for b in pm2 node npm docker; do if command -v $b >/dev/null 2>&1; then printf 'has\\t%s\\n' $b; fi; done
 if docker info >/dev/null 2>&1; then printf 'dockerok\\tyes\\n'; fi
 if command -v pm2 >/dev/null 2>&1; then printf 'pm2\\t%s\\n' ${PM2_LIST}; fi
@@ -172,8 +194,9 @@ find "$HOME" /var/www /srv /opt -maxdepth 3 \\( -name node_modules -o -name vend
   prev=''; if [ -f "$HOME/.onelink/deploy/$id.prev" ]; then prev=yes; fi
   ${AUTO_LOAD}
   printf 'proj\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$id" "$files" "$pkg" "$cfg" "$head" "$commit" "$prev" "$auto" "$st" "$ok"
-done || true`,
-  view(text, { token }) {
+done || true`),
+  view(text, { token, params = {} }) {
+    if (params.env) return envView(params.env, rows(text, 'env')[0]);
     const has = new Set(rows(text, 'has').map((r) => r[0]));
     const dockerOk = rows(text, 'dockerok').length > 0;
     const boot = rows(text, 'boot').length > 0;
@@ -221,6 +244,7 @@ touch ${STORE}/${id}.changed`;
       const main = cfg
         ? { label: 'Deploy', kind: 'primary', confirm: `${run.name}: ambil kode terbaru, build, lalu jalankan ulang.`, run: () => job(deployScript(app, run, token), `${run.name} di-deploy`) }
         : setup;
+      const env = { label: 'Edit .env', run: () => ({ params: { env: dir } }) };
       const watch = head ? autoInfo(app, cfg, { auto, status, token: String(token ?? '').trim(), dockerOk, deployed: ok === 'yes' }) : { actions: [], badge: '', line: '' };
       const actions = cfg ? [
         main,
@@ -228,8 +252,9 @@ touch ${STORE}/${id}.changed`;
         run.method !== 'files' && { label: 'Log', run: () => ({ root, show: true, script: run.method === 'pm2' ? `${NODE_PATH}\npm2 logs ${q(run.name)} --lines 200 --nostream 2>&1`
           : run.method === 'docker' ? `docker logs --tail 200 ${q(`ol-${run.name.toLowerCase()}`)} 2>&1` : `cd ${q(dir)}\ndocker compose logs --tail 200 2>&1` }) },
         ...watch.actions,
+        env,
         setup,
-      ].filter(Boolean) : [setup, ...watch.actions];
+      ].filter(Boolean) : [setup, env, ...watch.actions];
       const state = !cfg ? '' : run.method !== 'pm2' ? 'siap' : !proc ? 'belum jalan' : proc.status === 'online' ? 'jalan' : 'mati';
       return {
         key: dir, icon: 'folder', title: folder, badge: watch.badge || state, main: main.label,

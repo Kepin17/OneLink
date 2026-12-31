@@ -8,7 +8,7 @@ import { PANELS } from '../../../shared/tools.js';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../../../shared/vt.js';
 import { formatSize } from '../search.js';
 import { formatDate } from '../format.js';
-import { Dialog, FormDialog, MONO, Panel, ServerHome, Stats } from './SshServer.jsx';
+import { Dialog, Fleet, FormDialog, MONO, Panel, ServerHome, Stats } from './SshServer.jsx';
 
 const link = window.oneLink;
 const ssh = (request) => link.ssh(request);
@@ -25,6 +25,7 @@ export default function Ssh({ act, setCatcher }) {
   const [ask, setAsk] = useState(null); // yang ditanyakan sebelum tersambung
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const [fleet, setFleet] = useState(false);
   const sudo = kept.sudo;
   kept.picked = picked;
   kept.live = live;
@@ -72,6 +73,7 @@ export default function Ssh({ act, setCatcher }) {
 
   const pick = (p) => {
     if (live && live.id !== p.id) disconnect();
+    setFleet(false);
     setForm(null);
     setPicked(p.id);
   };
@@ -115,10 +117,12 @@ export default function Ssh({ act, setCatcher }) {
           })}
           {profiles?.length === 0 && <T style={{ color: color.muted, fontSize: 13 }}>Belum ada server.</T>}
         </View>
+        {profiles?.length > 1 && <View style={{ flexDirection: 'row', paddingTop: 8 }}><TextButton title="Cek semua server" onPress={() => { setForm(null); setFleet(true); }} /></View>}
       </Card>
 
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
         {form ? <Form initial={form} onSave={save} onCancel={() => setForm(null)} act={act} />
+          : fleet ? <Card style={{ flex: 1, marginBottom: 0, minHeight: 0 }}><Fleet ssh={ssh} profiles={profiles} onClose={() => setFleet(false)} onOpen={(p) => { pick(p); if (!live || live.id !== p.id) connect(p); }} /></Card>
           : connected ? (
             <Card style={{ flex: 1, marginBottom: 0, minHeight: 0 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>

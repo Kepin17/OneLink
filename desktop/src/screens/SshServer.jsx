@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native';
 import { Badge, Button, ConfirmDialog, Input, Segmented, Switch, T, TextButton, color, radius, space } from '../ui.jsx';
 import { STATS_COMMAND, parseStats, upFor } from '../../../shared/ssh.js';
 import { PANELS, PROBE, parseProbe, perform, runScript, tiles } from '../../../shared/tools.js';
+import { STATE_LABEL, checkServer } from '../../../shared/ops.js';
 import { formatSize } from '../search.js';
 
 export const MONO = '"DejaVu Sans Mono", Consolas, "Liberation Mono", monospace';
@@ -178,7 +179,7 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
       if (r.needSudo) return setNeedSudo({ wrong: r.wrong, retry: () => execute(action, row, job) });
       if (r.params) { params.current = r.params; setView(null); return load(r.params); }
       if (r.message) act(async () => { if (r.bad) throw new Error(r.message); }, r.message);
-      if (r.output !== undefined && job.show) setOutput({ title: label, text: r.output });
+      if (r.output !== undefined && job.show) setOutput({ title: job.follow ? `${label}, diperbarui tiap 3 detik` : label, text: r.output, follow: job.follow ? job : null });
       if (!job.keep) await load();
     } catch (e) {
       setOutput({ title: `${label} gagal`, text: e.message });
@@ -188,6 +189,21 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
   };
 
   /** Dari isian ke tugas; galat isian tampil di formulir. */
+  // "Ikuti": baca ulang lognya tiap 3 detik, hanya selama jendelanya terbuka
+  useEffect(() => {
+    const job = output?.follow;
+    if (!job) return undefined;
+    let on = true, timer;
+    const tick = async () => {
+      const r = await runScript(ssh, session, job.script, { root: job.root, sudo: sudo.current }).catch(() => null);
+      if (!on) return;
+      if (r?.text !== undefined) setOutput((now) => (now?.follow === job ? { ...now, text: r.text.trim() } : now));
+      timer = setTimeout(tick, 3000);
+    };
+    timer = setTimeout(tick, 3000);
+    return () => { on = false; clearTimeout(timer); };
+  }, [output?.follow]);
+
   const submit = (action, row, values) => {
     let job;
     try { job = action.run(values); } catch (e) { return setForm({ action, row, error: e.message, values }); }
@@ -267,6 +283,64 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
       {confirm && <ConfirmDialog title={`${confirm.action.label}?`} message={confirm.message} confirm="Lanjutkan" onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); execute(c.action, c.row, c.job); }} />}
       {output && <Output title={output.title} text={output.text} onClose={() => setOutput(null)} />}
+    </div>
+  );
+}
+
+/** Cek semua server satu per satu; hasil tiap server muncul begitu selesai. */
+function useFleet(ssh, profiles) {
+  const [found, setFound] = useState({});
+  const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    let on = true;
+    setFound({});
+    setBusy(true);
+    (async () => {
+      for (const p of profiles) {
+        const result = await checkServer(ssh, p);
+        if (!on) return;
+        setFound((now) => ({ ...now, [p.id]: result }));
+      }
+      setBusy(false);
+    })();
+    return () => { on = false; };
+  }, [round]);
+  return { found, busy, again: () => setRound((n) => n + 1) };
+}
+
+const STATE_COLOR = { ok: color.good, warn: color.bad, down: color.bad, login: color.muted };
+
+/** Semua server dalam satu layar: sehat atau tidak, pemakaian, dan SSL yang hampir habis. */
+export function Fleet({ ssh, profiles, onOpen, onClose }) {
+  const { found, busy, again } = useFleet(ssh, profiles);
+  return (
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 8 }}>
+        <View style={{ flex: 1, minWidth: 180 }}>
+          <T style={{ fontWeight: '600', fontSize: 15 }}>Semua server</T>
+          <T style={{ color: color.muted, fontSize: 12.5 }}>{busy ? 'Mengecek satu per satu…' : 'Selesai dicek.'}</T>
+        </View>
+        <Button kind="ghost" title="Tutup" onPress={onClose} />
+        <Button title="Cek lagi" disabled={busy} onPress={again} />
+      </View>
+      {profiles.map((p, i) => {
+        const r = found[p.id];
+        return (
+          <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderColor: color.line }}>
+            <Badge name="terminal" size={36} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <T numberOfLines={1} style={{ fontWeight: '600', flexShrink: 1 }}>{p.name}</T>
+                <T style={{ fontSize: 12, color: r ? STATE_COLOR[r.state] : color.muted }}>{r ? STATE_LABEL[r.state] : 'menunggu'}</T>
+              </View>
+              {r?.line ? <T style={{ color: color.muted, fontSize: 12.5 }}>{r.line}</T> : null}
+              {r?.notes.map((n) => <T key={n} style={{ color: r.state === 'login' ? color.muted : color.bad, fontSize: 12.5 }}>{n}</T>)}
+            </View>
+            <TextButton title="Buka" onPress={() => onOpen(p)} />
+          </View>
+        );
+      })}
     </div>
   );
 }

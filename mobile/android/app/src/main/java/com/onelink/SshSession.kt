@@ -180,6 +180,17 @@ class SshSession(private val host: String, private val port: Int, private val us
     }
   }
 
+  // ---------- Tunnel ----------
+
+  private val tunnels = HashMap<Int, Int>()
+
+  /** Port di HP yang diteruskan lewat SSH ke port di server (hanya bisa dipakai dari HP ini). */
+  @Synchronized
+  fun tunnel(remote: Int): Int {
+    if (remote !in 1..65535) throw Problem("Port tidak dikenal")
+    return tunnels.getOrPut(remote) { live().setPortForwardingL("127.0.0.1", 0, "127.0.0.1", remote) }
+  }
+
   // ---------- Edit dan salin ----------
 
   class Text(val text: String, val crlf: Boolean, val hash: String)
