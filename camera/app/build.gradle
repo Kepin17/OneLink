@@ -12,8 +12,8 @@ android {
         applicationId "com.onecamera"
         minSdkVersion 30
         targetSdkVersion 36
-        versionCode 5
-        versionName "0.5"
+        versionCode 6
+        versionName "0.6"
         ndk { abiFilters "arm64-v8a" } // pustaka modelnya hanya untuk HP 64 bit, supaya APK-nya tidak membengkak
     }
     signingConfigs {

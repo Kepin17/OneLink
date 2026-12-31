@@ -60,6 +60,8 @@ class Burst(val frames: List<Frame>, val meta: Meta, val lens: Lens)
 class Cam(private val context: Context, private val manager: CameraManager, private val listener: Listener) {
   companion object {
     private const val PREVIEW = 0; private const val STILL = 1
+    /** Bidikan kunci tegak, digambar app sendiri. */
+    val UPRIGHT = Size(1080, 1920)
     private const val GAP = 24L // jarak paling dekat antara dua perubahan pengaturan, dalam milidetik
     // Milik proses dan tidak pernah dihentikan: Android masih mengirim jawaban kamera setelah layarnya ditutup
     val back by lazy { Handler(HandlerThread("kamera").also { it.start() }.looper) }
@@ -81,6 +83,8 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     fun loud(level: Float) {}
     /** Rekaman selesai. good: berkasnya utuh. Selalu datang sekali setelah record, juga saat kameranya hilang. */
     fun filmed(good: Boolean, reason: String) {}
+    /** Kunci tegak tidak bisa dipakai. */
+    fun tilted() {}
   }
 
   private val main = Handler(Looper.getMainLooper())
@@ -105,6 +109,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   private var job: Job? = null
   private var id = "" // kamera yang sedang terbuka
   private var bulb: Gather? = null // cahaya panjang yang sedang berjalan
+  @Volatile private var rig: Rig? = null // kunci tegak
   private var film: Film? = null; private var filmSurface: Surface? = null; private var tape: MediaRecorder? = null
 
   private fun work(delay: Long = 0, what: () -> Unit) { back.postDelayed({ runCatching(what).onFailure { Crash.note("pekerjaan kamera gagal", it) } }, delay) }
@@ -124,7 +129,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     } }
   }
   /** Layar bidik siap, berganti ukuran, atau hilang (null). */
-  fun show(surface: Surface?, w: Int, h: Int) { val mine = generation; work { shown = surface; shownSize = Size(w, h); shownTurn++; if (surface == null) { runCatching { session?.close() }; session = null } else wire(mine) } }
+  fun show(surface: Surface?, w: Int, h: Int) { val mine = generation; work { shown = surface; shownSize = Size(w, h); shownTurn++; if (surface == null) { loose(); runCatching { session?.close() }; session = null } else wire(mine) } }
   fun stop() { generation++; open = false; seen = null; work { release() } }
 
   private fun begin(l: Lens, id: String, mine: Int) {
@@ -145,7 +150,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   /** Menyambung kamera ke layar bidik. anyway: ukuran layarnya belum seperti yang diminta, tetapi sudah terlalu lama ditunggu. */
   private fun wire(mine: Int, anyway: Boolean = false) {
     val d = device ?: return; val to = shown ?: return; val l = lens ?: return; val turn = shownTurn // Surface-nya objek yang sama walau isinya sudah diganti sistem
-    if (mine != generation || session != null || wiring || !to.isValid || !anyway && shownSize != (if (film == null) l.preview else l.wideView)) return
+    if (mine != generation || session != null || wiring || !to.isValid || !anyway && shownSize != (film.let { if (it == null) l.preview else if (it.level) UPRIGHT else l.wideView })) return
     val f = film; if (f != null) return wireFilm(d, to, l, f, mine, turn)
     val size = l.stills[step]; Crash.note("susun, pratinjau $shownSize, foto $size"); wiring = true
     fun smaller(why: String) { wiring = false; if (mine != generation) return; if (shownTurn != turn) return wire(mine); if (step + 1 < l.stills.size) { step++; wire(mine, true) } else lost(mine, why) }
@@ -161,28 +166,35 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
 
   /** Video: bidikan dan perekam dalam satu sesi, tanpa jepretan ukuran penuh. */
   private fun wireFilm(d: CameraDevice, to: Surface, l: Lens, f: Film, mine: Int, turn: Int) {
-    Crash.note("susun video ${f.name} ${f.fps}, stabil ${f.stable}, pratinjau $shownSize"); wiring = true
+    loose(); val eye = if (f.level) { runCatching { Rig(context, l.films.round!!, l.sensor, ::lag) { e -> work { tilted(mine, e) } } }.onFailure { tilted(mine, it) }.getOrNull()?.also { rig = it } ?: return } else null
+    Crash.note("susun video ${f.name} ${f.fps}, stabil ${f.stable}, kunci ${if (f.level) "${l.films.round}" else "mati"}, pratinjau $shownSize"); wiring = true
     runCatching {
       val into = Tape.surface(context, f); filmSurface = into
-      d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(to), OutputConfiguration(into)), { back.post(it) }, object : CameraCaptureSession.StateCallback() {
-        override fun onConfigured(s: CameraCaptureSession) { wiring = false; if (mine != generation || device !== d || shownTurn != turn) { if (device === d) { unwire(); wire(generation) }; return }; session = s; fresh = true; Crash.note("video siap"); send(); tell(mine) { open = true; listener.ready(l) } }
-        override fun onConfigureFailed(s: CameraCaptureSession) { Crash.note("video ditolak"); lost(mine, "HP menolak kualitas video ini. Pilih kualitas lain.") }
+      d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, if (eye != null) listOf(OutputConfiguration(eye.surface)) else listOf(OutputConfiguration(to), OutputConfiguration(into)), { back.post(it) }, object : CameraCaptureSession.StateCallback() {
+        override fun onConfigured(s: CameraCaptureSession) { wiring = false; if (mine != generation || device !== d || shownTurn != turn) { if (device === d) { unwire(); wire(generation) }; return }; session = s; fresh = true; Crash.note("video siap"); eye?.show(to); send(); tell(mine) { open = true; listener.ready(l) } }
+        override fun onConfigureFailed(s: CameraCaptureSession) { Crash.note("video ditolak"); if (eye != null) tilted(mine, IllegalStateException("susunannya ditolak kamera")) else lost(mine, "HP menolak kualitas video ini. Pilih kualitas lain.") }
       }).apply { sessionParameters = request(PREVIEW).build() })
-    }.onFailure { Crash.note("video gagal disusun", it); lost(mine, "Kualitas video ini tidak bisa dipakai. Pilih kualitas lain.") }
+    }.onFailure { if (eye != null) return tilted(mine, it); Crash.note("video gagal disusun", it); lost(mine, "Kualitas video ini tidak bisa dipakai. Pilih kualitas lain.") }
   }
+
+  private fun loose(delay: Long = 400) { rig?.close(delay); rig = null }
+  /** Kunci tegak tidak jalan di HP ini: kembali ke video biasa. */
+  private fun tilted(mine: Int, why: Throwable) { if (mine != generation) return; Crash.note("kunci tegak gagal", why); wiring = false; tell(mine) { listener.tilted() } }
+  /** Dari awal pencahayaan sampai tengah gambarnya. */
+  private fun lag(): Long { val r = seen ?: return 15_000_000; return ((r.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 15_000_000) + (r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW) ?: 15_000_000)) / 2 }
 
   /** Melepas sambungan, kameranya tetap terbuka. */
   private fun unwire() {
     endTape(""); drop()
     job?.let { j -> job = null; back.removeCallbacks(j.late); main.post { busy = false; listener.burstFailed("") } }
-    runCatching { session?.stopRepeating() }; runCatching { session?.close() }; session = null; wiring = false; seen = null
+    runCatching { session?.stopRepeating() }; runCatching { session?.close() }; session = null; wiring = false; seen = null; loose()
     reader?.let { r -> work(400) { r.close() } }; reader = null; filmSurface?.let { s -> work(400) { s.release() } }; filmSurface = null
   }
 
   private fun release() {
     endTape(""); drop()
     job?.let { j -> job = null; back.removeCallbacks(j.late); main.post { busy = false; listener.burstFailed("") } }
-    session = null; wiring = false; runCatching { device?.close() }; device = null; id = "" // menutup kamera sekaligus menutup sesinya
+    session = null; wiring = false; loose(); runCatching { device?.close() }; device = null; id = "" // menutup kamera sekaligus menutup sesinya
     runCatching { reader?.close() }; reader = null; filmSurface?.release(); filmSurface = null; seen = null
   }
 
@@ -194,14 +206,14 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     work { val f = film; val into = filmSurface; if (f == null || into == null || session == null || tape != null) main.post { busy = false; listener.filmed(false, "Kameranya belum siap, coba lagi.") } else runCatching {
       val r = Tape.make(context, f, into, sound, turned) { it.setOutputFile(to) }; tape = r
       r.setOnErrorListener { _, what, extra -> Crash.note("perekam error $what $extra"); work { endTape("Rekaman berhenti karena HP bermasalah.") } }
-      send(); r.start(); Crash.note("merekam"); main.post { if (busy) listener.rolling() }; if (sound) hear(r)
-    }.onFailure { Crash.note("gagal merekam", it); runCatching { tape?.release() }; tape = null; send(); main.post { busy = false; listener.filmed(false, if (sound) "Rekaman gagal dimulai. Mikrofon mungkin sedang dipakai app lain." else "Rekaman gagal dimulai.") } } }
+      send(); r.start(); rig?.record(into); Crash.note("merekam"); main.post { if (busy) listener.rolling() }; if (sound) hear(r)
+    }.onFailure { Crash.note("gagal merekam", it); rig?.cut(); runCatching { tape?.release() }; tape = null; send(); main.post { busy = false; listener.filmed(false, if (sound) "Rekaman gagal dimulai. Mikrofon mungkin sedang dipakai app lain." else "Rekaman gagal dimulai.") } } }
   }
   private fun hear(r: MediaRecorder) { work(110) { if (tape === r) { val v = runCatching { r.maxAmplitude }.getOrDefault(0) / 32767f; main.post { listener.loud(v) }; hear(r) } } }
   fun pause(on: Boolean) { work { tape?.let { if (on) it.pause() else it.resume() } } }
   fun cut() { work { endTape("") } }
   private fun endTape(why: String) {
-    val r = tape ?: return; tape = null; send() // gambar berhenti mengalir dulu, baru perekamnya ditutup
+    val r = tape ?: return; tape = null; rig?.cut(); send() // gambar berhenti mengalir dulu, baru perekamnya ditutup
     val good = runCatching { r.stop() }.onFailure { Crash.note("rekaman kosong", it) }.isSuccess; runCatching { r.release() }
     main.post { busy = false; listener.filmed(good, why) }
   }
@@ -218,7 +230,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     runCatching { s.setRepeatingRequest(request(PREVIEW).build(), watch, back) }.onFailure {
       // Satu pengaturan yang ditolak HP tidak boleh membuat layarnya hitam: coba lagi dengan bawaan HP
       Crash.note("pengaturan pratinjau ditolak", it)
-      runCatching { s.setRepeatingRequest(device!!.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(shown!!) }.build(), watch, back) }.onFailure { e -> Crash.note("pratinjau gagal", e) }
+      runCatching { s.setRepeatingRequest(device!!.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(rig?.surface ?: shown!!) }.build(), watch, back) }.onFailure { e -> Crash.note("pratinjau gagal", e) }
     }
   }
 
@@ -228,7 +240,8 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
 
   private fun request(template: Int, ev: Float = now.ev): R.Builder {
     val l = lens!!; val b = device!!.createCaptureRequest(if (template == PREVIEW) if (film == null) CameraDevice.TEMPLATE_PREVIEW else CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_STILL_CAPTURE)
-    if (template == PREVIEW) { b.addTarget(shown!!); if (tape != null) b.addTarget(filmSurface!!) }
+    val eye = rig; if (eye != null) { b.addTarget(eye.surface); eye.level.focal = l.focal(l.films.round!!.width) * l.real(now.zoom) }
+    else if (template == PREVIEW) { b.addTarget(shown!!); if (tape != null) b.addTarget(filmSurface!!) }
     b.set(R.CONTROL_MODE, M.CONTROL_MODE_AUTO)
     l.zooms?.let { b.set(R.CONTROL_ZOOM_RATIO, now.zoom.coerceIn(it.lower, it.upper)) } ?: crop(b, l, now.zoom)
     // Lampu di Indonesia berkedip 50 Hz
@@ -257,7 +270,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
       l.c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.let { all -> all.firstOrNull { it.lower == f.fps && it.upper == f.fps } ?: all.filter { it.upper == f.fps }.maxByOrNull { it.lower } }?.let { b.set(R.CONTROL_AE_TARGET_FPS_RANGE, it) }
       val steady = l.films.steady; b.set(R.CONTROL_VIDEO_STABILIZATION_MODE, if (f.stable && steady != null) steady else M.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
       // Penstabil lensa dan penstabil gambar bisa saling melawan: cukup salah satu
-      if (f.stable && steady == M.CONTROL_VIDEO_STABILIZATION_MODE_ON) b.set(R.LENS_OPTICAL_STABILIZATION_MODE, M.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+      if (f.level || f.stable && steady == M.CONTROL_VIDEO_STABILIZATION_MODE_ON) b.set(R.LENS_OPTICAL_STABILIZATION_MODE, M.LENS_OPTICAL_STABILIZATION_MODE_OFF)
       if (l.flash) b.set(R.FLASH_MODE, if (now.torch) M.FLASH_MODE_TORCH else M.FLASH_MODE_OFF)
     }
     return b
@@ -270,7 +283,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   fun focus(x: Float, y: Float, film: Boolean) {
     val l = lens ?: return; if (!open) return
     val a = l.c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return
-    var (sx, sy) = Turn.toSensor(x, y, l.sensor, l.front); if (film) sy = 0.5f + (sy - 0.5f) * 0.75f // video 16:9 memakai tengah sensor saja
+    val at = rig?.level?.touch(x, y); var (sx, sy) = Turn.toSensor(at?.first ?: x, at?.second ?: y, l.sensor, l.front); if (film && at == null) sy = 0.5f + (sy - 0.5f) * 0.75f // video 16:9 memakai tengah sensor saja
     val side = (minOf(a.width(), a.height()) * 0.14f).toInt()
     val left = (sx * a.width() - side / 2).toInt().coerceIn(0, a.width() - side - 1); val top = (sy * a.height() - side / 2).toInt().coerceIn(0, a.height() - side - 1)
     wish.spot = MeteringRectangle(left, top, side, side, MeteringRectangle.METERING_WEIGHT_MAX - 1); wish.locked = false

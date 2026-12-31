@@ -60,6 +60,9 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private var awake = false
   private var sensor: OrientationEventListener? = null
   private var backCall: Any? = null
+  private lateinit var screen: android.view.TextureView // video yang diputar di halaman hasil
+  private lateinit var wall: android.view.View // latar di belakang video yang tidak memenuhi kotaknya, supaya kameranya tidak mengintip
+  private lateinit var reel: Reel
   private var tall = false // bidikan 16:9 untuk video
 
   override fun onCreate(state: Bundle?) {
@@ -71,17 +74,18 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
 
     finder = SurfaceView(this).also { it.holder.addCallback(this) }
     stage = Stage(this, { palette(ui.page) }, screens::draw)
+    screen = android.view.TextureView(this).apply { visibility = android.view.View.GONE }; wall = android.view.View(this).apply { setBackgroundColor(0xFF0B0B0C.toInt()); visibility = android.view.View.GONE }; reel = Reel(this, screen, PLAY) { playing() }; ui.reel = reel
     val root = object : ViewGroup(this) {
       override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l; val unit = w / 412f; val top = (Screens.viewTop(ui.top) * unit).toInt()
-        finder.layout(0, top, w, top + if (tall) w * 16 / 9 else w * 4 / 3); stage.layout(0, 0, w, b - t)
+        finder.layout(0, top, w, top + if (tall) w * 16 / 9 else w * 4 / 3); stage.layout(0, 0, w, b - t); wall.layout(0, top, w, top + w * 4 / 3); val m = boxed(w); val y = (Screens.viewTop(ui.top) * unit + Screens.VH * unit / 2).toInt(); screen.layout(w / 2 - m.first / 2, y - m.second / 2, w / 2 + m.first / 2, y + m.second / 2)
       }
       override fun onMeasure(w: Int, h: Int) {
         val x = MeasureSpec.getSize(w); val y = MeasureSpec.getSize(h); setMeasuredDimension(x, y)
-        finder.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(if (tall) x * 16 / 9 else x * 4 / 3, MeasureSpec.EXACTLY)); stage.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(y, MeasureSpec.EXACTLY))
+        finder.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(if (tall) x * 16 / 9 else x * 4 / 3, MeasureSpec.EXACTLY)); stage.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(y, MeasureSpec.EXACTLY)); boxed(x).let { screen.measure(MeasureSpec.makeMeasureSpec(it.first, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(it.second, MeasureSpec.EXACTLY)) }
       }
     }
-    root.setBackgroundColor(Color.BLACK); root.addView(finder); root.addView(stage)
+    root.setBackgroundColor(Color.BLACK); root.addView(finder); root.addView(wall); root.addView(screen); root.addView(stage)
     root.setOnApplyWindowInsetsListener { v, i ->
       val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); val unit = (v.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) / 412f
       ui.top = bars.top / unit; ui.bottom = bars.bottom / unit; root.requestLayout(); redraw(); i
@@ -93,6 +97,9 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     if (granted()) enter() else { ui.page = Page.PERMISSION; if (state == null) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1) }
     redraw()
   }
+
+  /** Ukuran video di layar: utuh di dalam kotak foto 3:4. */
+  private fun boxed(w: Int): Pair<Int, Int> { if (reel.wide == 0) return w to w * 4 / 3; val k = minOf(w.toFloat() / reel.wide, w * 4 / 3f / reel.tall); return (reel.wide * k).toInt() to (reel.tall * k).toInt() }
 
   private fun granted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
   private fun night() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -107,8 +114,8 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   }
 
   override fun onResume() { super.onResume(); awake = true; sensor?.enable(); if (granted()) { enter(); start() } else ui.page = Page.PERMISSION; redraw(); main.post(tick); main.post(watching); if (ui.stampPlace) where.look() }
-  override fun onPause() { super.onPause(); awake = false; sensor?.disable(); stopCount(); main.removeCallbacks(tick); main.removeCallbacks(watching); where.quit(); PALM.execute { hands?.close(); hands = null }; main.removeCallbacks(retry); tries = 0; cam.stop() }
-  override fun onDestroy() { main.removeCallbacksAndMessages(null); cam.stop(); super.onDestroy() }
+  override fun onPause() { super.onPause(); awake = false; reel.pause(); sensor?.disable(); stopCount(); main.removeCallbacks(tick); main.removeCallbacks(watching); where.quit(); PALM.execute { hands?.close(); hands = null }; main.removeCallbacks(retry); tries = 0; cam.stop() }
+  override fun onDestroy() { main.removeCallbacksAndMessages(null); reel.close(); cam.stop(); super.onDestroy() }
   override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
     if (code == 3) { ui.stampPlace = where.allowed(); prefs.edit().putBoolean("cap.lokasi", ui.stampPlace).apply(); if (ui.stampPlace) where.look() else say("Tanpa izin lokasi, tempatnya tidak ditulis"); return redraw() }
     if (code == 2) { if (!micGranted()) say("Tanpa izin mikrofon, videonya tanpa suara"); return redraw() }
@@ -147,18 +154,21 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     if (Probe.back == null && Probe.front == null) return read()
     val l = (if (ui.front) Probe.front else Probe.back) ?: Probe.back ?: Probe.front!!; ui.front = l.front
     ui.problem = null; ui.focus = null; lens = l
-    val used = if (onWide && l.wide != null) Probe.wide ?: l else l
+    // Kunci tegak menyempitkan pandangan, jadi lensa lebar dipakai lebih awal supaya 1x tetap terasa 1x
+    val video = ui.mode == Mode.VIDEO; val want = video && !l.front && prefs.getBoolean("tegak", false) && Rig.sense(this) != null; if (want && ui.zoom < 1f) ui.zoom = 1f
+    val other = if (l.wide != null) Probe.wide else null; onWide = other != null && ui.zoom / (if (want && other.films.canLevel) Level.CROP else 1f) < 0.95f
+    var used = if (onWide) other!! else l; ui.canLevel = !l.front && used.films.canLevel && Rig.sense(this) != null; val level = want && ui.canLevel; ui.narrow = if (level) Level.CROP else 1f
     val low = if (l.wide != null) 0.5f else l.zooms?.lower ?: 1f
-    ui.zooms = listOfNotNull(if (low < 0.9f) (if (low in 0.45f..0.62f) 0.5f.coerceAtLeast(low) else low) else null, 1f, 2f)
+    ui.zooms = listOfNotNull(if (low < 0.9f && !level) (if (low in 0.45f..0.62f) 0.5f.coerceAtLeast(low) else low) else null, 1f, 2f)
     ui.zoomMax = (l.zooms?.upper ?: 4f).coerceIn(2f, 10f)
     val top = l.evRange.last * l.evStep; ui.evs = if (l.evStep > 0) Values.evs(maxOf(-3f, l.evRange.first * l.evStep), minOf(3f, top)) else listOf(0f)
     if (ui.dials.isEmpty() || dialsFor != l.id) { dialsFor = l.id; ui.dials = dials(l); ui.dial = 0 }
-    val video = ui.mode == Mode.VIDEO; val films = used.films
-    ui.filmable = films.able; ui.hasTorch = l.flash; ui.film = if (video) films.pick(prefs.getInt("tinggi", 1080), prefs.getInt("fps", 30), prefs.getBoolean("stabil", true)) else null
+    val films = used.films
+    ui.filmable = films.able; ui.hasTorch = l.flash; ui.film = if (level) Film(Size(1920, 1080), 30, false, true) else if (video) films.pick(prefs.getInt("tinggi", 1080), prefs.getInt("fps", 30), prefs.getBoolean("stabil", true)) else null
     ui.canSteady = ui.film?.let { films.canSteady(it.size.height, it.fps) } == true
     if (video && ui.film == null) return failed("Kamera ini tidak bisa merekam video dari app lain.", false)
     // Bentuk bidikannya baru diganti setelah tirainya menutup, supaya gambar terakhir tidak terlihat melar
-    val size = if (video) used.wideView else used.preview; main.removeCallbacks(shape); main.postDelayed(shape.also { shaped = size to video }, if (tall != video) 110 else 0)
+    val size = if (level) Cam.UPRIGHT else if (video) used.wideView else used.preview; main.removeCallbacks(shape); main.postDelayed(shape.also { shaped = size to video }, if (tall != video) 110 else 0)
     wish(); cam.start(used, used.id, ui.film); redraw()
   }
   private var dialsFor = ""
@@ -179,7 +189,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private fun wish() {
     val l = lens ?: return; val w = cam.wish; val manual = ui.mode == Mode.MANUAL
     ui.hasFlash = l.flash && ui.mode == Mode.PHOTO; w.torch = ui.torch && ui.mode == Mode.VIDEO
-    w.zoom = if (onWide) ui.zoom / 0.5f else ui.zoom
+    w.zoom = (if (onWide) ui.zoom / 0.5f else ui.zoom) / ui.narrow
     w.flash = if (ui.hasFlash) ui.flash else Flash.OFF
     w.ev = if (manual) pick("Terang")?.let { evs.getOrNull(it - 1) } ?: 0f else ui.ev
     w.iso = if (manual) pick("ISO")?.let { isos.getOrNull(it - 1) } else null
@@ -261,14 +271,14 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private var zoomer: ValueAnimator? = null
   override fun zoom(value: Float, glide: Boolean) {
     zoomer?.cancel(); zoomer = null; val from = ui.zoom
-    val far = { z: Float -> z < 0.95f && lens?.wide != null } // lensa lebar yang punya kamera sendiri: tidak bisa meluncur ke sana
+    val far = { z: Float -> z / ui.narrow < 0.95f && lens?.wide != null } // lensa lebar yang punya kamera sendiri: tidak bisa meluncur ke sana
     if (!glide || screens.still || from == value || far(from) != far(value)) return zoomTo(value)
     zoomer = ValueAnimator.ofFloat(0f, 1f).apply { duration = 260; interpolator = DecelerateInterpolator(1.6f)
       addUpdateListener { val t = it.animatedValue as Float; zoomTo(if (t >= 1f) value else from * (value / from).toDouble().pow(t.toDouble()).toFloat()) }; start() }
   }
   private fun zoomTo(value: Float) {
     if (value == ui.zoom) return
-    ui.zoom = value; val wide = value < 0.95f && lens?.wide != null
+    ui.zoom = value; val wide = value / ui.narrow < 0.95f && lens?.wide != null
     if (wide != onWide && !cam.busy) { onWide = wide; start() } else sync()
   }
   override fun ev(value: Float) { if (value == ui.ev) return; ui.ev = value; if (ui.focus?.locked != true) keepFocus(); sync() }
@@ -300,7 +310,20 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     // Galeri HP membuka foto ini, dan foto lain bisa digeser di sana
     runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, type(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { say("Tidak ada app galeri di HP ini") }
   }
-  override fun play() = gallery()
+  // ---------- Memutar video ----------
+
+  override fun play() { reel.toggle(); redraw() }
+  private var resume = false; private var seeking = false
+  override fun seek(ms: Int, end: Boolean) { if (!seeking) { seeking = true; resume = reel.playing; reel.pause() }; reel.seek(ms); if (end) { seeking = false; if (resume) reel.toggle() } }
+  override fun follow(dx: Float, dy: Float, zoom: Float) { val u = stage.unit; screen.translationX = dx * u; screen.translationY = dy * u; screen.scaleX = zoom; screen.scaleY = zoom }
+  private fun playing() {
+    screen.requestLayout(); if (reel.playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else if (!ui.rolling && ui.gathering < 0) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    main.removeCallbacks(moving); if (reel.playing) main.post(moving) else redraw()
+  }
+  private val moving = object : Runnable { override fun run() { redraw(); if (reel.playing) main.postDelayed(this, 66) } }
+  /** Video yang sedang dilihat langsung diputar. Selain itu pemutarnya ditutup. */
+  private fun reel() { val u = if (ui.page == Page.RESULT && awake) current?.takeIf { store.isVideo(it) } else null; val open = u != null; if (open != (screen.visibility == android.view.View.VISIBLE)) for (v in listOf(wall, screen)) v.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE; if (u != null) reel.open(u) else if (reel.uri != null) { reel.close(); playing() } }
+
   /** Android menanyakan sendiri apakah tombolnya boleh dipasang di panel atas. */
   override fun tile() {
     if (Build.VERSION.SDK_INT < 33) return say("Tambahkan lewat tombol edit di panel atas HP")
@@ -327,7 +350,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   /** Menampilkan foto di place, dan menyiapkan dua tetangga di tiap sisi supaya geserannya tidak menunggu. */
   private fun look() {
     val u = current ?: return; val near = (place - 2..place + 2).mapNotNull(album::getOrNull); seen.keys.retainAll(near.toSet())
-    ui.place = place; ui.many = album.size; ui.shown = seen[u]; ui.before = album.getOrNull(place - 1)?.let { seen[it]?.picture }; ui.after = album.getOrNull(place + 1)?.let { seen[it]?.picture }
+    ui.place = place; ui.many = album.size; ui.shown = seen[u]; ui.before = album.getOrNull(place - 1)?.let { seen[it]?.picture }; ui.after = album.getOrNull(place + 1)?.let { seen[it]?.picture }; reel()
     for (n in near.sortedBy { abs(album.indexOf(it) - place) }) if (n !in seen && asked.add(n)) IO.execute {
       val s = if (n in nearby()) store.open(n) else null
       main.post { asked.remove(n); if (ui.page == Page.RESULT && n in album) { if (s != null) { if (n in nearby()) { seen[n] = s; look() } } else if (n == current) missing(n) } }
@@ -341,6 +364,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
 
   /** Setelah halaman berganti: warna ikon bilah status, dan tombol kembali hanya diambil alih di luar kamera. */
   private fun turn() {
+    if (ui.page != Page.RESULT) reel()
     val bright = palette(ui.page) === Look.LIGHT; val flag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
     window.insetsController?.setSystemBarsAppearance(if (bright) flag else 0, flag)
     if (Build.VERSION.SDK_INT < 33) return
@@ -412,7 +436,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private fun roll() {
     val film = ui.film ?: return; if (!cam.open || cam.busy || tape != null) return
     if (ui.sound && !micGranted() && !prefs.getBoolean("suara.ditanya", false)) { ui.askMic = true; ui.grip = Grip.NONE; return redraw() }
-    val sound = ui.sound && micGranted(); val turn = Turn.upright(cam.lens!!.sensor, held, cam.lens!!.front); val at = System.currentTimeMillis()
+    val sound = ui.sound && micGranted(); val turn = if (film.level) 90 else Turn.upright(cam.lens!!.sensor, held, cam.lens!!.front); val at = System.currentTimeMillis()
     ui.rolling = true; ui.paused = false; ui.seconds = 0; ui.loud = 0f; spent = 0; began = 0; window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); redraw()
     IO.execute {
       val r = runCatching { val u = store.video(at, film); u to store.writable(u) }
@@ -436,8 +460,13 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     redraw()
   }
 
-  override fun quality(height: Int, fps: Int) { prefs.edit().putInt("tinggi", height).putInt("fps", fps).apply(); if (ui.film?.let { it.size.height == height && it.fps == fps } != true) start() }
-  override fun steady() { prefs.edit().putBoolean("stabil", ui.film?.stable != true).apply(); start() }
+  override fun quality(height: Int, fps: Int) { if (ui.film?.level == true) { prefs.edit().putBoolean("tegak", false).putInt("tinggi", height).putInt("fps", fps).apply(); say("Kunci tegak dimatikan"); return start() }; prefs.edit().putInt("tinggi", height).putInt("fps", fps).apply(); if (ui.film?.let { it.size.height == height && it.fps == fps } != true) start() }
+  /** Berputar: stabil, kunci tegak, mati. Yang tidak ada di HP ini dilewati. */
+  override fun steady() {
+    val f = ui.film ?: return; val next = if (f.level) 0 else if (f.stable) if (ui.canLevel) 2 else 0 else if (ui.canSteady) 1 else 2
+    prefs.edit().putBoolean("tegak", next == 2).putBoolean("stabil", next == 1).apply(); if (next == 2) say("Kunci tegak menyala"); start()
+  }
+  override fun tilted() { prefs.edit().putBoolean("tegak", false).apply(); say("Kunci tegak tidak jalan di HP ini"); start() }
   override fun torch() { ui.torch = !ui.torch; sync() }
   override fun voice(yes: Boolean) {
     ui.askMic = false; prefs.edit().putBoolean("suara.ditanya", true).apply(); if (!yes) { ui.sound = false; prefs.edit().putBoolean("suara", false).apply(); if (ui.mode == Mode.VIDEO) roll() } else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
@@ -578,6 +607,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     // Milik proses, bukan layar: foto tetap selesai digabung walau layarnya ditutup
     val WORK = Executors.newSingleThreadExecutor()
     val IO = Executors.newSingleThreadExecutor()
+    val PLAY = Executors.newSingleThreadExecutor()
     val EDIT = Executors.newSingleThreadExecutor() // mengubah buram dan membuat salinan, berurutan
     val PALM = Executors.newSingleThreadExecutor()
     val PORTRAIT by lazy { Portrait(begin = { Process.setThreadPriority(6) }) }

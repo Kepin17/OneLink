@@ -96,6 +96,31 @@ fun main() {
   check("latarnya tidak ikut terang (${line.y.u(5 * 64 + 9)})", (0 until 64).all { line.y.u(5 * 64 + it) in 27..33 })
   check("air halus: semuanya dirata-rata", (2..58).all { calm.y.u(21 * 64 + it) < 50 })
 
+  // ---------- Kunci tegak ----------
+  // HP diputar satu putaran penuh sambil goyang dan menunduk. Arah tiap titik video dihitung lagi lewat kameranya sendiri
+  fun mul(a: FloatArray, b: FloatArray) = floatArrayOf(a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2])
+  fun about(x: Float, y: Float, z: Float, deg: Double): FloatArray { val h = Math.toRadians(deg / 2); val k = Math.sin(h).toFloat(); return floatArrayOf(x * k, y * k, z * k, Math.cos(h).toFloat()) }
+  fun spin(q: FloatArray, v: FloatArray): FloatArray { val r = mul(mul(q, floatArrayOf(v[0], v[1], v[2], 0f)), floatArrayOf(-q[0], -q[1], -q[2], q[3])); return floatArrayOf(r[0], r[1], r[2]) }
+  val lv = Level(2208, 2944); lv.focal = 2150f; val shake = java.util.Random(9); var tilt = 0.0; var out = 0.0; var jump = 0.0; var raw = 0.0; var pc: FloatArray? = null; var pr: FloatArray? = null
+  for (i in 0 until 600) {
+    val t = 1_000_000_000L + i * 5_000_000L; val roll = if (i < 100) 0.0 else (i - 100) * 0.9
+    // Berdiri menghadap utara (layar tegak), lalu menunduk 20 derajat, lalu diputar di bidang layarnya
+    val q = mul(mul(about(1f, 0f, 0f, 90.0 - 20 + shake.nextGaussian() * 0.25), about(0f, 1f, 0f, shake.nextGaussian() * 0.25)), about(0f, 0f, 1f, roll))
+    lv.feel(t, q[0], q[1], q[2], q[3]); if (i % 6 != 0 || i < 12) continue; lv.aim(t)
+    fun world(x: Float, y: Float): FloatArray { val s = lv.seen(x, y)!!; out = maxOf(out, abs(s[0]) - 1104.0, abs(s[1]) - 1472.0); val v = floatArrayOf(s[0], s[1], -lv.focal); val l = Math.sqrt(v.sumOf { (it * it).toDouble() }).toFloat(); return spin(q, FloatArray(3) { v[it] / l }) }
+    val c = world(0f, 0f); val u = world(0f, 300f); val r = world(300f, 0f); val k = world(-300f, 0f); for (a in listOf(-1, 1)) for (b in listOf(-1, 1)) world(a * lv.short / 2, b * lv.long / 2)
+    tilt = maxOf(tilt, abs(Math.toDegrees(Math.atan2((r[2] - k[2]).toDouble(), Math.hypot((r[0] - k[0]).toDouble(), (r[1] - k[1]).toDouble()))))); if (u[2] <= c[2]) tilt = 180.0
+    val ahead = spin(q, floatArrayOf(0f, 0f, -1f))
+    fun step(a: FloatArray, b: FloatArray?) = if (b == null) 0.0 else Math.toDegrees(Math.sqrt((0..2).sumOf { ((a[it] - b[it]) * (a[it] - b[it])).toDouble() }))
+    if (i > 60) { jump += step(c, pc); raw += step(ahead, pr) }; pc = c; pr = ahead
+  }
+  check("kunci tegak: diputar 450 derajat, miringnya paling besar ${"%.2f".format(tilt)} derajat", tilt < 0.2)
+  check("sudut videonya selalu ada gambarnya", out <= 1.0)
+  check("goyangan tangan teredam (${"%.0f".format(raw)} ke ${"%.0f".format(jump)})", jump < raw * 0.35)
+  check("bentuk videonya tepat 9:16", abs(lv.long / lv.short - 16f / 9) < 1e-3 && lv.touch(0.5f, 0.5f).let { abs(it.first - 0.5f) < 0.1f })
+  for (i in 0 until 200) { val q = about(1f, 0f, 0f, i * 0.4); lv.feel(9_000_000_000L + i * 5_000_000L, q[0], q[1], q[2], q[3]); lv.aim(9_000_000_000L + i * 5_000_000L) }
+  check("HP menghadap lurus ke bawah tidak merusak hitungannya", lv.m.all { !it.isNaN() } && lv.seen(0f, 0f) != null)
+
   // ---------- Gambar tegak untuk pengenal ----------
   val py = ByteArray(8 * 4) { (it % 8 * 10 + it / 8 * 100 % 156).toByte() }; val pv = ByteArray(8 * 2) { 128.toByte() }
   check("gambar kecil ikut tegak", Turn.small(8, 4, py, pv, 90, 4).let { it.w == 2 && it.h == 4 } && Turn.small(8, 4, py, pv, 0, 4).let { it.w == 4 && it.h == 2 } && (Turn.small(8, 4, ByteArray(32) { if (it % 8 < 2 && it / 8 < 2) 200.toByte() else 0 }, pv, 90, 4).px[1] and 255) == 200)

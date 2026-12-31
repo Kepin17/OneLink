@@ -46,7 +46,8 @@ class Ui {
   var note: String? = null
   // Video
   var film: Film? = null // kualitas yang dipakai, null jika bukan mode Video
-  var filmable: Map<Int, List<Int>> = emptyMap(); var canSteady = false; var hasTorch = false; var torch = false; var sound = true
+  var filmable: Map<Int, List<Int>> = emptyMap(); var canSteady = false; var canLevel = false; var hasTorch = false; var torch = false; var sound = true
+  var narrow = 1f // seberapa sempit pandangannya karena kunci tegak
   var quality = false // pilihan kualitas terbuka
   var rolling = false; var paused = false; var seconds = 0; var loud = 0f
   var grip = Grip.NONE // tombol jepret ditahan untuk merekam
@@ -64,6 +65,7 @@ class Ui {
   var dials: List<Dial> = emptyList(); var dial = 0
   var bars: FloatArray? = null
   var shown: Shown? = null
+  var reel: Reel? = null // video yang sedang diputar di halaman hasil
   var place = 0; var many = 0 // foto ke berapa, terbaru dulu
   var before: Bitmap? = null; var after: Bitmap? = null // tetangganya, untuk digeser
 
@@ -105,6 +107,9 @@ interface Host {
   /** Tombol jepret ditahan, digeser ke gembok, lalu dilepas. */
   fun grip(g: Grip) {}
   fun play() {}
+  fun seek(ms: Int, end: Boolean) {}
+  /** Letak video yang diputar mengikuti fotonya, dalam satuan gambar. */
+  fun follow(dx: Float, dy: Float, zoom: Float) {}
   /** Foto berikutnya (1, lebih lama) atau sebelumnya (-1). */
   fun step(way: Int) {}
   fun tile() {}

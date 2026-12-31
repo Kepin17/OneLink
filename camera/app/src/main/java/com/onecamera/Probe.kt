@@ -49,6 +49,10 @@ class Lens(val id: String, val c: C, val wide: String?) {
   /** Bidikan video: 16:9, selebar layar. */
   val wideView: Size get() { val all = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width * 9 == it.height * 16 && it.height <= 1080 }; return all.maxByOrNull { it.width } ?: preview }
   val films by lazy { Films(this) }
+  /** Zoom yang benar-benar dipakai kamera untuk zoom yang diminta. */
+  fun real(zoom: Float) = zooms?.let { zoom.coerceIn(it.lower, it.upper) } ?: zoom.coerceIn(1f, c.get(C.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f)
+  /** Jarak fokus lensa untuk gambar selebar width titik, pada zoom 1. */
+  fun focal(width: Int): Float { val f = c.get(C.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f; val s = c.get(C.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: 0f; return if (f > 0 && s > 0) f / s * width else width * 0.72f }
   private fun four(s: Size) = abs(s.width * 3f / (s.height * 4) - 1) < 0.02f
 }
 
@@ -107,6 +111,7 @@ object Probe {
       val map = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)
       appendLine("  video: ${map?.getOutputSizes(MediaRecorder::class.java)?.filter { it.width >= 1920 }?.joinToString { s -> "$s ${(1e9 / maxOf(1, map.getOutputMinFrameDuration(MediaRecorder::class.java, s))).toInt()} fps" }}; cepat: ${map?.highSpeedVideoFpsRanges?.joinToString()?.ifEmpty { "-" }}")
       if (Build.VERSION.SDK_INT >= 33) appendLine("  HDR 10-bit: ${c.get(C.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES)?.supportedProfiles?.joinToString() ?: "tidak ada"}")
+      appendLine("  kunci tegak: ${l.films.round ?: "tidak ada"}, ukuran 4:3: ${map?.getOutputSizes(SurfaceTexture::class.java)?.filter { it.width * 3 == it.height * 4 && it.width >= 1440 }?.joinToString { s -> "$s ${(1e9 / maxOf(1, map.getOutputMinFrameDuration(SurfaceTexture::class.java, s))).toInt()} fps" }}")
       appendLine("  waktu sensor: ${if (c.get(C.SENSOR_INFO_TIMESTAMP_SOURCE) == M.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME) "REALTIME" else "UNKNOWN"}")
       if (Build.VERSION.SDK_INT >= 31) appendLine("  mode pabrikan: ${m.getCameraExtensionCharacteristics(id).supportedExtensions.joinToString(" ") { when (it) { CameraExtensionCharacteristics.EXTENSION_NIGHT -> "MALAM"; CameraExtensionCharacteristics.EXTENSION_HDR -> "HDR"; CameraExtensionCharacteristics.EXTENSION_BOKEH -> "BOKEH"; CameraExtensionCharacteristics.EXTENSION_AUTOMATIC -> "AUTO"; else -> "$it" } }.ifEmpty { "tidak ada" }}")
     }.onFailure { appendLine("  tidak terbaca: $it") }

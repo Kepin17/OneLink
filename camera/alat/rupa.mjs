@@ -22,13 +22,14 @@ const own = {
   pin: 'M12 21c-4-4.6-6.5-7.6-6.5-11a6.5 6.5 0 0 1 13 0c0 3.4-2.5 6.4-6.5 11zM12 7.7a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6z',
   shield: 'M12 3l7.5 3v5.5c0 4.6-3 7.9-7.5 9.5c-4.5-1.6-7.5-4.9-7.5-9.5v-5.5z',
   trail: 'M3.5 17c4.5-1 6-9 10.5-10M6.5 20.5c4.5-1 6.5-9 11-10M18.5 3.5v4M16.5 5.5h4',
+  upright: 'M9 7h6a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM12 15.5v-5M10.3 12l1.7-1.7l1.7 1.7M4 9a9 9 0 0 1 5-5M20 15a9 9 0 0 1-5 5',
   type: 'M5 7.5v-2.5h14v2.5M12 5v14M9 19h6',
   lens: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z',
   more: 'M6 11.3a.7.7 0 1 0 0 1.4a.7.7 0 1 0 0-1.4zM12 11.3a.7.7 0 1 0 0 1.4a.7.7 0 1 0 0-1.4zM18 11.3a.7.7 0 1 0 0 1.4a.7.7 0 1 0 0-1.4z',
   stack: 'M9 8.5h9a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-9a1.5 1.5 0 0 1-1.5-1.5v-8.5a1.5 1.5 0 0 1 1.5-1.5zM4.5 15v-9a1.8 1.8 0 0 1 1.8-1.8h9.2',
 };
 const icons = { ...shared, ...own };
-const USED = ['archive', 'back', 'bolt', 'boltoff', 'camera', 'check', 'clock', 'close', 'compare', 'dial', 'flip', 'grid', 'hand', 'hash', 'info', 'lens', 'lock', 'mic', 'moon', 'more', 'next', 'palm', 'pause', 'phone', 'pin', 'play', 'share', 'shield', 'stack', 'sun', 'trail', 'trash', 'type', 'user', 'video'];
+const USED = ['archive', 'back', 'bolt', 'boltoff', 'camera', 'check', 'clock', 'close', 'compare', 'dial', 'flip', 'grid', 'hand', 'hash', 'info', 'lens', 'lock', 'mic', 'moon', 'more', 'next', 'palm', 'pause', 'phone', 'pin', 'play', 'share', 'shield', 'stack', 'sun', 'trail', 'trash', 'type', 'upright', 'user', 'video'];
 const COLORS = ['window', 'card', 'text', 'muted', 'line', 'tile', 'accent', 'link', 'wash', 'object', 'good', 'bad'];
 const hex = (v) => { const m = v.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/); return m ? [Math.round(m[4] * 255), m[1], m[2], m[3]].map((n) => (+n).toString(16).padStart(2, '0')).join('').toUpperCase() : `FF${v.slice(1).toUpperCase()}`; };
 writeFileSync(path.join(root, 'camera/app/src/main/java/com/onecamera/Look.kt'), `package com.onecamera

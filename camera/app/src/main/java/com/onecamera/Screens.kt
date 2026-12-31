@@ -178,6 +178,7 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
       ui.mode == Mode.NIGHT -> "moon" to if (ui.shots > 1) "${ui.shots} foto jadi 1, tahan HP" else "Mode Malam"
       ui.front -> "user" to "Kamera depan"
       ui.mode == Mode.MANUAL -> return
+      ui.film?.level == true -> "upright" to "Tetap tegak walau HP diputar"
       ui.mode == Mode.VIDEO -> if (!ui.sound) "mic" to "Tanpa suara" else return
       ui.shots > 1 -> "stack" to "${ui.shots} foto jadi 1"
       else -> return
@@ -293,7 +294,7 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
 
   /** Di samping tombol saat merekam: jeda, atau gembok saat tombolnya masih ditahan. */
   private fun Pen.holding(y: Float, foot: Float) {
-    val f = ui.film; val about = if (f == null) "" else "${f.name}, ${f.fps} fps" + if (f.stable) ", stabil" else ""
+    val f = ui.film; val about = if (f == null) "" else "${f.name}, ${f.fps} fps" + if (f.level) ", kunci tegak" else if (f.stable) ", stabil" else ""
     if (ui.grip == Grip.HELD) {
       box(38f, y - 27, 150f, 54f, 27f, GLASS); circle(65f, y, 21f, tint(0x00FFFFFF, WHITE, lead.at)); icon("lock", 65f, y, 22f, if (lead.at > 0.6f) INK else WHITE)
       for (i in 0..2) faded(0.35f + 0.3f * i) { icon("back", 98f + i * 13, y, 15f, WHITE, 2.4f) }
@@ -310,7 +311,7 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
   private fun Pen.filmTools(y: Float) {
     val f = ui.film; val list = ArrayList<Tool>()
     list += Tool("video", if (f == null) "Kualitas" else "${f.name} ${f.fps}", "Kualitas video, ${f?.name ?: ""} ${f?.fps ?: ""}", ui.quality) { host.toggle("quality") }
-    if (ui.canSteady) list += Tool("hand", if (f?.stable == true) "Stabil" else "Tidak stabil", if (f?.stable == true) "Penstabil menyala" else "Penstabil mati", f?.stable == true) { host.steady() }
+    if (ui.canSteady || ui.canLevel) { val up = f?.level == true; val calm = f?.stable == true; list += Tool(if (up) "upright" else "hand", if (up) "Kunci tegak" else if (calm) "Stabil" else "Tidak stabil", if (up) "Kunci tegak menyala" else if (calm) "Penstabil menyala" else "Penstabil mati", up || calm) { host.steady() } }
     if (ui.hasTorch) list += Tool(if (ui.torch) "bolt" else "boltoff", if (ui.torch) "Nyala" else "Lampu", if (ui.torch) "Lampu menyala" else "Lampu mati", ui.torch) { host.torch() }
     list += Tool("more", "Lainnya", "Lainnya", ui.more) { host.more() }
     row(list, y, SOFT)
@@ -321,8 +322,8 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
     left("Resolusi", 38f, y + 30, 13.5f, SOFT, 500); text("Sekitar ${f.megaPerMinute} MB per menit", 374f, y + 30, 13f, SOFT, 400, Paint.Align.RIGHT)
     val sizes = listOf(720, 1080, 2160)
     segments(y + 42, sizes.map { if (it == 2160) "4K" else "${it}p" }, sizes.indexOf(f.size.height), sizes.map { it in ui.filmable }) { host.quality(sizes[it], f.fps) }
-    val all = ui.filmable[f.size.height] ?: emptyList(); val tip = if (f.size.height == 2160) "4K paling tinggi 30" else when (f.fps) { 24, 25 -> "Terasa seperti film"; 60 -> "Halus, butuh cahaya cukup"; else -> "Yang redup tidak dibuka HP ini" }
-    val shown = if (f.fps == 30 && f.size.height < 2160 && all.size == Films.FPS.size) "Cocok untuk sehari-hari" else tip
+    val all = ui.filmable[f.size.height] ?: emptyList(); val tip = if (f.level) "Kunci tegak memakai 1080p 30" else if (f.size.height == 2160) "4K paling tinggi 30" else when (f.fps) { 24, 25 -> "Terasa seperti film"; 60 -> "Halus, butuh cahaya cukup"; else -> "Yang redup tidak dibuka HP ini" }
+    val shown = if (!f.level && f.fps == 30 && f.size.height < 2160 && all.size == Films.FPS.size) "Cocok untuk sehari-hari" else tip
     left("Gambar per detik", 38f, y + 110, 13.5f, SOFT, 500); text(shown, 374f, y + 110, 13f, SOFT, 400, Paint.Align.RIGHT)
     segments(y + 122, Films.FPS.map { "$it" }, Films.FPS.indexOf(f.fps), Films.FPS.map { it in all }) { host.quality(f.size.height, Films.FPS[it]) }
   }
@@ -417,7 +418,8 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
   private fun result(pen: Pen, t: Float) = with(pen) {
     val s = ui.shown ?: if (ui.page == Page.RESULT) null else kept; val vy = viewTop(ui.top); val vb = vy + VH; val k = ((height - vb) / SPAN).coerceIn(0.72f, 1.12f)
     fun at(y: Float) = vb + (y - 595.3f) * k
-    faded(t * 2) { box(0f, 0f, 412f, height, 0f, Color.BLACK) } // kameranya hilang dulu, baru isi halaman ini muncul
+    val live = t >= 1f && s?.video == true && ui.shown === s && ui.reel?.seen == true // videonya tampil dari balik layar ini
+    if (live) around(0f, vy, 412f, VH, 24f, Color.BLACK) else faded(t * 2) { box(0f, 0f, 412f, height, 0f, Color.BLACK) } // kameranya hilang dulu, baru isi halaman ini muncul
     val small = if (ui.place == 0) ui.thumb else null
     if (t < 1f || s == null) { // fotonya membesar dari pratinjau, atau mengecil kembali ke sana
       val sy = at(716f); val x = mix(38f, 0f, t); val y = mix(sy - 28, vy, t); val w = mix(56f, 412f, t); val h = mix(56f, VH, t); val r = mix(17f, 24f, t); val b = s?.picture ?: small
@@ -425,11 +427,11 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
       if (b == null) text("Membuka foto", 206f, vy + VH / 2, 15f, p.muted)
       if (s == null) { faded(t) { round("back", 34f, vy + 32, "Kembali ke kamera") { host.back() } }; return@with }
     } else inside(0f, vy, 412f, VH, 24f) {
-      box(0f, vy, 412f, VH, 0f, 0xFF0B0B0C.toInt())
-      val x0 = strip.at
-      s.picture?.let { photo(it, 0f, vy, 412f, VH, s.zoom, s.dx + x0, s.dy, whole = true) }
+      val x0 = strip.at; if (s.video) host.follow(s.dx + x0, s.dy, s.zoom)
+      if (!live) box(0f, vy, 412f, VH, 0f, 0xFF0B0B0C.toInt())
+      if (!live) s.picture?.let { photo(it, 0f, vy, 412f, VH, s.zoom, s.dx + x0, s.dy, whole = true) }
       if (x0 > 0.5f) ui.before?.let { photo(it, x0 - SPACE, vy, 412f, VH, whole = true) }; if (x0 < -0.5f) ui.after?.let { photo(it, x0 + SPACE, vy, 412f, VH, whole = true) }
-      if (s.video) { circle(206f + x0, vy + VH / 2, 36f, GLASS); icon("play", 209f + x0, vy + VH / 2, 32f, WHITE, 2f) }
+      if (s.video && ui.reel?.playing != true) { circle(206f + x0, vy + VH / 2, 36f, GLASS); icon("play", 209f + x0, vy + VH / 2, 32f, WHITE, 2f) }
       s.single?.let { one -> if (s.compare) {
         val x = 412 * s.split
         inside(0f, vy, x, VH, 0f) { box(0f, vy, x, VH, 0f, 0xFF0B0B0C.toInt()); photo(one, 0f, vy, 412f, VH, s.zoom, s.dx, s.dy, whole = true) }
@@ -443,19 +445,23 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
 
   /** Semua di sekeliling foto hasil. */
   private fun Pen.frameOf(s: Shown, vy: Float, vb: Float, at: (Float) -> Float) {
-    areas.add(Area(0f, vy, 412f, VH,
+    areas.add(Area(0f, vy, 412f, VH, tap = if (s.video) { _, _ -> host.play() } else null,
       pinch = { g -> s.zoom = (s.zoom * g).coerceIn(1f, 6f); s.keep(); if (s.zoom > 1.5f && !s.sharp && !s.video) { s.sharp = true; host.closer() }; host.redraw() },
       dragX = { d, end -> if (s.zoom > 1.01f || s.compare) pan(s, d, end, true) else slide(d, end) }, fling = s.zoom <= 1.01f && !s.compare,
       dragY = { d, end -> if (s.zoom > 1.01f) pan(s, d, end, false) else if (end && d > 90) host.back() }))
-    if (s.video) tap(156f, vy + VH / 2 - 50, 100f, 100f, "Putar video") { host.play() }
+    if (s.video && ui.reel?.playing != true) tap(156f, vy + VH / 2 - 50, 100f, 100f, "Putar video") { host.play() }
     round("back", 34f, vy + 32, "Kembali ke kamera") { host.back() }
     if (s.single != null) { val on = s.compare; circle(378f, vy + 32, 22f, if (on) WHITE else GLASS); icon("compare", 378f, vy + 32, 22f, if (on) INK else WHITE, 1.9f); tap(354f, vy + 8, 48f, 48f, if (s.blur != null) "Bandingkan tanpa buram" else "Bandingkan dengan 1 jepretan", on) { s.compare = !on; host.redraw() } }
     left(s.title, 20f, at(632f), 18f, p.text, 600, 280f); if (ui.many > 1) text("${ui.place + 1} dari ${ui.many}", 392f, at(632f), 13.5f, p.muted, 500, Paint.Align.RIGHT); left(s.where, 20f, at(655f), 13.5f, p.muted, 400, 372f)
     box(20f, at(674f), 372f, 58f, 20f, p.card)
-    val depth = s.blur
+    val depth = s.blur; val reel = if (s.video) ui.reel?.takeIf { it.long > 0 && !it.failed } else null
     if (depth != null) { icon("lens", 47f, at(674f) + 29, 21f, p.text); box(72f, at(674f) + 27, 236f, 4f, 2f, 0x33FFFFFF); box(72f, at(674f) + 27, 236f * depth, 4f, 2f, WHITE); circle(72 + 236f * depth, at(674f) + 29, 11f, WHITE); text("${(depth * 100).roundToInt()}%", 374f, at(674f) + 34, 14.5f, p.text, 600, Paint.Align.RIGHT)
-      areas.add(Area(20f, at(674f) - 4, 372f, 66f, tap = { x, _ -> host.blur((x + 20 - 72) / 236, true) }, dragX = { d, end -> if (from.isNaN()) from = depth; host.blur(from + d / 236, end); if (end) from = Float.NaN })) }
-    else s.facts.forEachIndexed { i, f -> text(f, 20 + 372f / s.facts.size * (i + 0.5f), at(674f) + 34, 14.5f, p.text, 600, max = 372f / s.facts.size - 6) }
+      areas.add(Area(20f, at(674f) - 4, 372f, 66f, tap = { x, _ -> host.blur((x - 72) / 236, true) }, dragX = { d, end -> if (from.isNaN()) from = depth; host.blur(from + d / 236, end); if (end) from = Float.NaN })) }
+    else if (reel != null) {
+      val now = reel.at; val part = (now.toFloat() / reel.long).coerceIn(0f, 1f); val y = at(674f) + 29; icon(if (reel.playing) "pause" else "play", 47f, y, 22f, p.text, 2f); tap(24f, y - 26, 46f, 52f, if (reel.playing) "Jeda video" else "Lanjut memutar") { host.play() }
+      text(time(now / 1000), 90f, y + 5, 13.5f, p.text, 600); text(time((reel.long + 500) / 1000), 366f, y + 5, 13.5f, p.muted, 500); box(120f, y - 2, 212f, 4f, 2f, 0x33FFFFFF); box(120f, y - 2, 212f * part, 4f, 2f, WHITE); circle(120 + 212f * part, y, 9f, WHITE)
+      areas.add(Area(108f, y - 30, 236f, 60f, tap = { x, _ -> host.seek(((x - 120) / 212 * reel.long).toInt().coerceIn(0, reel.long), true) }, dragX = { d, end -> if (from.isNaN()) from = part; host.seek(((from + d / 212).coerceIn(0f, 1f) * reel.long).toInt(), end); if (end) from = Float.NaN }))
+    } else s.facts.forEachIndexed { i, f -> text(f, 20 + 372f / s.facts.size * (i + 0.5f), at(674f) + 34, 14.5f, p.text, 600, max = 372f / s.facts.size - 6) }
     val acts = listOfNotNull(Triple("share", "Bagikan") { host.share() }, if (s.video) null else Triple("shield", "Amankan") { host.guard() }, Triple("grid", "Galeri") { host.gallery() }, Triple("info", "Rincian") { s.more = !s.more; host.redraw() }, Triple("trash", "Hapus") { s.asking = true; host.redraw() })
     acts.forEachIndexed { i, (icon, said, click) -> val gap = if (acts.size > 4) 78f else 96f; val x = 206 + (i - (acts.size - 1) / 2f) * gap; val y = at(782f); val c = if (icon == "trash") p.bad else p.text
       circle(x, y, 27f, p.card); icon(icon, x, y, 24f, c); text(said, x, y + 45, 13f, c); tap(x - gap / 2 + 1, y - 30, gap - 2, 82f, said, null, click) }

@@ -157,7 +157,7 @@ class Store(private val context: Context) {
       resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN), null, null, null)?.use { if (it.moveToFirst()) { name = it.getString(0) ?: ""; size = it.getLong(1); at = it.getLong(2) } }
       val p = minOf(w, h); val long = "%d:%02d".format((ms / 60000).toInt(), (ms / 1000).toInt() % 60); val fps = if (ms > 0 && frames > 0) "${(frames * 1000 / ms).roundToInt()} fps" else "Video"; val mega = String.format(Locale.US, "%.1f", size / 1e6).replace('.', ',')
       val first = m.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, VIEW, VIEW)
-      Shown(first, null, day(at), "Video, disimpan di Kamera", listOf(long, if (p >= 2160) "4K" else "${p}p", fps, "$mega MB"), listOf("Lama" to long, "Ukuran" to "$w × $h, $mega MB", "Nama" to name), 1, true)
+      Shown(first, null, day(at), "Video, disimpan di Kamera", listOf(long, if (p >= 2160) "4K" else "${p}p", fps, "$mega MB"), listOf("Lama" to long, "Kualitas" to "${if (p >= 2160) "4K" else "${p}p"}, $fps", "Ukuran" to "$w × $h, $mega MB", "Nama" to name), 1, true)
     } finally { m.release() }
   }.onFailure { Crash.note("video tidak terbuka", it) }.getOrNull()
 

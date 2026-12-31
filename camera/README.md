@@ -2,18 +2,18 @@
 
 App kamera Android yang berdiri sendiri, terpisah dari app oneLink. Kodenya di repo ini karena satu ekosistem. Tampilannya memakai warna dan ikon yang sama (`shared/`).
 
-## Yang sudah ada (versi 0.5)
+## Yang sudah ada (versi 0.6)
 
 - **Foto:** sekali tekan mengambil lima jepretan dari gelap ke terang, lalu digabung jadi satu. Benda yang bergerak tidak berbayang. Bisa dimatikan di Lainnya.
 - **Malam:** delapan jepretan yang sama terang, digabung untuk menghapus derau. **Cahaya** menumpuk jepretan selama 5 sampai 30 detik: *Jejak* menyimpan lampu yang lewat sebagai garis, *Air halus* merata-ratakan semuanya.
 - **Potret:** orang atau bendanya dipisahkan dari latar, lalu latarnya diburamkan. Buramnya masih bisa diubah di layar hasil, untuk 30 foto terakhir.
-- **Video:** 720p, 1080p, dan 4K, 24 sampai 60 fps sesuai yang dibuka HP, dengan jeda, lampu, dan penstabil sampai 1080p 30. Tahan tombol jepret di mode Foto untuk langsung merekam, geser ke gembok supaya terus.
+- **Video:** 720p, 1080p, dan 4K, 24 sampai 60 fps sesuai yang dibuka HP, dengan jeda, lampu, dan penstabil sampai 1080p 30. Tahan tombol jepret di mode Foto untuk langsung merekam, geser ke gembok supaya terus. **Kunci tegak** menjaga videonya tetap vertikal walau HP diputar sampai satu putaran penuh. Pandangannya dipotong sekitar 1,7 kali, jadi lensa lebar dipakai supaya 1x tetap terasa 1x, dan kualitasnya 1080p 30. Butuh giroskop, hanya kamera belakang.
 - **Manual:** ISO, rana, fokus, warna, dan terang, dengan penggaris yang digeser. Ada histogram.
 - **Pindah mode:** geser kiri atau kanan di gambar kamera atau di bilah mode, atau ketuk namanya.
 - **Membidik:** ketuk untuk fokus, tahan untuk mengunci fokus dan terang, geser naik turun setelah mengetuk untuk mengatur terang, cubit untuk zoom. Ada timer, lampu kilat, garis bantu, dan kamera depan. Tombol volume ikut memotret. Ada pintasan untuk panel atas HP (`CameraTile.kt`).
 - **Telapak tangan** (Lainnya): angkat telapak yang terbuka untuk memulai hitung mundur.
 - **Cap waktu dan lokasi** (Lainnya): ditulis di pojok foto. Mati dari awalnya. Izin lokasi baru diminta saat cap lokasi dinyalakan.
-- **Hasil:** geser untuk melihat foto dan video lain, tarik ke bawah untuk kembali. Ada pembanding satu jepretan dengan gabungannya, dan cubit untuk melihat dari dekat. **Galeri** membuka fotonya di app galeri HP.
+- **Hasil:** geser untuk melihat foto dan video lain, tarik ke bawah untuk kembali. Video langsung diputar, dengan jeda dan bilah waktu. Ada pembanding satu jepretan dengan gabungannya, dan cubit untuk melihat dari dekat. **Galeri** membuka fotonya di app galeri HP.
 - **Amankan:** membuat salinan untuk dibagikan. Wajah, NIK, nomor kartu, rekening, nomor HP, PIN, email, pelat nomor, dan tanggal lahir dicari dan ditutup, lalu diberi watermark. Yang ditutup diganti beberapa warna rata-rata, jadi tidak bisa ditajamkan lagi. Bagian lain ditutup dengan jari. Salinannya tanpa EXIF, foto aslinya tidak berubah.
 - **Cek kamera HP:** menampilkan yang dibuka HP untuk app lain. **Salin laporan** menyalin semuanya sebagai teks.
 
@@ -45,6 +45,8 @@ Jika APK dirakit tanpa Gradle, kode Kotlin dan pustakanya harus melewati D8 atau
 | `Merge.kt` | Menyelaraskan dan menggabungkan jepretan, tanpa kelas Android |
 | `Probe.kt`, `Ability.kt` | Kemampuan kamera HP dan laporannya |
 | `Film.kt` | Kualitas video dan perekamnya |
+| `Level.kt`, `Rig.kt` | Kunci tegak: hitungannya dari giroskop, dan gambarnya di GPU |
+| `Reel.kt` | Memutar video di halaman hasil |
 | `Portrait.kt` | Memisahkan subjek dan memburamkan latar, tanpa kelas Android |
 | `Trail.kt` | Menumpuk cahaya panjang, tanpa kelas Android |
 | `Sight.kt` | Mencari wajah, telapak, dan tulisan dari keluaran model, serta aturan nomor yang ditutup. Tanpa kelas Android |

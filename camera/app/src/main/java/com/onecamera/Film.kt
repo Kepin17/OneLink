@@ -1,6 +1,7 @@
 package com.onecamera
 
 import android.content.Context
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CameraMetadata as M
 import android.hardware.camera2.params.StreamConfigurationMap
@@ -11,9 +12,10 @@ import android.util.Size
 import android.view.Surface
 import java.io.File
 import java.io.FileDescriptor
+import kotlin.math.abs
 
 /** Kualitas video yang dipilih. Lebar kali tinggi seperti di sensor, jadi selalu mendatar. */
-data class Film(val size: Size, val fps: Int, val stable: Boolean) {
+data class Film(val size: Size, val fps: Int, val stable: Boolean, val level: Boolean = false) {
   val name get() = if (size.height >= 2160) "4K" else "${size.height}p"
   /** H.265 untuk 4K: gambarnya sama bagus dengan berkas yang jauh lebih kecil. */
   val hevc get() = size.height >= 2160
@@ -39,6 +41,10 @@ class Films(l: Lens) {
   /** Android hanya menjamin penstabil sampai 1080p 30. */
   fun canSteady(height: Int, fps: Int) = steady != null && height <= 1080 && fps <= 30
 
+  /** Gambar 4:3 yang dipotong untuk kunci tegak: paling kecil yang masih tajam di 1080p, dan sanggup 30 gambar per detik. */
+  val round: Size? = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { s -> abs(s.width * 3f / (s.height * 4) - 1) < 0.02f && s.height in 1080..3100 && runCatching { map!!.getOutputMinFrameDuration(SurfaceTexture::class.java, s) }.getOrDefault(0) <= 34_000_000 }.let { all -> all.filter { it.height >= 2160 }.minByOrNull { it.height } ?: all.maxByOrNull { it.height } }
+  val canLevel get() = round != null && !front && 30 in (able[1080] ?: emptyList())
+  private val front = l.front
   /** Pilihan pengguna, atau yang paling dekat jika lensa ini tidak punya. */
   fun pick(height: Int, fps: Int, stable: Boolean): Film? {
     val h = able.keys.filter { it <= height }.maxOrNull() ?: able.keys.minOrNull() ?: return null; val all = able.getValue(h)
