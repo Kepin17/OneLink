@@ -14,6 +14,7 @@ import * as ICONS from './icons';
 import { AgentPage } from './Agent';
 import { AskPage } from './Ask';
 import { LinkPanel, LinksPage } from './Links';
+import { SshPage } from './Ssh';
 
 const { OneLink } = NativeModules;
 
@@ -1587,6 +1588,7 @@ export default function App() {
   const [padOpen, setPadOpen] = useState(false);
   const [agent, setAgent] = useState(null); // halaman Agent: '' untuk daftarnya, atau ID obrolan
   const [asking, setAsking] = useState(false); // halaman Ask AI
+  const [shell, setShell] = useState(false); // halaman SSH
   const [scanMsg, setScanMsg] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -1769,7 +1771,8 @@ export default function App() {
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={c.window} />
       <Ui.Provider value={ui}>
       <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
-        {presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} />
+        {shell ? <SshPage onClose={() => setShell(false)} />
+          : presenting && paired ? <Presenter onClose={() => setPresenting(false)} online={online || link === 'unknown'} />
           : padOpen && paired ? <Touchpad onClose={() => setPadOpen(false)} online={online || link === 'unknown'} />
           : asking && paired ? <AskPage onClose={() => setAsking(false)} online={online || link === 'unknown'} />
           : agent !== null && paired ? <AgentPage key={agent} first={agent} onClose={() => setAgent(null)} online={online || link === 'unknown'} /> : (
@@ -1902,6 +1905,11 @@ export default function App() {
               <Rise delay={40} style={s.grid}>
                 <Tile icon="play" title="Presentasi" hint="Slide dan laser" disabled={!online} onPress={() => setPresenting(true)} />
                 <Tile icon="touch" title="Touchpad" hint="Dan keyboard" disabled={!online} onPress={() => setPadOpen(true)} />
+              </Rise>
+              <Rise delay={42}>
+                <Card style={s.list}>
+                  <Row first icon="terminal" title="SSH" hint="Terminal dan file di server, langsung dari HP" onPress={() => setShell(true)} />
+                </Card>
               </Rise>
               <Rise delay={45}><Laptop online={online} /></Rise>
               <Rise delay={50}>

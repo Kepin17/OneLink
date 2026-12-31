@@ -20,6 +20,7 @@ const Notifications = lazy(() => import('./screens/Notifications.jsx'));
 const Shortcuts = lazy(() => import('./screens/Shortcuts.jsx'));
 const Cloud = lazy(() => import('./screens/Cloud.jsx'));
 const Stats = lazy(() => import('./screens/Stats.jsx'));
+const Ssh = lazy(() => import('./screens/Ssh.jsx'));
 
 // [ikon, label, komponen, halaman penuh (menggulir di panelnya sendiri)], dikelompokkan menurut isinya
 const GROUPS = [
@@ -36,6 +37,7 @@ const GROUPS = [
     ...(ownFrame ? [['cloud', 'Cloud', Cloud]] : []), // milik OneDesk, jadi hanya di Linux
   ]],
   ['Lainnya', [
+    ['terminal', 'SSH', Ssh, true],
     ['chart', 'Statistik', Stats],
     ['spark', 'Pintasan', Shortcuts],
   ]],
