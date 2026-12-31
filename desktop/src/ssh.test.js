@@ -7,6 +7,9 @@ import path from 'node:path';
 import { address, checkProfile, joinPath, parentPath, sortEntries, validName } from '../../shared/ssh.js';
 import { createVt, ctrl, keyBytes } from '../../shared/vt.js';
 import { createSsh } from '../electron/ssh.js';
+import { detect, siteConfig, withSite, withCert, routeLines, autoInfo } from '../../shared/web.js';
+import { fromBase64, gitHead } from '../../shared/shell.js';
+import { canEdit } from '../../shared/ssh.js';
 
 const ok = { host: 'contoh.my.id', port: '2222', user: 'olyzano', auth: 'key', keyPath: '/k' };
 const text = (vt) => vt.lines().map((l) => l.map((s) => s.text).join('').trimEnd());
@@ -101,4 +104,55 @@ test('server disimpan, identitas server ditanyakan dulu, dan kata sandi hanya te
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('deteksi teknologi project', () => {
+  assert.equal(detect(['package.json', 'package-lock.json'], { dependencies: { next: '15' }, scripts: { build: 'next build', start: 'next start' } }).tech, 'Next.js');
+  const vite = detect(['package.json', 'pnpm-lock.yaml'], { dependencies: { react: '19' }, devDependencies: { vite: '6' }, scripts: { build: 'vite build' } });
+  assert.deepEqual([vite.tech, vite.method, vite.install, vite.build], ['React', 'files', 'pnpm install --frozen-lockfile', 'pnpm run build']);
+  assert.equal(detect(['Dockerfile', 'package.json'], {}).method, 'docker');
+  assert.equal(detect(['compose.yml', 'Dockerfile'], {}).method, 'compose');
+  assert.equal(detect(['composer.json', 'artisan'], null).tech, 'Laravel');
+  assert.equal(detect(['go.mod'], null).build, 'go build -o app .');
+  assert.equal(detect(['index.html'], null).method, 'files');
+});
+
+test('file situs Nginx: jalur, SSL, dan suntingan di luar penanda', () => {
+  const site = { type: 'proxy', domains: ['app.contoh.com'], target: '127.0.0.1:3000', spa: false, paths: [] };
+  const first = siteConfig(site);
+  const edited = first.replace('server_name app.contoh.com;', 'server_name app.contoh.com;\n    client_max_body_size 20m;');
+  const next = withSite(edited, { ...site, paths: routeLines('/api = 4000\n/ws/ ke 10.0.0.2:9000') });
+  assert.match(next, /client_max_body_size 20m;/);
+  assert.match(next, /location \^~ \/api\/ \{\n        proxy_pass http:\/\/127\.0\.0\.1:4000\/;/);
+  assert.match(next, /location \^~ \/ws\/ \{\n        proxy_pass http:\/\/10\.0\.0\.2:9000\/;/);
+  const secure = withCert(next, '/etc/nginx/ssl/app.contoh.com', site.domains);
+  assert.match(secure, /listen 443 ssl;/);
+  assert.match(secure, /return 301 https:/);
+  assert.match(secure, /client_max_body_size 20m;/);
+  assert.equal(withCert(secure, '/tmp/baru', site.domains).match(/ssl_certificate \/tmp\/baru\.crt;/g).length, 1);
+  assert.throws(() => routeLines('/api'), /belum benar/);
+  assert.throws(() => routeLines('api = 4000'), /diawali/);
+  assert.throws(() => routeLines('/a = 4000\n/a = 5000'), /dua kali/);
+  assert.throws(() => routeLines('/a;x = 4000'), /diawali/);
+});
+
+test('cek otomatis: aturan sebelum build sendiri', () => {
+  const app = { dir: '/var/www/a', id: 'abc' };
+  const saved = { method: 'pm2', name: 'a', install: 'npm ci', build: 'npm run build', start: 'npm start', port: '' };
+  const action = (cfg, deployed) => autoInfo(app, cfg, { auto: '', status: '', token: '', dockerOk: true, deployed }).actions[0];
+  assert.throws(() => action(null, false).run({ mode: 'deploy', every: '5' }), /halaman Deploy/);
+  assert.throws(() => action(saved, false).run({ mode: 'deploy', every: '5' }), /Deploy sekali/);
+  assert.throws(() => action({ ...saved, build: 'npx prisma migrate deploy' }, true).run({ mode: 'deploy', every: '5' }), /migrasi/);
+  assert.ok(action(saved, true).run({ mode: 'deploy', every: '5' }).script.includes('crontab'));
+  assert.ok(action(null, false).run({ mode: 'notify', every: '60' }).script.includes('0 * * * *'));
+});
+
+test('kabar git, file yang bisa diedit, dan isi base64', () => {
+  assert.equal(gitHead('main...origin/main [ahead 1, behind 2]'), 'main, tertinggal 2 commit dari origin/main, 1 commit belum di-push');
+  assert.equal(gitHead('main'), 'main, belum terhubung ke remote');
+  assert.equal(canEdit({ name: 'a.sql.gz', size: 10 }), false);
+  assert.equal(canEdit({ name: '.env', size: 10 }), true);
+  assert.equal(canEdit({ name: 'besar.log', size: 10_000_000 }), false);
+  const text = 'server { # halo é 🚀 }\n';
+  assert.equal(fromBase64(Buffer.from(text).toString('base64')), text);
 });

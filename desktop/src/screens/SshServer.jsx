@@ -160,7 +160,7 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
   const load = useCallback(async (now = params) => {
     setProblem(null);
     try {
-      const token = id === 'git' ? (await ssh({ op: 'secret', session, name: 'github' })).value : '';
+      const token = panel.token ? (await ssh({ op: 'secret', session, name: 'github' })).value : '';
       const ctx = { profile, info, others, token, params: now };
       const r = await runScript(ssh, session, panel.load(ctx), { root: panel.root, sudo: sudo.current, timeout: 60_000 });
       if (r.needSudo) return setNeedSudo({ wrong: r.wrong, retry: () => load(now) });
@@ -243,6 +243,7 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
                 </View>
                 {row.hint ? <T numberOfLines={3} style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>{row.hint}</T> : null}
               </View>
+              {row.main && row.actions?.length > 1 ? <Button title={row.main} disabled={Boolean(busy)} onPress={() => start(row.actions.find((a) => a.label === row.main), row)} /> : null}
               {row.actions?.length === 1 ? <TextButton title={row.actions[0].label} disabled={Boolean(busy)} onPress={() => start(row.actions[0], row)} />
                 : row.actions?.length ? <TextButton title="Kelola" disabled={Boolean(busy)} onPress={() => setPick(row)} /> : null}
             </View>

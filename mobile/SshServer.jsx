@@ -226,7 +226,7 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
   const load = useCallback(async (now = params) => {
     setProblem(null);
     try {
-      const token = id === 'git' ? (await ssh({ op: 'secret', session, name: 'github' })).value : '';
+      const token = panel.token ? (await ssh({ op: 'secret', session, name: 'github' })).value : '';
       const ctx = { profile, info, others, token, params: now };
       const r = await runScript(ssh, session, panel.load(ctx), { root: panel.root, sudo: sudo.current, timeout: 60_000 });
       if (r.needSudo) return setNeedSudo({ wrong: r.wrong, retry: () => load(now) });
@@ -283,7 +283,8 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
                 {section.rows.length === 0 ? <Text style={[s.hintSmall, s.listNote]}>{section.empty}</Text> : null}
                 {section.rows.map((row, n) => (
                   <Row key={row.key} first={!n} icon={row.icon} title={row.badge ? `${row.title} · ${row.badge}` : row.title} hint={row.hint || undefined}
-                    onPress={row.actions?.length ? () => setPick(row) : undefined} />
+                    onPress={row.actions?.length ? () => setPick(row) : undefined}
+                    right={row.main && row.actions?.length > 1 && !busy ? <Act title={row.main} onPress={() => start(row.actions.find((a) => a.label === row.main), row)} /> : undefined} />
                 ))}
               </Card>
             ) : null}

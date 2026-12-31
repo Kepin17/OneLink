@@ -2,8 +2,11 @@
 // Semuanya berupa skrip bash yang disusun di sini, jadi laptop dan HP memakai logika yang sama dan cukup menjalankan 'exec'.
 // Isian pengguna selalu diperiksa dan dikutip (q) sebelum masuk skrip. Skrip dikirim lewat stdin, jadi rahasia tidak tampil di daftar proses.
 
-export const q = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
+import { NODE_PATH, fromBase64, gitHead, must, oneLine, path, port, q, rows, withToken } from './shell.js';
+import { nginx, services, deploy, AUTO_LOAD, autoInfo } from './web.js';
 
+export { q };
+export { gitHead };
 const END = 'OL_SELESAI_SKRIP';
 
 /**
@@ -36,17 +39,8 @@ export async function runScript(ssh, session, script, { root, sudo, timeout } = 
   return { text: r.text };
 }
 
-const rows = (text, tag) => text.split('\n').filter((l) => l.startsWith(`${tag}\t`)).map((l) => l.split('\t').slice(1));
-const must = (ok, message) => { if (!ok) throw new Error(message); };
 const USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 const DBNAME = /^[A-Za-z0-9_$-]{1,63}$/;
-const oneLine = (v) => !/[\r\n\t\0]/.test(v);
-const port = (v) => { must(/^\d{1,5}$/.test(String(v).trim()) && +v >= 1 && +v <= 65535, 'Port harus angka 1 sampai 65535.'); return Number(v); };
-const path = (v, what = 'Jalur') => {
-  const p = String(v ?? '').trim().replace(/(?!^)\/+$/, '');
-  must(p.startsWith('/') && oneLine(p) && p !== '/' && !p.split('/').includes('..'), `${what} harus jalur lengkap, mis. /var/www/app.`);
-  return p;
-};
 
 // ---------- Beranda server ----------
 
@@ -56,17 +50,19 @@ export const PROBE = `
 printf 'os\\t%s\\n' "\${PRETTY_NAME:-$(uname -sr)}"
 printf 'me\\t%s\\t%s\\n' "$(id -un)" "$(id -u)"
 printf 'host\\t%s\\n' "$(hostname)"
-for c in mysql psql mongodump redis-cli sqlite3 docker git ufw sshd nginx apache2; do
+${NODE_PATH}
+for c in mysql psql mongodump redis-cli sqlite3 docker git ufw sshd nginx apache2 node pm2; do
   if command -v $c >/dev/null 2>&1 || [ -x /usr/sbin/$c ]; then printf 'has\\t%s\\n' $c; fi
 done
 if command -v git >/dev/null 2>&1; then
   printf 'repos\\t%s\\n' "$(find "$HOME" /var/www /srv /opt -maxdepth 4 -type d -name .git 2>/dev/null | sort -u | wc -l)"
 fi
+printf 'updates\\t%s\\n' "$(cat "$HOME"/.onelink/auto/*.status /var/lib/onelink-auto/*.status 2>/dev/null | grep -cE '^(baru|tahan|gagal)' || true)"
 `;
 
 export function parseProbe(text) {
   const [me = 'user', uid = '1000'] = rows(text, 'me')[0] ?? [];
-  return { os: rows(text, 'os')[0]?.[0] ?? 'Linux', host: rows(text, 'host')[0]?.[0] ?? '', user: me, root: uid === '0', has: new Set(rows(text, 'has').map((r) => r[0])), repos: Number(rows(text, 'repos')[0]?.[0]) || 0 };
+  return { os: rows(text, 'os')[0]?.[0] ?? 'Linux', host: rows(text, 'host')[0]?.[0] ?? '', user: me, root: uid === '0', has: new Set(rows(text, 'has').map((r) => r[0])), repos: Number(rows(text, 'repos')[0]?.[0]) || 0, updates: Number(rows(text, 'updates')[0]?.[0]) || 0 };
 }
 
 const ENGINES = { mysql: 'MySQL', psql: 'PostgreSQL', mongodump: 'MongoDB', 'redis-cli': 'Redis', sqlite3: 'SQLite', docker: 'Docker' };
@@ -78,9 +74,12 @@ export function tiles(info) {
     ['terminal', 'terminal', 'Terminal', 'Ketik perintah sendiri'],
     ['files', 'folder', 'File Manager', 'Lihat, edit, unggah, unduh'],
     ['stats', 'chart', 'Pantau', 'CPU, RAM, dan disk'],
+    ['git', 'node', 'pm2', 'docker'].some((c) => info.has.has(c)) && ['deploy', 'bolt', 'Deploy', 'Tarik, build, jalankan'],
+    ['nginx', 'wifi', 'Domain dan SSL', info.has.has('nginx') ? 'Nginx' : 'Pasang Nginx'],
+    ['services', 'settings', 'Layanan', 'PM2, Docker, sistem'],
     ['ports', 'link', 'Port', 'Port terpakai dan aplikasinya'],
     ['backup', 'archive', 'Backup', found.length ? found.join(', ') : 'Folder dan repo'],
-    info.has.has('git') && ['git', 'cloud', 'Git', info.repos ? `${info.repos} repo ditemukan` : 'Clone dari GitHub'],
+    info.has.has('git') && ['git', 'cloud', 'Git', info.updates ? `${info.updates} repo perlu dilihat` : info.repos ? `${info.repos} repo ditemukan` : 'Clone dari GitHub'],
     ['users', 'user', 'Pengguna', 'Tambah user dan kunci SSH'],
     info.has.has('sshd') && ['sshd', 'lock', 'Pengaturan SSH', 'Port dan cara masuk'],
     info.has.has('ufw') && ['ufw', 'power', 'Firewall', 'UFW'],
@@ -280,68 +279,63 @@ printf 'port\\t%s\\n' ${q(profile.port)}
 
 // ---------- Git ----------
 
-/** Token GitHub hanya dipakai untuk perintah ini, lewat variabel lingkungan; tidak ditulis ke disk server. */
-const withToken = (token, script) => {
-  const t = String(token ?? '').trim();
-  if (!t) return `export GIT_TERMINAL_PROMPT=0\nG() { git "$@"; }\n${script}`;
-  must(/^[A-Za-z0-9_]+$/.test(t), 'Token GitHub tidak dikenali.');
-  return `export GIT_TERMINAL_PROMPT=0 OL_GH=${q(t)}
-G() { git -c credential.helper= -c 'credential.https://github.com.helper=!f() { test "$1" = get && echo username=x-access-token && echo "password=$OL_GH"; }; f' "$@"; }
-${script}`;
-};
-
-/** "main...origin/main [ahead 1, behind 2]" menjadi kalimat biasa. */
-export function gitHead(head) {
-  const [, name, remote, state = ''] = head.match(/^(.*?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$/) ?? [];
-  if (!name) return head;
-  if (name.startsWith('No commits yet on ')) return `${name.slice(18)}, belum ada commit`;
-  if (!remote) return `${name}, belum terhubung ke remote`;
-  if (state === 'gone') return `${name}, branch ${remote} sudah tidak ada`;
-  const behind = state.match(/behind (\d+)/)?.[1];
-  const ahead = state.match(/ahead (\d+)/)?.[1];
-  const parts = [behind && `tertinggal ${behind} commit dari ${remote}`, ahead && `${ahead} commit belum di-push`].filter(Boolean);
-  return `${name}, ${parts.length ? parts.join(', ') : `sama dengan ${remote}`}`;
-}
-
 const git = {
   title: 'Git',
   root: false,
+  token: true,
   load: () => `find "$HOME" /var/www /srv /opt -maxdepth 4 -type d -name .git 2>/dev/null | sort -u | head -n 40 | while read -r g; do
   d="\${g%/.git}"
   head="$(git -C "$d" status --porcelain=v1 -b 2>/dev/null | head -n1 | sed 's/^## //')" || true
   n="$(git -C "$d" status --porcelain=v1 2>/dev/null | wc -l)" || n=0
   url="$(git -C "$d" remote get-url origin 2>/dev/null | sed -E 's#//[^/@]*@#//#')" || url=''
   br="$(git -C "$d" branch --format='%(refname:short)' 2>/dev/null | head -n 30 | tr '\\n' ' ')" || br=''
-  printf 'repo\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$head" "$n" "$url" "$br"
-done || true`,
-  view(text, { token }) {
+  id="$(printf '%s' "$d" | sha1sum | cut -c1-16)"
+  cfg=''; if [ -f "$HOME/.onelink/deploy/$id.json" ]; then cfg="$(base64 -w0 < "$HOME/.onelink/deploy/$id.json")"; fi
+  ${AUTO_LOAD}
+  printf 'repo\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$head" "$n" "$url" "$br" "$id" "$cfg" "$auto" "$st" "$ok"
+done || true
+if docker info >/dev/null 2>&1; then printf 'dockerok\\tyes\\n'; fi`,
+  view(text, { token, info }) {
     const run = (dir, command, done, timeout) => ({ script: withToken(token, `cd ${q(dir)}\n${command} 2>&1`), done, show: true, timeout: timeout ?? 120_000 });
     return {
       note: token ? '' : 'Untuk repo pribadi, simpan token GitHub dulu. Token disimpan terkunci di perangkat ini, bukan di server.',
       sections: [{
-        rows: rows(text, 'repo').map(([dir, head = '', changed = '0', url = '', branches = '']) => ({
-          key: dir, icon: 'folder', title: dir.split('/').pop(), badge: Number(changed) ? `${changed} berubah` : '',
-          hint: `${gitHead(head)}\n${dir}${url ? `\n${url}` : ''}`,
+        rows: rows(text, 'repo').map(([dir, head = '', changed = '0', url = '', branches = '', id = '', cfg = '', auto = '', status = '', ok = '']) => {
+          let saved = null;
+          try { saved = cfg ? JSON.parse(fromBase64(cfg)) : null; } catch {}
+          const watch = url && id ? autoInfo({ dir, id }, saved, { auto, status, token: String(token ?? '').trim(), dockerOk: rows(text, 'dockerok').length > 0, deployed: ok === 'yes' }) : { actions: [], badge: '', line: '' };
+          return {
+          key: dir, icon: 'folder', title: dir.split('/').pop(), badge: watch.badge || (Number(changed) ? `${changed} berubah` : ''),
+          hint: `${gitHead(head)}\n${dir}${url ? `\n${url}` : ''}${watch.line ? `\n${watch.line}` : ''}`,
           actions: [
             { label: 'Pull', run: () => run(dir, 'G pull --ff-only', 'Pull selesai') },
             { label: 'Push', confirm: `Commit di ${dir} dikirim ke ${url || 'remote'}.`, run: () => run(dir, 'G push', 'Push selesai') },
             { label: 'Commit semua', fields: [{ key: 'message', label: 'Pesan commit' }], run: (v) => { must(v.message?.trim(), 'Isi pesan commit.'); return run(dir, `git add -A\ngit commit -m ${q(v.message.trim())}`, 'Commit dibuat'); } },
             { label: 'Lihat perubahan', run: () => run(dir, 'git status --short | head -n 100\necho\ngit log --oneline -n 15', '') },
             branches.trim().includes(' ') && { label: 'Ganti branch', fields: [{ key: 'branch', label: 'Branch', type: 'select', value: head.split('...')[0], options: branches.trim().split(' ').map((b) => [b, b]) }], run: (v) => run(dir, `git switch ${q(v.branch)}`, 'Branch diganti') },
+            ...watch.actions,
           ].filter(Boolean),
-        })),
+          };
+        }),
         empty: 'Belum ada repo di server ini.',
         actions: [
           {
             label: 'Clone dari GitHub', kind: 'primary',
-            fields: [{ key: 'repo', label: 'Repo', placeholder: 'pemilik/nama atau URL https' }, { key: 'dir', label: 'Folder tujuan (boleh kosong)', optional: true, placeholder: '/var/www/nama' }],
+            fields: [{ key: 'repo', label: 'Repo', placeholder: 'pemilik/nama atau URL https' }, { key: 'dir', label: 'Taruh di folder (kosong berarti folder home)', optional: true, placeholder: '/var/www/nama' }],
             run: (v) => {
               const repo = String(v.repo ?? '').trim();
               const url = /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${repo}.git` : repo;
               must(/^(https:\/\/|git@)[\w./:@~-]+$/.test(url), 'Isi pemilik/nama atau URL repo.');
               const name = url.replace(/\.git$/, '').split('/').pop();
-              const dir = v.dir?.trim() ? q(path(v.dir, 'Folder tujuan')) : `"$HOME"/${q(name)}`;
-              return { script: withToken(token, `G clone ${q(url)} ${dir} 2>&1`), done: 'Repo di-clone', show: true, timeout: 600_000 };
+              const chosen = v.dir?.trim() ? path(v.dir, 'Folder tujuan') : '';
+              const dir = chosen ? q(chosen) : `"$OL_HOME"/${q(name)}`;
+              // Di luar folder home (mis. /var/www) foldernya perlu dibuatkan dengan sudo, lalu jadi milik pengguna login
+              const root = Boolean(chosen) && !chosen.startsWith(`/home/${info?.user}/`);
+              const prepare = root ? `[ -z "$(ls -A ${dir} 2>/dev/null)" ] || { echo 'Folder tujuan sudah berisi.'; exit 1; }
+MADE=; [ -d ${dir} ] || MADE=1
+install -d -o "$OL_USER" -g "$(id -gn "$OL_USER")" ${dir}
+` : '';
+              return { root, script: withToken(token, `${prepare}G clone ${q(url)} ${dir} 2>&1${root ? ` || { [ -z "$MADE" ] || rmdir ${dir} 2>/dev/null; exit 1; }` : ''}`), done: 'Repo di-clone', show: true, timeout: 600_000 };
             },
           },
           { label: token ? 'Ganti token GitHub' : 'Simpan token GitHub', fields: [{ key: 'token', label: 'Token GitHub (kosongkan untuk menghapus)', type: 'password', optional: true }], run: (v) => ({ secret: 'github', value: v.token?.trim() ?? '', done: 'Token disimpan' }) },
@@ -592,7 +586,7 @@ printf 'port\\t%s\\n' ${q(profile.port)}
   },
 };
 
-export const PANELS = { ports, users, sshd, ufw, git, backup };
+export const PANELS = { deploy, nginx, services, ports, users, sshd, ufw, git, backup };
 
 // ---------- Menjalankan satu aksi ----------
 
@@ -643,6 +637,10 @@ export async function perform(ssh, session, job, { sudo, connectOther, label = '
     } catch {
       return { message: 'Login ulang gagal, jadi pengaturan lama kembali sendiri dalam 90 detik.', bad: true };
     }
+  }
+  if (job.failMark && text.includes(job.failMark)) {
+    record(ssh, session, `${label}: gagal`);
+    return { message: `${label || 'Aksi'} gagal. Lihat keluarannya.`, bad: true, output: text.replace(`${job.failMark}\n`, '').trim() };
   }
   if (job.done) record(ssh, session, label || job.done);
   return { message: job.guard ? `${job.done}. Login ulang berhasil.` : job.done, output: job.show ? text.trim() : '' };
