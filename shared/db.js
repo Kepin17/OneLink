@@ -96,7 +96,7 @@ export const database = {
     const { engine, db } = params;
     if (!engine) {
       return `for c in mysql mariadb psql mongosh redis-cli sqlite3 docker; do if command -v $c >/dev/null 2>&1; then printf 'has\\t%s\\n' $c; fi; done
-if docker ps >/dev/null 2>&1; then docker ps --format '{{.Names}}\\t{{.Image}}' | grep -Ei '(mysql|mariadb|postgres|mongo|redis)' | sed 's/^/box\\t/' || true; fi
+if docker ps >/dev/null 2>&1; then docker ps --format '{{.Names}}\\t{{.Image}}' | grep -Ei '(mysql|mariadb|postgres|mongo|redis)' | sed 's/^/box\\t/' || true; elif command -v docker >/dev/null 2>&1; then printf 'nodocker\\tyes\\n'; fi
 if command -v sqlite3 >/dev/null 2>&1; then
   find "$HOME" /var/www /srv /opt -maxdepth 4 \\( -name node_modules -o -name '.?*' \\) -prune -o -type f \\( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \\) -print 2>/dev/null | head -n 30 | while IFS= read -r f; do
     if [ "$(head -c 15 "$f" 2>/dev/null)" = 'SQLite format 3' ]; then printf 'file\\t%s\\n' "$f"; fi
@@ -171,7 +171,7 @@ printf '%s\\n' "$OUT" | sed 's/^/item\\t/'`;
         actions: [{ label: 'Buka', run: () => go({ engine: 'sqlite', db: file }) }],
       }));
       return {
-        note: 'Masuk dengan user database, bukan user server. Kata sandinya hanya disimpan kalau kamu minta, terkunci di perangkat ini.',
+        note: `Masuk dengan user database, bukan user server. Kata sandinya hanya disimpan kalau kamu minta, terkunci di perangkat ini.${rows(text, 'nodocker').length ? ' Container Docker tidak terlihat karena user ini bukan anggota grup docker.' : ''}`,
         sections: [{ rows: [...list, ...files], empty: 'Belum ada klien database di server ini (mysql, psql, mongosh, redis-cli, sqlite3) atau container database.' }],
       };
     }
