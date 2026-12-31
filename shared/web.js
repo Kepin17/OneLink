@@ -189,7 +189,7 @@ done || true`,
       const proc = run.method === 'pm2' ? apps.find((a) => a.name === run.name) : null;
       const job = (script, done) => ({ script, root, done, show: true, failMark: FAIL, timeout: 3_600_000 });
       const setup = {
-        label: 'Atur deploy',
+        label: 'Atur deploy', submit: 'Simpan',
         fields: [
           { key: 'method', label: 'Dijalankan dengan', type: 'select', value: run.method, options: Object.entries(METHODS) },
           { key: 'name', label: 'Nama aplikasi', value: run.name },
@@ -233,7 +233,8 @@ touch ${STORE}/${id}.changed`;
       const state = !cfg ? '' : run.method !== 'pm2' ? 'siap' : !proc ? 'belum jalan' : proc.status === 'online' ? 'jalan' : 'mati';
       return {
         key: dir, icon: 'folder', title: folder, badge: watch.badge || state, main: main.label,
-        hint: `${found.tech}, ${METHODS[run.method]}${head ? `, ${gitHead(head)}` : ''}\n${dir}${commit ? `\n${commit}` : ''}${watch.line ? `\n${watch.line}` : ''}`,
+        hint: [[...new Set([found.tech, METHODS[run.method]])].join(', '), head && gitHead(head), watch.line].filter(Boolean).join('\n'),
+        more: [dir, commit].filter(Boolean).join('\n'),
         actions,
       };
     });
@@ -378,7 +379,7 @@ export function autoInfo(app, saved, { auto, status, token, dockerOk, deployed }
   ].filter(Boolean);
   const actions = [
     {
-      label: 'Cek otomatis',
+      label: 'Cek otomatis', submit: 'Simpan',
       fields,
       ask: (v) => (v.mode === 'deploy' ? 'Tiap ada commit baru, server mencoba build di salinan terpisah, lalu memasang dan restart sendiri tanpa ditanya. Siapa pun yang bisa push ke branch ini ikut bisa menjalankan kode di server.' : undefined),
       run: (v) => {
@@ -400,7 +401,7 @@ export function autoInfo(app, saved, { auto, status, token, dockerOk, deployed }
   return {
     actions,
     badge: { baru: 'ada update', tahan: 'update ditahan', gagal: 'cek gagal' }[code] ?? '',
-    line: on ? `Cek otomatis ${EVERY[now.every]}: ${AUTO_MODES[now.mode]}. ${message ? `${message.trim()} (${time})` : 'Menunggu cek pertama.'}` : '',
+    line: on ? `Otomatis tiap ${EVERY[now.every]}: ${message ? `${message.trim()} (${time})` : 'menunggu cek pertama'}` : '',
   };
 }
 
@@ -569,7 +570,7 @@ fi`,
       const target = site ? [site.target, ...(site.paths ?? []).map((r) => `${r.path} ke ${r.target}`)].join(', ') : conf.match(/^\s*proxy_pass\s+([^;]+);/m)?.[1] ?? conf.match(/^\s*root\s+([^;]+);/m)?.[1] ?? '';
       const ssl = /^\s*ssl_certificate\s/m.test(conf);
       const end = until ? new Date(until) : null;
-      const expires = end && !Number.isNaN(end.getTime()) ? `, SSL sampai ${end.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][end.getMonth()]} ${end.getFullYear()}` : '';
+      const expires = end && !Number.isNaN(end.getTime()) ? `SSL sampai ${end.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][end.getMonth()]} ${end.getFullYear()}` : '';
       // Kalau file di server sudah berubah sejak dibaca, jangan ditimpa
       const unchanged = `[ "$(base64 -w0 < "$F")" = ${q(content)} ] || { echo 'File sudah berubah di server. Muat ulang dulu.'; exit 1; }`;
       const rewrite = (next, done, how = writeSite) => ({ root: true, done, script: changeSite(file, link, `${unchanged}\n${how(next)}`) });
@@ -578,7 +579,7 @@ fi`,
       const paths = site?.paths ?? [];
       const actions = [
         managed && {
-          label: 'Tambah jalur',
+          label: 'Tambah jalur', submit: 'Tambah',
           fields: [
             { key: 'path', label: 'Jalur di domain ini', placeholder: '/api' },
             { key: 'target', label: 'Teruskan ke: port atau IP:port', placeholder: '4000' },
@@ -590,12 +591,12 @@ fi`,
           },
         },
         managed && paths.length > 0 && {
-          label: 'Hapus jalur',
+          label: 'Hapus jalur', submit: 'Hapus',
           fields: [{ key: 'path', label: 'Jalur', type: 'select', value: paths[0].path, options: paths.map((r) => [r.path, r.path]) }],
           run: (v) => rewrite(withSite(conf, { ...site, paths: paths.filter((r) => r.path !== v.path) }), `Jalur ${v.path} dihapus`),
         },
         managed && {
-          label: 'Ubah tujuan',
+          label: 'Ubah tujuan', submit: 'Simpan',
           fields: [{ key: 'target', label: site.type === 'proxy' ? 'Port atau IP:port aplikasi' : 'Folder situs', value: site.target }],
           run: (v) => {
             const next = site.type === 'proxy' ? upstream(v.target) : path(v.target, 'Folder');
@@ -604,7 +605,7 @@ fi`,
           },
         },
         {
-          label: 'Edit file',
+          label: 'Edit file', submit: 'Simpan',
           fields: [{ key: 'content', label: file, type: 'area', rows: 18, value: conf }],
           run: (v) => {
             const next = String(v.content ?? '').replace(/\r\n/g, '\n');
@@ -613,7 +614,7 @@ fi`,
           },
         },
         !ssl && names.length > 0 && {
-          label: 'Pasang SSL gratis',
+          label: 'Pasang SSL gratis', submit: 'Pasang',
           fields: [
             { key: 'email', label: 'Email untuk Let’s Encrypt', placeholder: 'kamu@contoh.com' },
             { key: 'agree', label: 'Aku menyetujui ketentuan Let’s Encrypt (letsencrypt.org/repository)', type: 'switch' },
@@ -626,7 +627,7 @@ fi`,
           },
         },
         names.length > 0 && {
-          label: 'Sertifikat sendiri',
+          label: 'Sertifikat sendiri', submit: 'Pasang',
           fields: [
             { key: 'cert', label: 'Sertifikat (PEM), mis. Cloudflare Origin', type: 'area', rows: 6, placeholder: '-----BEGIN CERTIFICATE-----' },
             { key: 'key', label: 'Kunci privat sertifikat (PEM)', type: 'area', rows: 6, placeholder: '-----BEGIN PRIVATE KEY-----' },
@@ -658,14 +659,15 @@ rm -rf "$T"` };
       ].filter(Boolean);
       return {
         key: name, icon: ssl ? 'lock' : 'wifi', title: names[0] ?? name, badge: on !== 'yes' ? 'nonaktif' : ssl ? 'HTTPS' : 'HTTP',
-        hint: `${target ? `ke ${target}` : 'pengaturan sendiri'}${expires}\n${file}${site && !managed ? '\nSudah disunting sendiri, jadi jalurnya diatur lewat Edit file' : ''}`,
+        hint: [target ? `ke ${target}` : 'pengaturan sendiri', expires, site && !managed && 'Sudah disunting sendiri, jadi jalurnya diatur lewat Edit file'].filter(Boolean).join('\n'),
+        more: file,
         actions,
       };
     });
 
     const actions = [
       {
-        label: 'Tambah domain', kind: 'primary',
+        label: 'Tambah domain', kind: 'primary', submit: 'Tambah',
         fields: [
           { key: 'domain', label: 'Domain', placeholder: 'contoh.com www.contoh.com' },
           { key: 'type', label: 'Jenis', type: 'select', value: 'proxy', options: [['proxy', 'Ke aplikasi'], ['static', 'Situs statis']] },
@@ -729,7 +731,7 @@ fi`,
           const on = a.status === 'online';
           return {
             key: `pm2:${a.name}`, icon: 'bolt', title: a.name, badge: on ? 'jalan' : 'mati',
-            hint: `${on ? `Memakai ${Math.round(a.memory / 1048576)} MB` : `Status ${a.status}`}${a.restarts ? `, sudah ${a.restarts} kali restart` : ''}${a.cwd ? `\n${a.cwd}` : ''}`,
+            hint: `${on ? `Memakai ${Math.round(a.memory / 1048576)} MB` : ({ errored: 'Berhenti karena error', stopped: 'Dihentikan' })[a.status] ?? a.status}${a.restarts ? `, sudah ${a.restarts} kali restart` : ''}${a.cwd ? `\n${a.cwd}` : ''}`,
             actions: [
               on ? pm2('Restart', 'restart', `${a.name} dinyalakan ulang`) : pm2('Mulai', 'restart', `${a.name} dijalankan`),
               on && pm2('Hentikan', 'stop', `${a.name} dihentikan`, { kind: 'danger', confirm: `${a.name} berhenti sampai dimulai lagi.` }),

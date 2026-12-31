@@ -253,14 +253,15 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
       <View style={{ flexDirection: 'row' }}><TextButton title="Muat ulang" onPress={() => load()} /></View>
 
       {pick && (
-        <Dialog title={pick.title} width={360}>
+        <Dialog title={pick.title} width={400}>
+          {pick.more ? <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>{pick.more}</T> : null}
           <View style={{ gap: 8 }}>
             {pick.actions.map((a) => <Button key={a.label} kind={a.kind === 'danger' ? 'danger' : 'ghost'} title={a.label} onPress={() => start(a, pick)} />)}
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}><TextButton title="Tutup" onPress={() => setPick(null)} /></View>
         </Dialog>
       )}
-      {form && <FormDialog key={form.action.label} title={form.action.label} note={form.row?.title} error={form.error} onCancel={() => setForm(null)}
+      {form && <FormDialog key={form.action.label} title={form.action.label} submit={form.action.submit} note={form.row?.title} error={form.error} onCancel={() => setForm(null)}
         fields={form.action.fields.map((f) => (form.values ? { ...f, value: form.values[f.key] } : f))} onSubmit={(v) => submit(form.action, form.row, v)} />}
       {confirm && <ConfirmDialog title={`${confirm.action.label}?`} message={confirm.message} confirm="Lanjutkan" onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); execute(c.action, c.row, c.job); }} />}

@@ -301,11 +301,11 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
       {pick ? (
         <Sheet onClose={() => setPick(null)}>
           <Text style={s.heroTitle} numberOfLines={2}>{pick.title}</Text>
-          {pick.hint ? <Text style={s.hintSmall}>{pick.hint}</Text> : null}
+          {pick.hint || pick.more ? <Text style={s.hintSmall}>{[pick.hint, pick.more].filter(Boolean).join('\n')}</Text> : null}
           {pick.actions.map((a) => <Button key={a.label} kind={a.kind === 'danger' ? 'danger' : 'ghost'} title={a.label} onPress={busy ? undefined : () => start(a, pick)} />)}
         </Sheet>
       ) : null}
-      {form ? <FormSheet key={form.action.label} title={form.action.label} note={form.row?.title} error={form.error} onCancel={() => setForm(null)}
+      {form ? <FormSheet key={form.action.label} title={form.action.label} submit={form.action.submit} note={form.row?.title} error={form.error} onCancel={() => setForm(null)}
         fields={form.action.fields.map((f) => (form.values ? { ...f, value: form.values[f.key] } : f))} onSubmit={(v) => submit(form.action, form.row, v)} /> : null}
       {confirm ? <ConfirmSheet title={`${confirm.action.label}?`} message={confirm.message} onCancel={() => setConfirm(null)}
         onConfirm={() => { const x = confirm; setConfirm(null); execute(x.action, x.row, x.job); }} /> : null}
