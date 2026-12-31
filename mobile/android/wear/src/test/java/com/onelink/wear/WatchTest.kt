@@ -21,87 +21,35 @@ import kotlin.math.sin
  */
 private const val STEP = 20L // 50 bacaan per detik, sama dengan SlideService
 
-private class Hand(seed: Long) {
-  val r = Random(seed)
-  var at = 1000L
-  val out = ArrayList<FloatArray>()
-  val times = ArrayList<Long>()
-  fun add(x: Double, y: Double, z: Double) {
-    fun noise() = r.nextGaussian() * 0.12
-    out.add(floatArrayOf((x + noise()).toFloat(), (y + noise()).toFloat(), (z + noise()).toFloat())); times.add(at)
-    at += STEP + r.nextInt(5) - 2
+/** Gerakan tangan buatan, 50 bacaan per detik: besar percepatan = gravitasi ditambah dorongan naik turun. */
+private class Arm(seed: Long, val setup: Wave = Wave()) {
+  private val r = Random(seed)
+  private var at = 1000L
+  var got = 0; private set
+  private fun add(push: Double) {
+    if (setup.feed(at, 0.3f, 0.2f, (9.9 + push + r.nextGaussian() * 0.15).toFloat())) got++
+    at += STEP
   }
-  fun still(ms: Long) { repeat((ms / STEP).toInt()) { add(0.0, 0.0, 0.0) } }
-  /** Satu ayunan setengah gelombang sinus. off: bagian yang bocor ke sumbu lain. */
-  fun swing(ms: Int, x: Double, y: Double = 0.0, z: Double = 0.0) { val n = maxOf(2, (ms / STEP).toInt()); for (i in 0 until n) sin(PI * (i + 0.5) / n).let { add(x * it, y * it, z * it) } }
-  fun twist(times: Int, sign: Int, peak: Double, ms: Int = 160, gap: Long = 40, leak: Double = 0.2) = repeat(times) {
-    swing(ms, sign * peak, peak * leak * r.nextGaussian(), peak * leak * r.nextGaussian()); still(gap)
-    swing(ms, -sign * peak * (0.9 + 0.2 * r.nextDouble()), peak * leak * r.nextGaussian(), peak * leak * r.nextGaussian()); if (it < times - 1) still(gap)
-  }
-  fun read(t: Twist) = out.indices.mapNotNull { t.feed(times[it], out[it][0], out[it][1], out[it][2]) }
+  fun still(ms: Int) = apply { repeat((ms / STEP).toInt()) { add(0.0) } }
+  private fun half(ms: Int, peak: Double) { val n = maxOf(2, (ms / STEP).toInt()); for (i in 0 until n) add(peak * sin(PI * (i + 0.5) / n)) }
+  /** Satu gerakan naik lalu turun: dorong ke atas, rem, lalu sebaliknya. */
+  fun lift(times: Int, peak: Double = 6.0, ms: Int = 180) = apply { repeat(times) { half(ms, peak); half(ms, -peak); half(ms, -peak); half(ms, peak) } }
 }
 
-private val next = Twist.Move.NEXT
-private val previous = Twist.Move.PREVIOUS
-private fun one(seed: Long = 1, setup: Twist.Setup = Twist.Setup(), play: Hand.() -> Unit) = Hand(seed).run { still(800); play(); still(800); read(Twist(setup)) }
-
-/** Tangan orang yang sedang bicara: ayunan acak ke semua arah, ada jeda, kadang memutar pergelangan sekali. */
-private fun Hand.talk(minutes: Int) {
-  val end = at + minutes * 60_000L
-  while (at < end) when (r.nextInt(10)) {
-    0, 1 -> still(200L + r.nextInt(1800))
-    2 -> { val p = 4 + r.nextDouble() * 9; swing(120 + r.nextInt(120), p * sign(), p * 0.3 * r.nextGaussian(), p * 0.3 * r.nextGaussian()) } // telapak dibuka
-    3 -> { val p = 4 + r.nextDouble() * 8; val s = sign(); swing(150, s * p); still(30L + r.nextInt(300)); swing(150, -s * p) } // sekali putar bolak balik
-    4 -> repeat(2 + r.nextInt(6)) { val p = 3 + r.nextDouble() * 7; swing(100 + r.nextInt(150), p * 0.8 * r.nextGaussian(), p * sign(), p * 0.5 * r.nextGaussian()) } // ketukan tangan naik turun
-    5 -> repeat(3 + r.nextInt(8)) { val p = 2 + r.nextDouble() * 6; swing(80 + r.nextInt(120), p * (if (it % 2 == 0) 1 else -1), p * 0.6 * r.nextGaussian(), p * 0.6 * r.nextGaussian()) } // telapak goyang "kira kira"
-    6 -> { swing(500 + r.nextInt(500), 1.5 * sign(), 2.5 * sign(), 2.0 * sign()) } // menunjuk ke layar
-    7 -> { swing(350, 4.0 * sign(), 3.0 * sign(), 1.0); still(1500); swing(350, 3.0 * sign(), 3.0 * sign(), 1.0) } // melihat jam
-    else -> repeat(1 + r.nextInt(5)) { swing(150 + r.nextInt(350), 2.5 * r.nextGaussian(), 3.5 * r.nextGaussian(), 3.0 * r.nextGaussian()) }
-  }
-}
-private fun Hand.sign() = if (r.nextBoolean()) 1.0 else -1.0
+private fun hits(peak: Double = 6.0, times: Int = 2, ms: Int = 180) = Arm(1).still(800).lift(times, peak, ms).still(900).got
 
 private fun gestures() {
-  check(one { twist(2, -1, 9.0) } == listOf(next)) { "maju" }
-  check(one { twist(2, 1, 9.0) } == listOf(previous)) { "mundur" }
-  check(one { twist(1, -1, 10.0) }.isEmpty()) { "sekali putar" }
-  check(one { twist(3, -1, 9.0) }.isEmpty()) { "tiga kali putar" }
-  check(one { twist(2, -1, 2.8) }.isEmpty()) { "terlalu pelan" }
-  check(one { swing(400, 1.0, 4.0, 2.0); twist(2, -1, 9.0) }.isEmpty()) { "langsung dari gerakan lain" }
-  check(one { twist(2, -1, 9.0); swing(300, 0.5, 4.0, 3.0) }.isEmpty()) { "langsung disambung gerakan lain" }
-  check(one { twist(2, -1, 9.0); still(500); twist(2, -1, 9.0) } == listOf(next)) { "yang kedua masih dalam jeda" }
-  check(one { twist(2, -1, 9.0); still(1800); twist(2, 1, 9.0) } == listOf(next, previous)) { "setelah jeda" }
-  check(one { repeat(4) { swing(150, 1.0, 9.0 * (if (it % 2 == 0) 1 else -1), 1.0) } }.isEmpty()) { "melambai, bukan memutar" }
-  check(one(setup = Twist.Setup(level = 0)) { twist(2, -1, 5.2) }.isEmpty() && one(setup = Twist.Setup(level = 2)) { twist(2, -1, 5.2) } == listOf(next)) { "kepekaan" }
-
-  // Gerakan yang disengaja harus terbaca, dengan kekuatan dan kecepatan yang berbeda beda
-  val n = 600
-  var hit = 0; var wrong = 0
-  for (seed in 1L..n) {
-    val h = Hand(seed); val s = if (seed % 2 == 0L) -1 else 1
-    h.still(500 + h.r.nextInt(600).toLong()); h.twist(2, s, 7 + h.r.nextDouble() * 6, 120 + h.r.nextInt(100), 10L + h.r.nextInt(80), 0.22); h.still(700)
-    val got = h.read(Twist())
-    if (got == listOf(if (s < 0) next else previous)) hit++ else if (got.isNotEmpty()) wrong++
-  }
-  println("disengaja: $hit dari $n terbaca, $wrong salah arah")
-  check(hit >= n * 0.93 && wrong == 0)
-
-  // Bicara tanpa bermaksud mengganti slide
-  for (level in 0..2) {
-    var bad = 0; val hours = 5
-    for (seed in 1L..(hours * 4)) bad += Hand(seed + 5000).run { talk(15); read(Twist(Twist.Setup(level = level))) }.size
-    println("bicara $hours jam, kepekaan ${listOf("Rendah", "Sedang", "Tinggi")[level]}: $bad slide berganti sendiri")
-    check(bad <= listOf(3, 4, 6)[level])
-  }
-
-  // Kalibrasi mengikuti arah dan kekuatan pemakainya
-  val c = Calibration(); val h = Hand(9)
-  repeat(3) { h.still(1500); h.twist(2, 1, 6.5) }; h.still(800)
-  h.out.indices.forEach { c.feed(h.times[it], h.out[it][0], h.out[it][1], h.out[it][2]) }
-  check(c.done) { c.count }
-  val mine = c.result(1)
-  check(mine.out == 1 && mine.strength in 5f..8f) { mine }
-  check(one(setup = mine) { twist(2, 1, 6.5) } == listOf(next) && one(setup = mine) { twist(2, -1, 6.5) } == listOf(previous))
+  check(hits() == 1) { "dua kali naik turun" }
+  check(hits(times = 1) == 0) { "sekali saja" }
+  check(hits(times = 3) == 0) { "tiga kali" }
+  check(hits(times = 8) == 0) { "goyangan terus" }
+  check(hits(peak = 1.5) == 0) { "terlalu pelan" }
+  check(Arm(2).still(800).lift(2).still(1800).lift(2).still(900).got == 2) { "setelah jeda" }
+  var hit = 0
+  val r = Random(7)
+  for (seed in 1L..300) if (Arm(seed).still(800).lift(2, 4.5 + r.nextDouble() * 5, 150 + r.nextInt(120)).still(900).got == 1) hit++
+  println("disengaja: $hit dari 300 terbaca")
+  check(hit >= 285)
 }
 
 private fun pointer() {
@@ -120,10 +68,33 @@ private fun pointer() {
   check(p.at(30.0, 11.0).second < 0.35) // naik
   near(p.at(-60.0, 5.0), 1.0, 0.5) // jauh lewat tepi tertahan di tepi
   check(p.at(-50.0, 5.0).first < 0.8) // kembali sedikit langsung bergerak
-  p.center(); near(p.at(-50.0, -20.0), 0.5, 0.5)
+  p.at(-50.0, -20.0); p.center(); near(p.at(-50.0, -20.0), 0.5, 0.5) // arah yang sedang ditunjuk jadi tengah
   val right = Pointer(rightWrist = true) // di tangan kanan sumbu jam menuju siku
   near(right.at(180.0, 0.0), 0.5, 0.5)
   check(right.at(170.0, 0.0).first > 0.7 && right.at(180.0, -6.0).second < 0.35)
+  // Kalibrasi dua titik: pojok yang ditunjuk jadi tepi layar, tengahnya di antara keduanya
+  Pointer().run {
+    at(20.0, 10.0); val a = mark(); at(-20.0, -10.0); val b = mark()
+    check(fit(a, b)) { "kalibrasi ditolak" }
+    near(at(20.0, 10.0), 0.0, 0.0); near(at(0.0, 0.0), 0.5, 0.5); near(at(-10.0, -5.0), 0.75, 0.75)
+    check(!fit(b, a)) { "pojok terbalik harus ditolak" }
+  }
+  // Tangan diam yang gemetar sedikit: titik bergetar jauh lebih kecil daripada arah mentahnya
+  Pointer().run {
+    at(0.0, 0.0); val r = Random(4); var low = 1f; var high = 0f
+    repeat(100) { i -> val a = q(r.nextGaussian() * 0.3, 0.0, 0.0); val x = feed(a[0], a[1], a[2], a[3]).first; if (i > 20) { low = minOf(low, x); high = maxOf(high, x) } }
+    check(high - low < 0.02f) { "gemetar ${high - low}" }
+  }
+  // Ketukan di layar mengguncang tangan: yang ditandai arah sebelum guncangan
+  Pointer().run { at(10.0, 0.0); val before = mark(); repeat(6) { val a = q(14.0, 4.0, 0.0); feed(a[0], a[1], a[2], a[3]) }; check(abs(mark().first - before.first) < 0.005) { "guncangan ikut tertandai" } }
+  // Sesudah kalibrasi, menunjuk ke luar layar tidak menggeser titik tengah
+  Pointer().run { at(20.0, 10.0); val a = mark(); at(-20.0, -10.0); check(fit(a, mark())); at(0.0, -60.0); near(at(0.0, 0.0), 0.5, 0.5) }
+  // Arah jam terbaca mundur (tinggi terbalik): kalibrasi membetulkannya sendiri
+  Pointer(rightWrist = true).run {
+    at(20.0, 10.0); val a = mark(); at(-20.0, -10.0)
+    check(fit(a, mark()) && !rightWrist) { "arah mundur tidak dibetulkan" }
+    near(at(20.0, 10.0), 0.0, 0.0); near(at(-20.0, -10.0), 1.0, 1.0)
+  }
   near(Pointer().run { at(179.0, 0.0); at(181.0, 0.0) }, 0.45, 0.5) // melewati batas 180 derajat tidak melompat
 }
 

@@ -227,6 +227,18 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     }.start()
   }
 
+  /** Kamera yang dibuka jam: milik oneLink (Pro) atau bawaan HP. */
+  @ReactMethod
+  fun setWatchCameraPro(on: Boolean) { Store(context).watchPro = on }
+
+  /** Buka kamera Pro oneLink dari app, tanpa jam. */
+  @ReactMethod
+  fun openProCamera(promise: Promise) {
+    if (Build.VERSION.SDK_INT < 29) return promise.resolve(false)
+    context.startActivity(Intent(context, WatchCamera::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    promise.resolve(true)
+  }
+
   /** Buka Setelan Aksesibilitas untuk menyalakan kontrol dari laptop. */
   @ReactMethod
   fun openAccessibility() {
@@ -262,9 +274,26 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     }
   }
 
+  // ---------- Pembaruan app dari laptop (Update.kt) ----------
+
+  /** Periksa sekarang. Hasil false jika laptop tidak bisa ditanya. */
+  @ReactMethod
+  fun checkUpdate(promise: Promise) = remoteQueue.execute { promise.resolve(Update.check(context, true)) }
+
+  /** Unduh lalu pasang. Hasil: "permission" jika pemasangan dari app ini belum diizinkan. */
+  @ReactMethod
+  fun updateApp(promise: Promise) {
+    if (!Update.allowed(context)) return promise.resolve("permission")
+    Update.start(context)
+    promise.resolve("ok")
+  }
+
+  @ReactMethod
+  fun allowInstall() = Update.openPermission(context)
+
   /** Agent OneDesk di laptop: {do: list|chat|send|stop|answer|pick|plan, ...}. Hasil: JSON, atau {problem} jika gagal. */
   @ReactMethod
-  fun agent(request: String, promise: Promise) = remoteQueue.execute {
+  fun agent(request: String, promise: Promise) = agentQueue.execute {
     val ask = JSONObject(request)
     val reply = Agent.ask(context, ask)
     if (ask.has("id") && !reply.has("problem")) Agent.close(context, ask.optString("id"))
@@ -423,6 +452,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putString("link", if (!store.hasToken) "unpaired" else if (store.paused) "paused" else LinkWatch.state)
       // Mode Tanpa debug
       putString("mode", store.mode)
+      putString("update", Update.status())
       putString("open", MainActivity.open)
       MainActivity.open = null
       putString("lanName", store.lanName)
@@ -431,6 +461,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       putString("lanCode", LanLink.pairing?.code)
       putString("lanPairName", LanLink.pairing?.laptop?.name)
       putBoolean("touch", TouchService.enabled())
+      putBoolean("watchPro", store.watchPro)
       putBoolean("casting", CastService.running)
       // Fitur dari HP ke laptop
       putBoolean("autoShot", store.autoShot)
@@ -494,6 +525,8 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
 
   // Mode presentasi: satu antrean, supaya urutan slide dan gerakan laser tidak tertukar
   private val remoteQueue = Executors.newSingleThreadExecutor()
+  // Agent dan Ask AI punya antrean sendiri, supaya tidak menunggu di belakang pembacaan tab Remote
+  private val agentQueue = Executors.newSingleThreadExecutor()
 
   /** Kirim perintah presentasi ke laptop: next, prev, laser (x, y 0..1) atau laser-end. */
   @ReactMethod

@@ -39,6 +39,7 @@ object LinkWatch {
         running.set(false)
       }
       then?.invoke(state)
+      if (state == "connected") Update.background(app)
     }
   }
 

@@ -33,7 +33,18 @@ import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.view.ScaleGestureDetector
+import android.graphics.drawable.GradientDrawable
 import android.widget.TextView
+import android.widget.ImageView
+import android.content.ContentUris
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
 import com.onelink.watch.Words.tr
 import org.json.JSONObject
@@ -46,6 +57,8 @@ import java.util.Locale
  * Harus berupa layar yang terbuka, karena Android melarang kamera dipakai dari latar. Hasilnya masuk galeri (DCIM/oneLink).
  * Semua perubahan terjadi di thread utama; kamera memakai threadnya sendiri hanya untuk menerima gambar.
  */
+private const val YELLOW = 0xFFFFD60A.toInt()
+
 @RequiresApi(29)
 class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
   private val main = Handler(Looper.getMainLooper())
@@ -54,8 +67,16 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
   private lateinit var view: TextureView
   private lateinit var big: TextView
   private lateinit var line: TextView
+  private lateinit var controls: LinearLayout
+  private lateinit var top: FrameLayout
+  private lateinit var focus: View
+  private var tab = "iso" // kendali Pro yang penggarisnya sedang tampil
+  private var last: Uri? = null // hasil terakhir, untuk gambar kecil di kiri bawah
+  private var trigger: (() -> Unit)? = null // minta kamera memfokus sekali
 
   private var front = false
+  private val settings = ProCamera()
+  private var repeat: (() -> Unit)? = null // kirim ulang pratinjau setelah pengaturan berubah
   private var video = false
   private var delay = 0
   private var count = 0
@@ -80,14 +101,37 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     video = intent.getBooleanExtra("video", false); delay = intent.getIntExtra("delay", 0).coerceIn(0, 30)
     thread = HandlerThread("oneLink-kamera").also { it.start() }; back = Handler(thread.looper)
-    val dp = resources.displayMetrics.density
     val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
     view = TextureView(this).also { it.surfaceTextureListener = this }
-    root.addView(view, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+    root.addView(view, FrameLayout.LayoutParams(-1, -1, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
+    focus = View(this).apply { visibility = View.GONE; background = GradientDrawable().apply { setStroke(dp(2), YELLOW) } }
+    root.addView(focus, FrameLayout.LayoutParams(dp(72), dp(72)))
     big = label(140f).apply { visibility = View.GONE }
     root.addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-    line = label(15f).apply { setPadding((18 * dp).toInt(), (10 * dp).toInt(), (18 * dp).toInt(), (10 * dp).toInt()); setBackgroundColor(0x99000000.toInt()) }
-    root.addView(line, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+    top = FrameLayout(this).apply { setPadding(dp(12), dp(6), dp(12), dp(6)) }
+    root.addView(top, FrameLayout.LayoutParams(-1, dp(56), Gravity.TOP))
+    line = label(13f).apply { setPadding(dp(12), dp(4), dp(12), dp(4)) }
+    root.addView(line, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(60) })
+    controls = column().apply { setPadding(0, 0, 0, dp(16)) }
+    root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+    @Suppress("DEPRECATION")
+    root.setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, i.systemWindowInsetTop, 0, i.systemWindowInsetBottom); i }
+    // Di pratinjau: cubit untuk zoom, ketuk untuk fokus, geser ke samping untuk ganti mode
+    val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      override fun onScale(d: ScaleGestureDetector): Boolean { setZoom(settings.zoom.toDouble() * d.scaleFactor); return true }
+      override fun onScaleEnd(d: ScaleGestureDetector) = show()
+    })
+    val touch = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+      override fun onDown(e: MotionEvent) = true
+      override fun onSingleTapUp(e: MotionEvent): Boolean { focusAt(e.x, e.y); return true }
+      override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean {
+        if (a == null || kotlin.math.abs(b.x - a.x) < dp(60) || kotlin.math.abs(vx) < kotlin.math.abs(vy) * 1.5f) return false
+        val all = modes(); val to = all.indexOf(mode()) + if (b.x < a.x) 1 else -1
+        if (to in all.indices) pickMode(all[to])
+        return true
+      }
+    })
+    view.setOnTouchListener { _, e -> pinch.onTouchEvent(e); if (!pinch.isInProgress && e.pointerCount == 1) touch.onTouchEvent(e); true }
     setContentView(root)
     orientation = object : OrientationEventListener(this) { override fun onOrientationChanged(d: Int) { if (d != ORIENTATION_UNKNOWN) degrees = ((d + 45) / 90 * 90) % 360 } }
     val need = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -120,17 +164,21 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
 
   private fun end(reason: String?) { why = reason; finish() }
 
+  /** Jam pindah ke kamera bawaan HP: tutup tanpa mengabari jam bahwa kamera ditutup. */
+  fun leave() { if (now === this) now = null; finish() }
+
   // ---------- Perintah dari jam ----------
 
   fun command(j: JSONObject) { main.post {
     if (isDestroyed) return@post
     why = null
     when (j.optString("do")) {
-      "open" -> { video = j.optBoolean("video", video); delay = j.optInt("delay", delay).coerceIn(0, 30) }
+      "open" -> { video = j.optBoolean("video", video); delay = j.optInt("delay", delay).coerceIn(0, 30); if (video) settings.preset("Otomatis") }
+      "zoom" -> { setZoom(j.optDouble("value")) }
       "shoot" -> if (recorder == null && count == 0) { if (session == null) why = "Kamera belum siap" else if (delay == 0) fire() else { count = delay; tick() } }
       "stop" -> if (count > 0) stopCount() else if (recorder != null) stopVideo()
-      "flip" -> if (recorder == null && count == 0) { front = !front; start() }
-      "mode" -> if (recorder == null && count == 0) video = j.optBoolean("video")
+      "flip" -> if (recorder == null && count == 0) { front = !front; focus.visibility = View.GONE; start() }
+      "mode" -> pickMode(if (j.optBoolean("video")) "Video" else "Foto")
       "delay" -> if (count == 0) delay = j.optInt("value").coerceIn(0, 30)
       "close" -> return@post end(null)
     }
@@ -142,13 +190,197 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
   private fun stopCount() { main.removeCallbacks(second); count = 0; show() }
   private fun fire() { if (video) startVideo() else takePhoto(); show() }
 
+  // ---------- Kendali di layar HP ----------
+
+  private fun setZoom(value: Double) { settings.zoom(value); repeat?.invoke() }
+
+  private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+  private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+  private fun oval(fill: Int, ring: Int = 0) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill); if (ring != 0) setStroke(dp(4), ring) }
+
+  private fun button(text: String, size: Float, description: String, click: () -> Unit) = label(size).apply {
+    this.text = text; contentDescription = description; minWidth = dp(44); minHeight = dp(44); setOnClickListener { click() }
+  }
+
+  // ---------- Mode ----------
+
+  private fun modes() = listOf("Cepat", "Video", "Foto", "Malam", "Pro").filter { m ->
+    when (m) { "Cepat" -> "Gerak cepat" in settings.presets(); "Malam" -> "Malam" in settings.presets(); else -> true }
+  }
+
+  private fun mode() = if (video) "Video" else when (settings.preset) { "Gerak cepat" -> "Cepat"; "Malam" -> "Malam"; "Manual" -> "Pro"; else -> "Foto" }
+
+  private fun pickMode(m: String) {
+    if (recorder != null || count > 0) return
+    video = m == "Video"
+    settings.preset(when (m) { "Cepat" -> "Gerak cepat"; "Malam" -> "Malam"; "Pro" -> "Manual"; else -> "Otomatis" })
+    settings.point = null; focus.visibility = View.GONE
+    repeat?.invoke(); show()
+  }
+
+  private fun focusAt(x: Float, y: Float) {
+    if (session == null || view.width == 0 || view.height == 0) return
+    val nx = x / view.width; val ny = y / view.height
+    // Layar tegak, sensor terpasang menyamping; kamera depan juga dicerminkan di pratinjau
+    settings.point = if (sensor == 270) 1 - ny to 1 - nx else ny to 1 - nx
+    focus.visibility = View.VISIBLE; focus.x = view.x + x - dp(36); focus.y = view.y + y - dp(36)
+    focus.scaleX = 1.3f; focus.scaleY = 1.3f; focus.animate().scaleX(1f).scaleY(1f).duration = 180
+    repeat?.invoke(); trigger?.invoke()
+  }
+
+  // ---------- Susunan layar: atas (tutup, lampu, delay), bawah (zoom, Pro, mode, rana) ----------
+
+  private fun panel() {
+    if (!::controls.isInitialized) return
+    val busy = recorder != null || count > 0
+    top.removeAllViews()
+    top.addView(button("✕", 22f, tr("Tutup")) { end(null) }, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+    settings.lamp?.let { lamp -> top.addView(button("⚡ " + tr(lamp), 14f, tr("Lampu")) { settings.nextLamp(); repeat?.invoke(); show() }.apply { if (lamp != "Mati") setTextColor(YELLOW) },
+      FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)) }
+    top.addView(button(if (delay == 0) "⏱" else "⏱ $delay", 18f, tr("Delay")) { if (!busy) { delay = if (delay < 3) 3 else if (delay < 10) 10 else 0; show() } }.apply { if (delay > 0) setTextColor(YELLOW) },
+      FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
+
+    controls.removeAllViews()
+    zoomRow()
+    if (mode() == "Pro") proRows()
+    if (!busy) modeRow()
+    shutterRow(busy)
+  }
+
+  private fun zoomRow() {
+    val steps = settings.zoomSteps(); if (steps.isEmpty()) return
+    val near = steps.minByOrNull { kotlin.math.abs(it - settings.zoom) }
+    val row = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }
+    steps.forEach { z ->
+      val on = z == near
+      val shown = if (on) settings.zoom else z
+      val text = (if (shown % 1f == 0f) "%.0f".format(Locale.ROOT, shown) else "%.1f".format(Locale.ROOT, shown)) + if (on) "x" else ""
+      row.addView(button(text, 12f, "Zoom $text") { setZoom(z.toDouble()); show() }.apply { background = oval(0x99000000.toInt()); if (on) setTextColor(YELLOW) },
+        LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(5); marginEnd = dp(5) })
+    }
+    controls.addView(row)
+  }
+
+  /** Seperti Pro di Samsung: satu baris nilai, lalu penggaris geser untuk yang dipilih. */
+  private fun proRows() {
+    val rows = settings.rows().filter { it.key != "preset" && it.key != "lamp" }
+    val open = rows.firstOrNull { it.key == tab } ?: rows.firstOrNull() ?: return
+    tab = open.key
+    val names = mapOf("ev" to "EV", "iso" to "ISO", "shutter" to "Rana", "wb" to "WB", "focus" to "Fokus")
+    val panel = column().apply { setBackgroundColor(0xCC000000.toInt()); setPadding(0, dp(6), 0, dp(6)) }
+    val value = label(15f).apply { setTextColor(YELLOW) }
+    val cells = HashMap<String, TextView>()
+    fun say(r: ProCamera.Row, i: Int) {
+      val v = tr(r.labels[i]).let { if (it == tr("Otomatis")) "Auto" else it }
+      if (r.key == tab) value.text = "${names[r.key]} $v"
+      cells[r.key]?.text = "${names[r.key]}\n$v"
+    }
+    // Terang diurutkan dari gelap ke terang
+    val order = if (open.key == "ev") open.labels.indices.sortedBy { open.labels[it].toFloatOrNull() ?: 0f } else open.labels.indices.toList()
+    panel.addView(value)
+    panel.addView(Ruler(open.labels.size, order.indexOf(open.at), tr(open.name)) { i -> choose(open.key, order[i]); say(open, order[i]) }, LinearLayout.LayoutParams(-1, dp(36)))
+    val bar = LinearLayout(this)
+    rows.forEach { r ->
+      val cell = button("", 12f, tr(r.name)) { tab = r.key; show() }.apply { if (r.key == tab) setTextColor(YELLOW) }
+      cells[r.key] = cell
+      bar.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+    bar.addView(button("↺", 18f, tr("Atur ulang")) { settings.reset(); settings.point = null; focus.visibility = View.GONE; repeat?.invoke(); show() }, LinearLayout.LayoutParams(0, -2, 0.7f))
+    panel.addView(bar)
+    rows.forEach { say(it, it.at) }
+    controls.addView(panel)
+  }
+
+  private fun modeRow() {
+    val row = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
+    modes().forEach { m ->
+      row.addView(button(tr(m), 14f, tr(m)) { pickMode(m) }.apply { if (m == mode()) setTextColor(YELLOW); isSelected = m == mode() },
+        LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9); marginEnd = dp(9) })
+    }
+    controls.addView(row)
+  }
+
+  private fun shutterRow(busy: Boolean) {
+    val bar = FrameLayout(this).apply { setPadding(dp(28), dp(4), dp(28), 0) }
+    val shutter = View(this).apply {
+      background = if (recorder != null) GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.RED); setStroke(dp(4), Color.WHITE) }
+        else oval(if (video) Color.RED else Color.WHITE, 0x88FFFFFF.toInt())
+      contentDescription = tr(if (busy) "Berhenti" else if (video) "Mulai rekam" else "Ambil foto")
+      setOnClickListener { command(JSONObject().put("do", if (recorder != null || count > 0) "stop" else "shoot")) }
+    }
+    bar.addView(shutter, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
+    if (!busy) {
+      val thumb = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP; background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(0x33FFFFFF) }; clipToOutline = true
+        contentDescription = tr("Foto terakhir")
+        last?.let { uri -> runCatching { setImageBitmap(contentResolver.loadThumbnail(uri, Size(160, 160), null)) } }
+        setOnClickListener { last?.let { uri -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } } }
+      }
+      bar.addView(thumb, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.START or Gravity.CENTER_VERTICAL))
+      bar.addView(button("⟲", 24f, tr("Balik")) { command(JSONObject().put("do", "flip")) }.apply { background = oval(0x33FFFFFF) },
+        FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+    }
+    controls.addView(bar)
+  }
+
+  private fun choose(key: String, index: Int) { settings.pick(key, index); repeat?.invoke() }
+
+  /** Penggaris geser: nilai terpilih selalu di tengah, satu garis per nilai. */
+  private inner class Ruler(private val size: Int, private var at: Int, name: String, private val pick: (Int) -> Unit) : View(this@WatchCamera) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val step = dp(18).toFloat()
+    private var from = 0f
+    private var start = 0
+
+    init { contentDescription = name; isFocusable = true }
+
+    private fun move(i: Int) { val to = i.coerceIn(0, size - 1); if (to != at) { at = to; pick(to); invalidate() } }
+
+    override fun onDraw(c: Canvas) {
+      for (i in 0 until size) {
+        val x = width / 2f + (i - at) * step
+        paint.color = if (i == at) YELLOW else 0x99FFFFFF.toInt(); paint.strokeWidth = dp(if (i == at) 3 else 1).toFloat()
+        c.drawLine(x, height * (if (i == at) 0.1f else 0.3f), x, height * 0.85f, paint)
+      }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+      if (e.action == MotionEvent.ACTION_DOWN) { from = e.x; start = at; parent.requestDisallowInterceptTouchEvent(true) }
+      else if (e.action == MotionEvent.ACTION_MOVE) move(start + ((from - e.x) / step).toInt())
+      return true
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+      super.onInitializeAccessibilityNodeInfo(info)
+      info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD); info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+    }
+
+    override fun performAccessibilityAction(action: Int, args: Bundle?): Boolean = when (action) {
+      AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { move(at + 1); true }
+      AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { move(at - 1); true }
+      else -> super.performAccessibilityAction(action, args)
+    }
+  }
+
+  /** Tulisan kecil di atas pratinjau: hanya pesan atau lama rekaman. */
+  private fun status() {
+    val secs = if (recorder != null) (System.currentTimeMillis() - recordedAt) / 1000 else 0
+    val text = why?.let { tr(it) } ?: if (recorder != null) "%02d:%02d".format(secs / 60, secs % 60) else null
+    line.visibility = if (text == null) View.GONE else View.VISIBLE; line.text = text
+    line.setBackgroundColor(if (why == null) 0xCCD32F2F.toInt() else 0x99000000.toInt())
+  }
+
+  private val clock = object : Runnable { override fun run() { status(); if (recorder != null) main.postDelayed(this, 500) } }
+
   /** Tampilkan di HP dan kabarkan ke jam. */
   private fun show() {
     big.visibility = if (count > 0) View.VISIBLE else View.GONE; big.text = "$count"
-    val side = if (front) "Kamera depan" else "Kamera belakang"
-    line.text = why?.let { tr(it) } ?: if (recorder != null) tr("Merekam, hentikan dari jam") else tr("%s, dikendalikan dari jam", tr(side))
+    panel()
+    main.removeCallbacks(clock); clock.run()
     WatchHub.send(this, "cam") {
       put("state", if (session != null || recorder != null) "open" else "opening"); put("side", if (front) "front" else "back"); put("video", video); put("delay", delay); put("count", count)
+      settings.describe(this)
       put("recording", recorder != null); put("secs", if (recorder != null) (System.currentTimeMillis() - recordedAt) / 1000 else 0); put("shots", shots); put("flip", both()); put("why", why ?: JSONObject.NULL)
     }
   }
@@ -174,6 +406,10 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
       val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want } ?: manager.cameraIdList.first()
       val c = manager.getCameraCharacteristics(id)
       sensor = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+      settings.load(c)
+      focus.visibility = View.GONE
+      latest()
+      panel()
       val sizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
       val still = sizes.getOutputSizes(ImageFormat.JPEG).maxBy { it.width.toLong() * it.height }
       val seen = preview(sizes.getOutputSizes(SurfaceTexture::class.java).toList(), still)
@@ -222,10 +458,23 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
         override fun onConfigured(s: CameraCaptureSession) { main.post {
           if (mine != generation || camera !== d) return@post
           runCatching {
-            s.setRepeatingRequest(d.createCaptureRequest(template).apply {
-              targets(shown).forEach(::addTarget)
-              set(CaptureRequest.CONTROL_AF_MODE, if (video) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-            }.build(), null, back)
+            val send = {
+              s.setRepeatingRequest(d.createCaptureRequest(template).apply {
+                targets(shown).forEach(::addTarget)
+                set(CaptureRequest.CONTROL_AF_MODE, if (video) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                settings.apply(this, false)
+              }.build(), null, back)
+              Unit
+            }
+            send()
+            repeat = { runCatching { send() }.onFailure { why = "Pengaturan itu ditolak kamera"; status() } }
+            trigger = { runCatching {
+              s.capture(d.createCaptureRequest(template).apply {
+                targets(shown).forEach(::addTarget)
+                settings.apply(this, false)
+                set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+              }.build(), null, back)
+            } }
             session = s; ready()
           }.onFailure { why = "Kamera HP gagal dimulai" }
           show()
@@ -239,7 +488,7 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
 
   private fun close() {
     generation++
-    session = null
+    session = null; repeat = null; trigger = null
     runCatching { camera?.close() }; camera = null
     runCatching { photo?.close() }; photo = null
   }
@@ -253,6 +502,7 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
         set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
         set(CaptureRequest.JPEG_ORIENTATION, CamService.rotation(sensor, degrees, front))
         set(CaptureRequest.JPEG_QUALITY, 95.toByte())
+        settings.apply(this, true)
       }.build(), null, back)
       view.alpha = 0.3f; view.animate().alpha(1f).duration = 180
     }.onFailure { why = "Foto gagal diambil" }
@@ -270,6 +520,18 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
   private fun savePhoto(bytes: ByteArray) {
     val uri = fresh("jpg", "image/jpeg", MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
     runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }; done(uri) }.onFailure { contentResolver.delete(uri, null, null); throw it }
+    last = uri
+  }
+
+  /** Hasil terakhir buatan app ini di galeri, untuk gambar kecil. */
+  private fun latest() {
+    if (last != null) return
+    runCatching {
+      contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+        arrayOf(Environment.DIRECTORY_DCIM + "/oneLink%"), MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use {
+        if (it.moveToFirst()) last = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(0))
+      }
+    }
   }
 
   @Suppress("DEPRECATION")

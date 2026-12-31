@@ -26,7 +26,8 @@ object Ringer {
   fun start(context: Context) {
     val app = context.applicationContext
     main.post {
-      stop(app)
+      // Langsung, bukan stop(): stop() menunda dirinya, sehingga dering yang baru dinyalakan ikut dimatikan
+      halt(app)
       val audio = app.getSystemService(AudioManager::class.java)
       savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
       runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0) }
@@ -52,7 +53,11 @@ object Ringer {
 
   fun stop(context: Context) {
     val app = context.applicationContext
-    main.post {
+    main.post { halt(app) }
+  }
+
+  /** Hanya dari utas utama. */
+  private fun halt(app: Context) {
       main.removeCallbacksAndMessages(null)
       player?.run { runCatching { stop() }; release() }
       player = null
@@ -61,6 +66,5 @@ object Ringer {
         runCatching { app.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, v, 0) }
       }
       savedVolume = null
-    }
   }
 }

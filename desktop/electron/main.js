@@ -19,6 +19,7 @@ import { startBtLink } from './btlink.js';
 import { LAN_PORT, startLan } from './lan.js';
 import { createAgentNews } from './agentnews.js';
 import { createHandoff, createMove, micBusy, pickVideo } from './handoff.js';
+import { createUpdate } from './update.js';
 import { createFeatures } from './features.js';
 import * as OneDesk from './onedesk.js';
 import { BATTERY_FULL, BATTERY_LOW } from './health.js';
@@ -642,6 +643,7 @@ else {
       onAgent: (request) => {
         if (!freshPc(request)) throw new Error('Perintah kedaluwarsa. Pastikan jam HP dan laptop sama, lalu coba lagi.');
         if (request.to === 'video') return handoff.take(loadSettings().handoff);
+        if (request.to === 'update') return update.answer(request);
         return request.to === 'ask' ? OneDesk.askAi(request) : OneDesk.agent(request);
       },
       onCloudFile: (f) => OneDesk.cloudPut(f),
@@ -805,6 +807,11 @@ const LINK = {
   forget: async (id) => { const serial = dev.serialById(id); lockState = { held: true }; if (serial) setTimeout(() => { api.forget(serial).catch(() => {}); }, 400); },
 };
 let handoffPhones = '';
+// APK yang ditawarkan ke HP: yang ikut terpasang bersama app, atau hasil build terakhir saat pengembangan
+const update = app.isPackaged
+  ? createUpdate(path.join(process.resourcesPath, 'onelink.apk'), path.join(process.resourcesPath, 'onelink.json'))
+  : createUpdate(path.join(here, '../../mobile/android/app/build/outputs/apk/release/app-release.apk'),
+    path.join(here, '../../mobile/android/app/build/outputs/apk/release/output-metadata.json'));
 const handoff = createHandoff({ read: async () => pickVideo(await PC.playersNow()), pause: PC.pausePlayer, tell: tellPhones });
 const buds = createMove({
   bt: BT, meeting: () => PC.meeting(micBusy),

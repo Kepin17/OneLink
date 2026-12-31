@@ -28,6 +28,11 @@ class Store(context: Context) {
     get() = prefs.getString("lanId", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("lanId", it).apply() }
 
   /** Screenshot otomatis ke laptop (mati secara bawaan). */
+  /** Jam membuka kamera oneLink (Pro), bukan app Kamera bawaan. */
+  var watchPro: Boolean
+    get() = prefs.getBoolean("watchPro", false)
+    set(v) = prefs.edit().putBoolean("watchPro", v).apply()
+
   var autoShot: Boolean
     get() = prefs.getBoolean("autoShot", false)
     set(v) = prefs.edit().putBoolean("autoShot", v).apply()

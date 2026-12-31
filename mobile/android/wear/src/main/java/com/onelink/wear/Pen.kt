@@ -48,6 +48,9 @@ class Pen(private val context: Context, private val canvas: Canvas, val round: B
   fun frame(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int, width: Float) { line.color = soft(color); line.strokeWidth = thin(width); canvas.drawRoundRect(x, y, x + w, y + h, r, r, line) }
   fun stroke(d: String, color: Int, width: Float) { line.color = soft(color); line.strokeWidth = width; canvas.drawPath(svgPath(d), line) }
 
+  /** Bidang terisi, untuk bentuk yang berubah tiap bingkai (svgPath menyimpan tiap teksnya, jadi tidak dipakai di sini). */
+  fun shape(path: android.graphics.Path, color: Int) { fill.color = soft(color); canvas.drawPath(path, fill) }
+
   /** Busur di tepi, derajat searah jarum jam dari atas. */
   fun arc(from: Float, to: Float, color: Int, width: Float = 8f, r: Float = EDGE) {
     if (to <= from) return
@@ -58,7 +61,7 @@ class Pen(private val context: Context, private val canvas: Canvas, val round: B
   fun ring(color: Int, part: Float = 1f, width: Float = 8f) = arc(GAP, GAP + (360 - 2 * GAP) * part.coerceIn(0f, 1f), color, width)
 
   /** Gambar dengan titik nol dan ukuran sendiri. */
-  fun shifted(x: Float, y: Float, scale: Float, draw: () -> Unit) { canvas.save(); canvas.translate(x, y); canvas.scale(scale, scale); draw(); canvas.restore() }
+  fun shifted(x: Float, y: Float, scale: Float, scaleY: Float = scale, draw: () -> Unit) { canvas.save(); canvas.translate(x, y); canvas.scale(scale, scaleY); draw(); canvas.restore() }
 
   fun icon(name: String, x: Float, y: Float, size: Float, color: Int, width: Float = 1.7f) {
     canvas.save()

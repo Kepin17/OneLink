@@ -2,4 +2,6 @@
 <!-- Hanya file yang sedang dibuka atau dibagikan dari OneDesk Cloud (Cloud.kt) yang bisa dibaca app lain -->
 <paths>
     <cache-path name="cloud" path="cloud/" />
+    <!-- APK pembaruan dari laptop, hanya untuk pemasang Android (Update.kt) -->
+    <cache-path name="update" path="update/" />
 </paths>

@@ -144,6 +144,9 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
   override val every get() = 500L
   override val awake = true
 
+  private var zoomTo = 0.0 // zoom yang diminta lewat bezel, belum tentu sudah dijawab HP
+  private var zoomAt = 0L
+
   override fun start() { openedAt = now; send("cam") { put("do", "open").put("video", memory.video).put("delay", memory.delay) } }
   override fun stop() { if (host.isFinishing) send("cam") { put("do", "close") } }
 
@@ -178,7 +181,7 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
 
   private fun ready(p: Pen, c: JSONObject) {
     val video = c.optBoolean("video"); val delay = c.optInt("delay")
-    p.text(if (c.isNull("why")) side(c) else c.optString("why"), 240f, 92f, 25f, weight = 600, max = 340f)
+    p.text(if (now - zoomAt < 1500) zoomText(zoomTo) else if (c.isNull("why")) side(c) else c.optString("why"), 240f, 92f, 25f, weight = 600, max = 340f, own = now - zoomAt < 1500)
     p.hoop(240f, 226f, 77f, Pen.WHITE, 7f); p.circle(240f, 226f, 63f, if (video) Pen.RECORD else Pen.WHITE)
     p.tap(160f, 146f, 160f, 160f, if (video) "Mulai merekam" else "Ambil foto") { send("cam") { put("do", "shoot") } }
     if (c.optBoolean("flip", true)) { p.button(95f, 226f, 48f, "flip", "Balik kamera") { send("cam") { put("do", "flip") } }; p.text("Balik", 95f, 304f, 21f, Look.MUTED) }
@@ -193,6 +196,8 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
     val shots = c.optInt("shots")
     if (shots > 0) p.text(if (shots == 1) "1 tersimpan di HP" else tr("%s tersimpan di HP", shots), 240f, 430f, 20f, Look.MUTED, max = 240f)
   }
+
+  private fun zoomText(z: Double) = "%.1fx".format(java.util.Locale.ROOT, z)
 
   private fun mode(video: Boolean) { memory.video = video; send("cam") { put("do", "mode").put("video", video) } }
 
@@ -209,7 +214,20 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
   }
 
   private fun turn(by: Float) { val before = pick.toInt(); pick = (pick + by).coerceIn(0f, 30.4f); if (pick.toInt() != before) click(); host.refresh() }
-  override fun rotary(turn: Float): Boolean { if (picking) turn(turn); return picking }
+  /** Bezel: delay saat memilih delay, selain itu zoom (hanya di kamera oneLink). */
+  override fun rotary(turn: Float): Boolean {
+    if (picking) { turn(turn); return true }
+    val c = Phone.cam ?: return false
+    if (!c.optBoolean("pro") || c.optString("state") != "open" || kotlin.math.abs(turn) < 0.01f) return false
+    if (now - zoomAt < 150) return true // batasi kiriman ke HP
+    val from = if (now - zoomAt < 1200 && zoomTo > 0) zoomTo else c.optDouble("zoom", 1.0)
+    zoomTo = (from * if (turn > 0) 1.15 else 1 / 1.15).coerceIn(c.optDouble("zoomMin", 1.0), c.optDouble("zoomMax", 1.0))
+    zoomAt = now
+    val value = zoomTo
+    click(); send("cam") { put("do", "zoom").put("value", value) }
+    host.refresh(); host.later(1600) { host.refresh() }
+    return true
+  }
 
   private fun countdown(p: Pen, c: JSONObject) {
     val n = c.optInt("count")
@@ -235,17 +253,18 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
   }
 }
 
-/** Presentasi: gerakan pergelangan, tombol, dan laser. Pertama kali: pilih tangan lalu kalibrasi. */
+/** Presentasi: gerakan tangan, tombol, dan laser. Pertama kali: pilih tangan lalu kalibrasi. */
 class SlideScreen(host: WatchActivity) : Screen(host) {
   private var skipped = false
   private var side = memory.calibrated // false: tanya dulu jam dipakai di tangan mana
-  override val every get() = 500L
-  override val awake get() = SlideService.laser || SlideService.calibrating
+  override val every get() = if ((learning && side) || now < SlideService.flashUntil) 16L else 500L // cepat hanya selama ada animasi
+  // Selama presentasi layar tidak boleh mati: setelah diam sebentar jam menutup app, dan gerakan atau tombol slide tidak bisa dipakai lagi
+  override val awake get() = true
   private val learning get() = !memory.calibrated && !skipped
 
   override fun start() { if (SlideService.startedAt == 0L) SlideService.start(host) }
   override fun stop() { if (host.isFinishing) SlideService.stop(host) }
-  override fun changed() = host.keepOn(awake)
+  override fun changed() { host.keepOn(awake); if (now < SlideService.flashUntil) host.refresh() }
 
   override fun draw(p: Pen) {
     p.clock()
@@ -254,8 +273,8 @@ class SlideScreen(host: WatchActivity) : Screen(host) {
       learning && !side -> wrist(p)
       learning -> learn(p)
       SlideService.laser -> laser(p)
-      flash != null && now < SlideService.flashUntil -> moved(p, flash)
-      else -> buttons(p)
+      // Animasi digambar di atas tombol, jadi tombol tetap bisa diketuk selagi halaman membalik
+      else -> { buttons(p); if (flash != null && now < SlideService.flashUntil) moved(p, flash) }
     }
   }
 
@@ -272,7 +291,7 @@ class SlideScreen(host: WatchActivity) : Screen(host) {
     if (problem != null) p.text(problem, 240f, 106f, 22f, Look.CAUTION, max = 320f) else p.text(clockSince(p), 240f, 108f, 42f, weight = 600)
     p.button(118f, 216f, 56f, "back", "Slide sebelumnya") { SlideService.slide(host, false) }
     p.circle(300f, 216f, 82f, ACCENT); p.icon("next", 304f, 216f, 86f, Pen.WHITE, 2f); p.tap(218f, 134f, 164f, 164f, "Slide berikutnya") { SlideService.slide(host, true) }
-    if (SlideService.missing) p.text("Jam tanpa giroskop", 186f, 360f, 21f, Look.MUTED, max = 200f)
+    if (SlideService.missing) p.text("Jam tanpa sensor gerak", 186f, 360f, 21f, Look.MUTED, max = 200f)
     else p.pill(186f, 352f, 192f, 64f, if (on) "Gerakan" else "Dikunci", if (on) Look.WASH else Look.CARD, if (on) Look.LINK else Look.TEXT, if (on) "unlock" else "lock", 25f,
       if (on) "Gerakan aktif, ketuk untuk mengunci" else "Gerakan dikunci, ketuk untuk mengaktifkan") { SlideService.gestures(!SlideService.gestures) }
     p.box(290f, 320f, 124f, 64f, 32f, Look.CARD); p.circle(316f, 352f, 8f, Pen.RED); p.text("Laser", 362f, 361f, 25f, weight = 600)
@@ -280,7 +299,19 @@ class SlideScreen(host: WatchActivity) : Screen(host) {
     p.icon("settings", 240f, 424f, 36f, Look.MUTED); p.tap(208f, 394f, 64f, 60f, "Kepekaan gerakan") { host.go("level") }
   }
 
+  private fun aim(p: Pen) {
+    p.ring(Pen.RED)
+    val note = SlideService.aimNote
+    p.text(note.ifEmpty { "Tunjuk, diam sebentar" }, 240f, 96f, 23f, if (note.isEmpty()) Look.MUTED else Look.CAUTION, max = 340f)
+    p.text(if (SlideService.aiming == 1) "Pojok kiri atas" else "Pojok kanan bawah", 240f, 134f, 32f, weight = 600, max = 380f)
+    p.circle(240f, 240f, 84f, ACCENT); p.text("Ketuk", 240f, 251f, 32f, Pen.WHITE, 600)
+    p.tap(156f, 156f, 168f, 168f, if (SlideService.aiming == 1) "Tandai pojok kiri atas" else "Tandai pojok kanan bawah") { SlideService.mark() }
+    p.pill(150f, 372f, 130f, 60f, "Lewati", Look.CARD, Look.TEXT, size = 24f) { SlideService.aim(false) }
+    p.pill(320f, 372f, 160f, 60f, "Matikan laser", Pen.RED, Pen.WHITE, size = 22f) { SlideService.laser(host, false) }
+  }
+
   private fun laser(p: Pen) {
+    if (SlideService.aiming > 0 && !SlideService.missing) return aim(p)
     p.ring(Pen.RED); p.text(clockSince(p), 240f, 106f, 36f, weight = 600)
     p.circle(240f, 214f, 84f, Look.CARD)
     p.stroke("M240 144V168M240 260V284M170 214H194M286 214H310", Look.MUTED, 4f)
@@ -290,11 +321,24 @@ class SlideScreen(host: WatchActivity) : Screen(host) {
     p.button(382f, 214f, 44f, "next", "Slide berikutnya") { SlideService.slide(host, true) }
     if (SlideService.missing) p.text("Jam ini tidak punya sensor arah", 240f, 328f, 22f, Look.CAUTION) else p.text(Phone.problem ?: "Ketuk untuk ke tengah", 240f, 328f, 22f, Look.MUTED, max = 360f)
     p.pill(240f, 378f, 226f, 64f, "Matikan laser", Pen.RED, Pen.WHITE, size = 25f) { SlideService.laser(host, false) }
+    p.text("Kalibrasi ulang", 240f, 440f, 22f, Look.LINK, 600); p.tap(150f, 414f, 180f, 48f, "Kalibrasi ulang layar") { SlideService.aim(true) }
   }
 
+  /** Halaman dibalik seperti kertas: maju membalik ke kiri, mundur membawa halaman kembali dari kiri. */
   private fun moved(p: Pen, next: Boolean) {
-    p.circle(240f, 240f, 240f, ACCENT, 0.28f); p.ring(Look.LINK); p.icon(if (next) "next" else "back", if (next) 246f else 234f, 200f, 190f, Pen.WHITE, 1.8f)
-    p.text(if (next) "Slide berikutnya" else "Slide sebelumnya", 240f, 340f, 31f, Pen.WHITE, 600); p.text(clockSince(p), 240f, 384f, 28f, Look.LINK, 600)
+    val done = 1f - ((SlideService.flashUntil - now).toFloat() / SlideService.FLIP_MS).coerceIn(0f, 1f)
+    val angle = Math.PI * (if (next) done else 1f - done)
+    val edge = 150f + 180f * kotlin.math.cos(angle).toFloat() // tepi bebas halaman, dari kanan ke kiri jilidan
+    val lift = 34f * kotlin.math.sin(angle).toFloat()
+    p.circle(240f, 240f, 240f, 0xFF000000.toInt()); p.ring(Look.LINK)
+    p.box(150f, 130f, 180f, 220f, 14f, Look.CARD)
+    for (y in 0..3) p.box(172f, 168f + y * 40, if (y == 3) 80f else 136f, 12f, 6f, Pen.GREY)
+    val page = android.graphics.Path().apply {
+      moveTo(150f, 130f); quadTo((150f + edge) / 2, 130f - lift, edge, 130f - lift * 0.6f)
+      lineTo(edge, 350f - lift * 0.6f); quadTo((150f + edge) / 2, 350f - lift, 150f, 350f); close()
+    }
+    p.shape(page, if (edge > 150f) Pen.WHITE else 0xFFC7C7CC.toInt()) // sisi belakang kertas lebih gelap
+    p.text(if (next) "Slide berikutnya" else "Slide sebelumnya", 240f, 404f, 28f, Pen.WHITE, 600)
   }
 
   private fun wrist(p: Pen) {
@@ -304,23 +348,32 @@ class SlideScreen(host: WatchActivity) : Screen(host) {
   }
   private fun pick(right: Boolean) { memory.rightWrist = right; side = true; SlideService.calibrate(true) }
 
+  private var shown = 0f // tinggi tangan yang digambar, mengejar bacaan sensor supaya halus
+
   private fun learn(p: Pen) {
     p.text("Slide berikutnya", 240f, 92f, 28f, weight = 600)
-    // Lengan, tangan mengepal, dan jam dengan panah putar
-    p.shifted(248f, 190f, 1.02f) {
+    // Tangan naik dan turun mengikuti tangan asli; panah yang menyala menunjukkan arahnya sekarang
+    shown += (SlideService.learnLift - shown) * 0.35f
+    p.shifted(262f, 190f - shown * 30f, 0.85f, 0.85f) {
       p.stroke("M-150 -33L34 -26M-150 33L34 26", Look.OBJECT, 5f)
       p.stroke("M34 -26C44 -44 58 -50 74 -50L112 -50C130 -50 138 -40 138 -26L138 28C138 44 128 52 112 52L72 52C54 52 42 42 34 26", Look.OBJECT, 5f)
       p.stroke("M138 -24L104 -24M138 1L104 1M138 26L104 26M52 -48C58 -26 72 -16 88 -14C100 -12 102 -2 92 4C78 8 62 4 52 -4", Look.OBJECT, 5f)
       p.box(-44f, -41f, 50f, 82f, 10f, 0xFF000000.toInt()); p.frame(-44f, -41f, 50f, 82f, 10f, Look.OBJECT, 5f)
       p.circle(-19f, 0f, 35f, Look.WASH); p.hoop(-19f, 0f, 35f, Look.LINK, 5f); p.stroke("M-19 -13V2L-9 8", Look.LINK, 5f)
-      p.stroke("M-88 -60C-120 -28 -120 24 -88 56M-108 50L-86 58L-80 36", Look.LINK, 7f)
     }
-    p.text("Putar ke luar 2 kali,", 240f, 298f, 25f); p.text("lalu diam", 240f, 330f, 25f)
+    p.stroke("M78 164L96 144L114 164", if (shown > 0.15f) Look.LINK else Pen.GREY, 9f)
+    p.stroke("M78 214L96 234L114 214", if (shown < -0.15f) Look.LINK else Pen.GREY, 9f)
+    // Empat kotak: naik, turun, naik, turun. Terisi sesuai gerakan yang sudah terbaca.
+    val hint = SlideService.learnHint
+    val right = hint == "Benar"
+    for (i in 0..3) p.box(142f + i * 52, 272f, 40f, 10f, 5f, if (right || i < SlideService.learnSwings) ACCENT else Pen.GREY)
+    p.text("Naik turun 2 kali, lalu diam", 240f, 308f, 22f, Look.MUTED, max = 380f)
+    p.text(if (hint.isEmpty()) "Ikuti dengan tanganmu" else hint, 240f, 342f, 28f, if (hint.isEmpty()) Look.TEXT else if (right) Look.LINK else Look.CAUTION, 600, max = 400f)
     val n = SlideService.learned
     for (i in 0..2) p.circle(204f + i * 36, 370f, 10f, if (i < n) ACCENT else Pen.GREY)
-    if (SlideService.missing) p.text("Jam ini tidak punya giroskop", 240f, 412f, 20f, Look.CAUTION, max = 240f)
-    else p.text(tr("%s dari 3", minOf(n + 1, 3)), 240f, 412f, 23f, Look.MUTED, 600)
-    p.text("Lewati", 240f, 448f, 20f, Look.LINK, 600); p.tap(180f, 420f, 120f, 44f, "Lewati, pakai tombol saja") { skipped = true; SlideService.calibrate(false); SlideService.gestures(false) }
+    if (SlideService.missing) p.text("Jam ini tidak punya sensor gerak", 240f, 392f, 18f, Look.CAUTION, max = 280f)
+    // Dua tombol berdampingan, tidak bertumpuk
+    p.pill(240f, 418f, 150f, 48f, "Lewati", Look.CARD, Look.TEXT, size = 19f) { skipped = true; SlideService.calibrate(false); SlideService.gestures(false) }
   }
 
   /** Tombol samping, jika ada: atas berikutnya, bawah sebelumnya. */
@@ -329,14 +382,14 @@ class SlideScreen(host: WatchActivity) : Screen(host) {
 
 class LevelScreen(host: WatchActivity) : Screen(host) {
   override fun draw(p: Pen) {
-    val level = memory.twist.level
+    val level = memory.level
     p.clock(); p.text("Kepekaan", 240f, 100f, 28f, weight = 600)
     listOf("Rendah", "Sedang", "Tinggi").forEachIndexed { i, name ->
       val y = 124f + i * 76; val on = i == level
       p.box(84f, y, 312f, 66f, 33f, if (on) Look.WASH else Look.CARD)
       p.text(name, 120f, y + 42, 26f, if (on) Look.LINK else Look.TEXT, 600, align = android.graphics.Paint.Align.LEFT)
       p.hoop(360f, y + 33, 11f, if (on) ACCENT else Look.MUTED, if (on) 9f else 3f)
-      p.tap(84f, y, 312f, 66f, if (on) tr("%s, dipilih", tr(name)) else name) { memory.twist = memory.twist.copy(level = i); SlideService.reload(); host.refresh() }
+      p.tap(84f, y, 312f, 66f, if (on) tr("%s, dipilih", tr(name)) else name) { memory.level = i; SlideService.reload(); host.refresh() }
     }
     p.pill(240f, 392f, 236f, 58f, "Kalibrasi ulang", size = 23f) { memory.calibrated = false; host.finish() }
   }

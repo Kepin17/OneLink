@@ -90,6 +90,14 @@ export function Badge({ name, size = 42, solid }) {
 }
 
 /** Tombol yang mengecil halus saat disentuh. kind: primary | ghost | inverse (di atas kartu biru). */
+/** "hari ini, 19.48" atau "24/12, 19.48". */
+const madeAt = (ms) => {
+  const d = new Date(ms);
+  const two = (n) => String(n).padStart(2, '0');
+  const day = d.toDateString() === new Date().toDateString() ? 'hari ini' : `${d.getDate()}/${d.getMonth() + 1}`;
+  return `${day}, ${two(d.getHours())}.${two(d.getMinutes())}`;
+};
+
 export function Button({ title, onPress, kind = 'primary' }) {
   const { s } = useUi();
   const scale = useRef(new Animated.Value(1)).current;
@@ -1631,6 +1639,19 @@ export default function App() {
     await checkNow();
   };
 
+  // Pembaruan dari laptop (Update.kt). Android hanya meminta izin pemasangan sekali.
+  const runUpdate = async () => {
+    if (await OneLink.updateApp() !== 'permission') return;
+    Alert.alert('Izinkan oneLink memasang pembaruan', 'Di halaman yang terbuka, nyalakan "Izinkan dari sumber ini", lalu kembali dan tekan Perbarui lagi.',
+      [{ text: 'Nanti', style: 'cancel' }, { text: 'Buka pengaturan', onPress: () => OneLink.allowInstall() }]);
+  };
+  const [updateNote, setUpdateNote] = useState('');
+  const update = state.update ? JSON.parse(state.update) : null;
+  const checkUpdate = async () => {
+    setUpdateNote('Memeriksa…');
+    setUpdateNote(await OneLink.checkUpdate() ? '' : 'Laptop tidak bisa ditanya');
+  };
+
   const sendClipboard = async () => {
     setClipMsg('Mengirim…');
     const r = await OneLink.sendClipboard();
@@ -1643,6 +1664,7 @@ export default function App() {
       if (st.open === 'touchpad') setPadOpen(true); // dari tombol Setelan Cepat
       if (st.open?.startsWith('agent:')) setAgent(st.open.slice(6)); // dari notifikasi Agent
       if (st.open === 'watch') setWatch(true); // dari notifikasi jam
+      if (st.open === 'update') { setTab('home'); runUpdate(); } // dari notifikasi versi baru
       if (st.open === 'links') { setTab('cloud'); setLinks((n) => n + 1); } // dari notifikasi tautan berbagi
     });
     read();
@@ -1773,6 +1795,30 @@ export default function App() {
                   <Text style={[s.statusText, { color: statusColor }]}>{statusText}</Text>
                 </View>
               </Rise>
+
+              {/* Versi oneLink yang lebih baru ada di laptop (Update.kt) */}
+              {update ? (
+                <Rise delay={20}>
+                  <Card>
+                    <Head title="Versi baru tersedia" />
+                    <Text style={s.hintSmall}>Dibuat di laptop {madeAt(update.at)}, {Math.round(update.size / 1e6)} MB</Text>
+                    {update.bluetooth ? <Text style={[s.hintSmall, { color: c.bad }]}>Sedang lewat Bluetooth, jadi sangat lama. Sambungkan HP ke WiFi yang sama dengan laptop.</Text> : null}
+                    {update.percent >= 0 ? (
+                      <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: update.percent }} style={{ marginTop: 12 }}>
+                        <Text style={s.hintSmall}>Mengunduh {update.percent}%</Text>
+                        <View style={{ height: 6, borderRadius: 3, marginTop: 6, backgroundColor: c.line }}>
+                          <View style={{ height: 6, borderRadius: 3, width: `${update.percent}%`, backgroundColor: c.accent }} />
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={{ marginTop: 12 }}>
+                        {update.message ? <Text style={[s.hintSmall, { color: c.bad, marginBottom: 8 }]}>{update.message}</Text> : null}
+                        <Button title="Perbarui" onPress={runUpdate} />
+                      </View>
+                    )}
+                  </Card>
+                </Rise>
+              ) : null}
 
               <Rise delay={40} style={s.hero}>
                 <LinkArt online={online} level={state.battery} icon={state.viaBluetooth ? 'bluetooth' : mode === 'lan' ? 'wifi' : 'link'} />
@@ -1947,9 +1993,16 @@ export default function App() {
                     </>
                   )}
                   {paired && mode === 'lan' && (
-                    <Permission icon="touch" title="Kontrol saat mirroring" hint="Nyalakan oneLink di Setelan, Aksesibilitas. Hanya untuk ketukan dan geseran; isi layar tidak dibaca."
+                    <Permission icon="touch" title="Kontrol dari laptop dan jam" hint="Nyalakan oneLink di Setelan, Aksesibilitas. Untuk ketukan saat mirroring, dan agar jam bisa memakai kamera bawaan HP."
                       on={state.touch} action="Buka" onAction={() => OneLink.openAccessibility?.()} />
                   )}
+                </Card>
+              </Rise>
+              <Rise delay={100}>
+                <Card style={s.list}>
+                  <Row first icon="camera" title="Kamera Pro" hint="Zoom, preset, dan kendali manual." onPress={() => OneLink.openProCamera?.()} />
+                  <Row icon="camera" title="Jam memakai kamera Pro" hint={state.watchPro ? 'Tombol kamera di jam membuka kamera oneLink.' : 'Tombol kamera di jam membuka app Kamera bawaan HP, jika aksesibilitas oneLink menyala.'}
+                    right={<Switch label="Jam memakai kamera Pro" value={Boolean(state.watchPro)} onChange={(v) => OneLink.setWatchCameraPro?.(v)} />} />
                 </Card>
               </Rise>
               <Rise delay={110}>
@@ -1958,6 +2011,14 @@ export default function App() {
                   {FEATURES.map(([icon, title, hint], i) => <Row key={title} first={i === 0} icon={icon} title={title} hint={hint} />)}
                 </Card>
               </Rise>
+              {paired ? (
+                <Rise delay={130}>
+                  <Card style={s.list}>
+                    <Row first icon="download" title="Versi app" onPress={checkUpdate}
+                      hint={updateNote || (update ? 'Ada versi baru di laptop, lihat Beranda.' : 'Sudah terbaru. Sentuh untuk memeriksa lagi.')} />
+                  </Card>
+                </Rise>
+              ) : null}
               {paired ? <Button kind="danger" title="Lupakan laptop" onPress={() => OneLink.forget()} /> : null}
             </>
           )}

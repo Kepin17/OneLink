@@ -268,11 +268,18 @@ object WatchHub {
   }
 
   private fun camera(app: Context, j: JSONObject) {
+    // Layanan aksesibilitas menyala: pakai kamera bawaan HP. Mati: kamera milik oneLink.
+    val pro = Store(app).watchPro // dipilih di app HP, tab Atur
+    // Mode HP: kamera bawaan. Mode Pro, atau layanan aksesibilitas mati: kamera milik oneLink.
+    if (j.optString("do") == "open" && !pro && TouchService.enabled()) { WatchCamera.now?.leave(); return SystemCamera.command(app, j) }
+    if (j.optString("do") != "open" && WatchCamera.now == null && TouchService.enabled()) return SystemCamera.command(app, j)
     val open = WatchCamera.now
     if (j.optString("do") != "open") { open?.command(j) ?: send(app, "cam") { put("state", "closed"); put("why", if (j.optString("do") == "close") JSONObject.NULL else "Kamera di HP sudah ditutup") }; if (j.optString("do") == "close") note(app).cancel(CAM_ID); return }
     if (open != null) return open.command(j)
     if (Build.VERSION.SDK_INT < 29) return send(app, "cam") { put("state", "closed"); put("why", "Butuh Android 10 ke atas di HP") }
     val intent = Intent(app, WatchCamera::class.java).putExtra("video", j.optBoolean("video")).putExtra("delay", j.optInt("delay")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // Layanan aksesibilitas boleh membuka layar dari latar, jadi HP tidak perlu disentuh
+    TouchService.instance?.let { s -> if (runCatching { s.startActivity(intent) }.isSuccess) return }
     if (AppState.visible && runCatching { app.startActivity(intent) }.isSuccess) return
     tapNote(app, CAM_ID, tr("Buka kamera untuk jam"), tr("Ketuk, lalu ambil foto dari jam"), intent)
     send(app, "cam") { put("state", "asked") }

@@ -84,7 +84,8 @@ android {
         applicationId "com.onelink"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        // Menit sejak 1970: tiap build lebih besar dari sebelumnya, supaya HP tahu APK di laptop lebih baru (Update.kt)
+        versionCode((System.currentTimeMillis() / 60000) as int)
         versionName "1.0"
     }
     sourceSets { main.java.srcDirs += "../watchlink" } // aturan yang sama dengan app jam (../wear)

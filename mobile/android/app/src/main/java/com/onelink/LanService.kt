@@ -49,6 +49,7 @@ class LanService : Service() {
   private fun loop() {
     var failures = 0
     var lastState = 0L
+    var lastSeek = 0L
     while (running) {
       val store = Store(this)
       if (store.mode != "lan" || !store.hasToken) break
@@ -57,6 +58,7 @@ class LanService : Service() {
       if (System.currentTimeMillis() - lastState > 60_000) {
         workers.execute { pushState(this) }
         Cloud.kick(this) // lanjutkan unggahan yang menunggu
+        workers.execute { Update.check(this) } // versi baru di laptop (dibatasi jeda di dalamnya)
         lastState = System.currentTimeMillis()
       }
       val items = LanLink.poll(this)
@@ -68,6 +70,14 @@ class LanService : Service() {
         continue
       }
       failures = 0
+      // Lewat Bluetooth: bisa jadi alamat laptop di WiFi sudah berganti. Poll tetap berhasil, jadi pencarian di atas
+      // tidak pernah jalan, dan tanpa ini HP terus memakai Bluetooth.
+      if (BtLink.active && System.currentTimeMillis() - lastSeek > 60_000) {
+        lastSeek = System.currentTimeMillis()
+        workers.execute {
+          LanLink.discover().firstOrNull { it.name == store.lanName }?.let { store.moveLan(it.host, it.port) }
+        }
+      }
       for (i in 0 until items.length()) {
         val cmd = items.getJSONObject(i)
         workers.execute { handle(cmd) }

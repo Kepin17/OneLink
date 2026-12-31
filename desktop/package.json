@@ -49,6 +49,10 @@
         {
           "from": "../mobile/android/app/build/outputs/apk/release/app-release.apk",
           "to": "onelink.apk"
+        },
+        {
+          "from": "../mobile/android/app/build/outputs/apk/release/output-metadata.json",
+          "to": "onelink.json"
         }
       ]
     },
@@ -62,6 +66,10 @@
         {
           "from": "../mobile/android/app/build/outputs/apk/release/app-release.apk",
           "to": "onelink.apk"
+        },
+        {
+          "from": "../mobile/android/app/build/outputs/apk/release/output-metadata.json",
+          "to": "onelink.json"
         }
       ]
     },

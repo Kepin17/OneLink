@@ -8,6 +8,6 @@
     <string name="tile_lock">Kunci laptop</string>
     <string name="tile_clip">Clipboard ke laptop</string>
     <string name="tile_pad">Touchpad laptop</string>
-    <string name="touch_service">oneLink: kontrol dari laptop</string>
-    <string name="touch_service_desc">Saat layar HP tampil di laptop (mode Tanpa debug), ketukan dan geseran dari laptop diteruskan ke HP. oneLink tidak membaca isi layar.</string>
+    <string name="touch_service">oneLink: kontrol dari laptop dan jam</string>
+    <string name="touch_service_desc">Saat layar HP tampil di laptop (mode Tanpa debug), ketukan dan geseran dari laptop diteruskan ke HP. Saat jam memakai kamera, oneLink mencari tombol rana di app Kamera lalu mengetuknya. Isi layar lain tidak dibaca atau dikirim.</string>
 </resources>

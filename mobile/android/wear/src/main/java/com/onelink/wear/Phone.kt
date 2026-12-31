@@ -39,10 +39,15 @@ class Memory(context: Context) {
   var delay: Int get() = p.getInt("delay", 0); set(v) = p.edit().putInt("delay", v.coerceIn(0, 30)).apply()
   var video: Boolean get() = p.getBoolean("video", false); set(v) = p.edit().putBoolean("video", v).apply()
   var rightWrist: Boolean get() = p.getBoolean("right", false); set(v) = p.edit().putBoolean("right", v).apply()
-  var calibrated: Boolean get() = p.getBoolean("calibrated", false); set(v) = p.edit().putBoolean("calibrated", v).apply()
-  var twist: Twist.Setup
-    get() = Twist.Setup(p.getInt("out", -1), p.getFloat("strength", 9f), p.getInt("level", 1))
-    set(v) = p.edit().putInt("out", v.out).putFloat("strength", v.strength).putInt("level", v.level).apply()
+  /** Kunci baru: kalibrasi gerakan lama tidak berlaku untuk naik turun. */
+  var calibrated: Boolean get() = p.getBoolean("waveReady", false); set(v) = p.edit().putBoolean("waveReady", v).apply()
+  /** Ambang gerakan naik turun (m/s²) dari kalibrasi, dan kepekaan 0 sampai 2. */
+  var lift: Float get() = p.getFloat("lift", Wave.DEFAULT); set(v) = p.edit().putFloat("lift", v).apply()
+  var level: Int get() = p.getInt("level", 1); set(v) = p.edit().putInt("level", v).apply()
+  /** Ukuran layar presentasi (radian) dari kalibrasi laser dua titik. Null: belum pernah. */
+  var screen: Pair<Double, Double>?
+    get() = if (p.contains("screenW")) p.getFloat("screenW", 0f).toDouble() to p.getFloat("screenH", 0f).toDouble() else null
+    set(v) { if (v != null) p.edit().putFloat("screenW", v.first.toFloat()).putFloat("screenH", v.second.toFloat()).apply() }
   var awayOn: Boolean get() = p.getBoolean("awayOn", true); set(v) = p.edit().putBoolean("awayOn", v).apply()
   var awayUntil: Long get() = p.getLong("awayUntil", 0); set(v) = p.edit().putLong("awayUntil", v).apply()
   var nearLaptop: Boolean get() = p.getBoolean("nearLaptop", false); set(v) = p.edit().putBoolean("nearLaptop", v).apply()

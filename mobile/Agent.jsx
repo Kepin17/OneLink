@@ -16,21 +16,34 @@ const STATE = {
 const MODES = { plan: 'mode Plan', approve: 'mode Approve', auto: 'mode Auto' };
 export const MONO = { fontFamily: 'monospace', fontSize: 12.5, lineHeight: 18 };
 
-/** Baca berkala selama halamannya terbuka. Jawaban yang datang setelah pindah halaman dibuang. request null: tidak ada yang dibaca. */
+// Jawaban terakhir tiap permintaan, supaya halaman yang dibuka lagi langsung tampil selagi dibaca ulang
+const seen = new Map();
+
+/**
+ * Baca dari laptop berulang kali. Satu permintaan saja yang berjalan: kalau laptop lambat dijangkau, giliran berikutnya
+ * menunggu. Tanpa itu permintaan menumpuk, dan jawaban yang datang dibuang karena sudah ada yang lebih baru.
+ */
 export function usePoll(request, every) {
-  const [got, setGot] = useState(null);
   const key = JSON.stringify(request);
-  const live = useRef(0);
-  const read = useCallback(async () => {
-    if (key === 'null') return;
-    const mine = ++live.current;
-    const next = await ask(JSON.parse(key));
-    if (mine === live.current) setGot((old) => (next.problem && old && !old.problem ? { ...old, lost: next.problem } : next));
+  const [got, setGot] = useState(() => seen.get(key) ?? null);
+  const pending = useRef(null);
+  const read = useCallback(() => {
+    if (key === 'null') return undefined;
+    if (pending.current) return pending.current;
+    const job = ask(JSON.parse(key)).catch(() => ({ problem: 'Laptop tidak menjawab.' })).then((next) => {
+      if (pending.current !== job) return; // yang diminta sudah berganti
+      pending.current = null;
+      if (!next.problem) seen.set(key, next);
+      setGot((old) => (next.problem && old && !old.problem ? { ...old, lost: next.problem } : next));
+    });
+    pending.current = job;
+    return job;
   }, [key]);
+  useEffect(() => () => { pending.current = null; }, [key]);
   useEffect(() => {
     read();
     const id = setInterval(read, every);
-    return () => { clearInterval(id); live.current++; };
+    return () => clearInterval(id);
   }, [read, every]);
   return [got, read];
 }
