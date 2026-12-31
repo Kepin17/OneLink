@@ -48,19 +48,22 @@ class Burst(val frames: List<Frame>, val meta: Meta, val lens: Lens)
  * Callback kamera datang di thread sendiri, lalu keadaan diubah di thread utama. generation: jawaban dari sesi lama diabaikan.
  */
 class Cam(private val manager: CameraManager, private val listener: Listener) {
-  private companion object { const val PREVIEW = 0; const val STILL = 1 }
+  private companion object {
+    const val PREVIEW = 0; const val STILL = 1
+    // Milik proses dan tidak pernah dihentikan: Android masih mengirim jawaban kamera setelah layarnya ditutup
+    val back by lazy { Handler(HandlerThread("kamera").also { it.start() }.looper) }
+  }
 
   interface Listener {
     fun ready(lens: Lens) {}
-    fun failed(reason: String) {}
+    /** again: kemungkinan hanya sebentar, misalnya app kamera lain belum selesai menutup kameranya. */
+    fun failed(reason: String, again: Boolean) {}
     fun shot(done: Int) {}
     fun burst(b: Burst) {}
     fun burstFailed(reason: String) {}
   }
 
   private val main = Handler(Looper.getMainLooper())
-  private val thread = HandlerThread("kamera").also { it.start() }
-  private val back = Handler(thread.looper)
   private var device: CameraDevice? = null
   private var session: CameraCaptureSession? = null
   private var reader: ImageReader? = null
@@ -81,19 +84,19 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
     stop(); val mine = generation; lens = l
     val size: Size; val still: Size
     try { size = l.preview; still = l.still } catch (e: RuntimeException) { return lost(mine, "Kamera ini tidak memberi ukuran foto yang bisa dipakai.") }
-    texture.setDefaultBufferSize(size.width, size.height); val shown = Surface(texture); target = shown
-    val r = ImageReader.newInstance(still.width, still.height, ImageFormat.YUV_420_888, if (l.bracket) 6 else 3).also { reader = it }
-    r.setOnImageAvailableListener({ image(it) }, back)
     runCatching {
+      texture.setDefaultBufferSize(size.width, size.height); val shown = Surface(texture); target = shown
+      val r = ImageReader.newInstance(still.width, still.height, ImageFormat.YUV_420_888, if (l.bracket) 6 else 3).also { reader = it }
+      r.setOnImageAvailableListener({ image(it) }, back)
       manager.openCamera(id, object : CameraDevice.StateCallback() {
         override fun onOpened(d: CameraDevice) { main.post { if (mine != generation) d.close() else { device = d; connect(d, shown, r.surface, mine) } } }
-        override fun onDisconnected(d: CameraDevice) { d.close(); lost(mine, "Kamera sedang dipakai app lain. Buka One Camera lagi setelah app itu ditutup.") }
-        override fun onError(d: CameraDevice, code: Int) { d.close(); lost(mine, if (code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) "Kamera sedang dipakai app lain." else "Kamera HP sedang bermasalah. Tutup One Camera, lalu buka lagi.") }
+        override fun onDisconnected(d: CameraDevice) { d.close(); lost(mine, "Kamera sedang dipakai app lain. Buka One Camera lagi setelah app itu ditutup.", true) }
+        override fun onError(d: CameraDevice, code: Int) { d.close(); lost(mine, if (code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) "Kamera sedang dipakai app lain." else "Kamera HP sedang bermasalah. Tutup One Camera, lalu buka lagi.", code != ERROR_CAMERA_DISABLED) }
       }, back)
-    }.onFailure { lost(mine, if ((it as? CameraAccessException)?.reason == CameraAccessException.CAMERA_DISABLED) "Kamera dimatikan di setelan HP." else "Kamera HP tidak bisa dibuka.") }
+    }.onFailure { val off = (it as? CameraAccessException)?.reason == CameraAccessException.CAMERA_DISABLED; lost(mine, if (off) "Kamera dimatikan di setelan HP." else "Kamera HP tidak bisa dibuka.", !off) }
   }
 
-  private fun lost(mine: Int, why: String) { main.post { if (mine == generation) { stop(); listener.failed(why) } } }
+  private fun lost(mine: Int, why: String, again: Boolean = false) { main.post { if (mine == generation) { stop(); listener.failed(why, again) } } }
 
   private fun connect(d: CameraDevice, shown: Surface, still: Surface, mine: Int) {
     runCatching {
@@ -109,9 +112,10 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
     job?.let { job = null; main.removeCallbacks(it.late); listener.burstFailed("") }
     runCatching { session?.close() }; session = null
     runCatching { device?.close() }; device = null
-    reader?.close(); reader = null; target?.release(); target = null; seen = null
+    // Ditutup di thread kamera: gambar yang sedang disalin di sana memakai memori pembaca ini
+    reader?.let { r -> back.post { runCatching { r.close() } } }; reader = null
+    target?.release(); target = null; seen = null
   }
-  fun quit() { stop(); thread.quitSafely() }
 
   // ---------- Pratinjau ----------
 
@@ -244,7 +248,8 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
   /** Di thread kamera: salin gambarnya secepatnya, supaya tempatnya bisa dipakai jepretan berikutnya. */
   private fun image(r: ImageReader) {
     val i = runCatching { r.acquireNextImage() }.getOrNull() ?: return
-    val stamp = i.timestamp; val f = try { copy(i) } catch (e: OutOfMemoryError) { null } catch (e: IllegalStateException) { null } finally { i.close() }
+    val stamp = runCatching { i.timestamp }.getOrDefault(-1)
+    val f = try { copy(i) } catch (e: OutOfMemoryError) { null } catch (e: RuntimeException) { null } finally { i.close() }
     main.post { val j = job ?: return@post; if (f == null) j.lost++ else j.images[stamp] = f; finish(false) }
   }
 

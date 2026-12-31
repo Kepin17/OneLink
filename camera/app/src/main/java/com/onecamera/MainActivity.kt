@@ -94,8 +94,8 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   }
 
   override fun onResume() { super.onResume(); awake = true; sensor?.enable(); if (granted()) { enter(); start() } else ui.page = Page.PERMISSION; redraw(); main.post(tick) }
-  override fun onPause() { super.onPause(); awake = false; sensor?.disable(); stopCount(); main.removeCallbacks(tick); cam.stop() }
-  override fun onDestroy() { main.removeCallbacksAndMessages(null); cam.quit(); super.onDestroy() }
+  override fun onPause() { super.onPause(); awake = false; sensor?.disable(); stopCount(); main.removeCallbacks(tick); main.removeCallbacks(retry); tries = 0; cam.stop() }
+  override fun onDestroy() { main.removeCallbacksAndMessages(null); cam.stop(); super.onDestroy() }
   override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) { if (granted()) { enter(); start() }; redraw() }
 
   override fun allow() {
@@ -110,9 +110,12 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { cam.stop(); return true }
   override fun onSurfaceTextureUpdated(s: SurfaceTexture) = Unit
 
-  private fun start() {
+  /** Kameranya tidak boleh menjatuhkan app: yang gagal selalu jadi pesan di layar. */
+  private fun start() { main.removeCallbacks(retry); runCatching(::prepare).onFailure { cam.stop(); failed("Kamera HP tidak bisa dibuka.", true) } }
+
+  private fun prepare() {
     val s = texture.surfaceTexture ?: return; if (!awake || !granted()) return
-    val l = runCatching { Probe.lens(manager, ui.front) }.getOrNull() ?: return failed("HP ini tidak punya kamera yang bisa dibuka.")
+    val l = runCatching { Probe.lens(manager, ui.front) }.getOrNull() ?: return failed("HP ini tidak punya kamera yang bisa dibuka.", false)
     ui.problem = null; ui.focus = null; lens = l
     val used = if (onWide && l.wide != null) Lens(l.wide, manager.getCameraCharacteristics(l.wide), null) else l
     val low = if (l.wide != null) 0.5f else l.zooms?.lower ?: 1f
@@ -124,8 +127,14 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   }
   private var dialsFor = ""
 
-  override fun ready(lens: Lens) { ui.problem = null; redraw() }
-  override fun failed(reason: String) { ui.problem = reason; ui.total = 0; stopCount(); redraw() }
+  private var tries = 0
+  private val retry = Runnable { start() }
+  override fun ready(lens: Lens) { ui.problem = null; tries = 0; redraw() }
+  override fun failed(reason: String, again: Boolean) {
+    ui.problem = reason; ui.total = 0; stopCount(); redraw()
+    // Baru kembali dari app kamera lain: kameranya sering baru bebas setelah sebentar
+    if (again && awake && tries < 4) main.postDelayed(retry, 400L shl tries++)
+  }
 
   /** Menyusun permintaan kamera dari keadaan layar. */
   private fun wish() {
@@ -246,7 +255,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   }
   @Deprecated("Android 12 ke bawah") @Suppress("DEPRECATION") override fun onBackPressed() { if (ui.page == Page.RESULT || ui.page == Page.CHECK) back() else super.onBackPressed() }
 
-  override fun copyReport() { val a = ui.ability ?: return; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Laporan kamera", a.report)); say("Laporan disalin") }
+  override fun copyReport() { val a = ui.ability ?: return; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Laporan kamera", a.report + Crash.last(this))); say("Laporan disalin") }
   override fun share() { val u = last ?: return; startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, u) }, null)) }
   override fun delete() {
     val u = last ?: return

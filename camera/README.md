@@ -2,7 +2,7 @@
 
 App kamera Android yang berdiri sendiri, terpisah dari app oneLink. Kodenya di repo ini karena satu ekosistem. Tampilannya memakai warna dan ikon yang sama (`shared/`).
 
-## Yang sudah ada (versi 0.1)
+## Yang sudah ada (versi 0.2)
 
 - **Foto:** sekali tekan mengambil lima jepretan dari gelap ke terang, lalu digabung jadi satu. Benda yang bergerak tidak berbayang. Bisa dimatikan di Lainnya.
 - **Malam:** delapan jepretan yang sama terang, digabung untuk menghapus derau.
@@ -26,6 +26,8 @@ cd camera
 ./gradlew :app:cekKamera       # tes tanpa HP
 ```
 
+Jika APK dirakit tanpa Gradle, kode Kotlin dan pustakanya harus melewati D8 atau desugar yang setara. Android tidak punya `LambdaMetafactory`, jadi lambda yang belum diubah membuat app berhenti saat dibuka (itu yang terjadi di APK 0.1).
+
 ## Isi
 
 | Berkas | Tugasnya |
@@ -37,6 +39,7 @@ cd camera
 | `Probe.kt`, `Ability.kt` | Kemampuan kamera HP dan laporannya |
 | `Store.kt` | JPEG, EXIF, dan galeri |
 | `Ui.kt`, `Screens.kt`, `Stage.kt`, `Pen.kt` | Keadaan layar, gambar layar, sentuhan, dan alat gambarnya |
+| `Crash.kt` | Mencatat error yang menghentikan app, supaya bisa disalin dari HP |
 | `Look.kt` | Dibuat oleh `node camera/alat/rupa.mjs` dari `shared/` |
 
 Penggabungnya memakai exposure fusion (Mertens dkk., 2007) dengan penyelarasan per petak dan pembuangan gerakan. Ini hitungan biasa, belum model AI dari daftar jurnal.
