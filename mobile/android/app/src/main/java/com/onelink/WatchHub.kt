@@ -86,6 +86,14 @@ object WatchHub {
     }
   }
 
+  private val film = Executors.newSingleThreadExecutor()
+  /** Gambar kecil bidikan kamera. Jalurnya sendiri supaya perintah lain tidak ikut menunggu. */
+  fun frame(context: Context, jpeg: ByteArray) {
+    val app = context.applicationContext; val m = WatchMemory(app)
+    if (m.token == null || m.paused || jpeg.size > Path.FRAME_MAX) return
+    film.execute { val token = m.token ?: return@execute; post(app, Path.FRAME, WatchCrypto.seal(token, Fresh.stamped(jpeg), Path.PHONE_TO_WATCH)) }
+  }
+
   /** Keadaan lengkap untuk jam: baterai HP, laptop, dan semua permintaan Agent yang masih terbuka. */
   fun push(context: Context) {
     if (!paired(context)) return
@@ -268,9 +276,17 @@ object WatchHub {
   }
 
   private fun camera(app: Context, j: JSONObject) {
+    if (CameraDoor.command(app, j)) return
     val open = WatchCamera.now
     if (j.optString("do") != "open") { open?.command(j) ?: send(app, "cam") { put("state", "closed"); put("why", if (j.optString("do") == "close") JSONObject.NULL else "Kamera di HP sudah ditutup") }; if (j.optString("do") == "close") note(app).cancel(CAM_ID); return }
     if (open != null) return open.command(j)
+    // One Camera terpasang: kameranya yang dipakai, lengkap dengan gambar bidikannya di jam
+    if (CameraDoor.installed(app)) {
+      val to = Intent("com.onecamera.JAM").setClassName(CameraDoor.CAMERA, CameraDoor.CAMERA + ".MainActivity").putExtra("video", j.optBoolean("video")).putExtra("delay", j.optInt("delay")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      if (AppState.visible && runCatching { app.startActivity(to) }.isSuccess) return
+      tapNote(app, CAM_ID, tr("Buka One Camera untuk jam"), tr("Ketuk, lalu ambil foto dari jam"), to)
+      return send(app, "cam") { put("state", "asked") }
+    }
     if (Build.VERSION.SDK_INT < 29) return send(app, "cam") { put("state", "closed"); put("why", "Butuh Android 10 ke atas di HP") }
     val intent = Intent(app, WatchCamera::class.java).putExtra("video", j.optBoolean("video")).putExtra("delay", j.optInt("delay")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     if (AppState.visible && runCatching { app.startActivity(intent) }.isSuccess) return

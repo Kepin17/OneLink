@@ -1,11 +1,14 @@
 package com.onelink.wear
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.text.TextPaint
@@ -56,6 +59,14 @@ class Pen(private val context: Context, private val canvas: Canvas, val round: B
   }
   /** Cincin tepi, terisi sampai part (0..1). */
   fun ring(color: Int, part: Float = 1f, width: Float = 8f) = arc(GAP, GAP + (360 - 2 * GAP) * part.coerceIn(0f, 1f), color, width)
+
+  private val picture = Paint(Paint.FILTER_BITMAP_FLAG)
+  /** Bidikan kamera, utuh setinggi atau selebar layar jam. Bagian atas dan bawahnya digelapkan supaya tombolnya terbaca. */
+  fun view(b: Bitmap) {
+    val k = 480f / maxOf(b.width, b.height); val w = b.width * k / 2; val h = b.height * k / 2
+    canvas.drawBitmap(b, null, RectF(240 - w, 240 - h, 240 + w, 240 + h), picture)
+    for ((from, to) in listOf(0f to 110f, 480f to 290f)) { fill.shader = LinearGradient(0f, from, 0f, to, 0xC8000000.toInt(), 0, Shader.TileMode.CLAMP); canvas.drawRect(0f, minOf(from, to), 480f, maxOf(from, to), fill); fill.shader = null }
+  }
 
   /** Gambar dengan titik nol dan ukuran sendiri. */
   fun shifted(x: Float, y: Float, scale: Float, draw: () -> Unit) { canvas.save(); canvas.translate(x, y); canvas.scale(scale, scale); draw(); canvas.restore() }

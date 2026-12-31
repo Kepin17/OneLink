@@ -3,6 +3,8 @@ package com.onelink.wear
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -69,6 +71,10 @@ object Phone {
   @Volatile var laptopName = "Laptop"; private set
   @Volatile var pc: JSONObject? = null; private set  // baterai, volume, dan musik laptop
   @Volatile var cam: JSONObject? = null; private set
+  /** Gambar terakhir dari bidikan One Camera, dan kapan datangnya. */
+  @Volatile var frame: Bitmap? = null; private set
+  @Volatile var frameAt = 0L; private set
+  fun dropFrame() { frame = null; frameAt = 0 }
   @Volatile var ringUntil = 0L; private set          // elapsedRealtime
   @Volatile var code: String? = null; private set
   @Volatile var codeUntil = 0L; private set
@@ -206,6 +212,7 @@ object Phone {
     val memory = Memory(app)
     if (path == Path.PAIR) return line.execute { runCatching { pairing(app, from, JSONObject(String(data))) }; changed() }
     val token = memory.token ?: return
+    if (path == Path.FRAME && !memory.paused) return picture(app, token, data)
     if (path != Path.SEALED || memory.paused) return
     val j = WatchCrypto.open(token, data, Path.PHONE_TO_WATCH)?.let { runCatching { JSONObject(String(it)) }.getOrNull() } ?: return
     if (!fresh.accept(j.optLong("n"))) return
@@ -224,6 +231,16 @@ object Phone {
       "forget" -> forgetHere(app)
     }
     changed()
+  }
+
+  /** Satu gambar bidikan. Setelah terbaca, HP diminta mengirim yang berikutnya, jadi cepatnya mengikuti sambungan. */
+  private fun picture(app: Context, token: String, data: ByteArray) {
+    val (n, jpeg) = WatchCrypto.open(token, data, Path.PHONE_TO_WATCH)?.let(Fresh::split) ?: return
+    if (!fresh.accept(n) || cam?.optString("state") != "open" || watchers.isEmpty()) return // layarnya sudah ditutup: tidak meminta gambar lagi
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, size)
+    if (size.outWidth !in 1..1024 || size.outHeight !in 1..1024) return
+    frame = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return; frameAt = SystemClock.elapsedRealtime()
+    send(app, say("cam").put("do", "seen")); changed()
   }
 
   private fun pairing(app: Context, from: String, j: JSONObject) {
@@ -288,7 +305,7 @@ object Phone {
   fun pausePhone(context: Context) = send(context, say("bye"), quiet = true) {
     val app = context.applicationContext
     Memory(app).run { paused = true; lostAt = 0 }
-    linked = false; cam = null; pc = null; laptop = "unknown"; ringUntil = 0
+    linked = false; cam = null; dropFrame(); pc = null; laptop = "unknown"; ringUntil = 0
     agent.sync(emptyList()); AgentNote.keep(app, emptyList())
     AwayAlarm.cancel(app); SlideService.stop(app); changed()
   }
@@ -303,7 +320,7 @@ object Phone {
 
   private fun forgetHere(app: Context) {
     Memory(app).forget()
-    linked = false; cam = null; pc = null; laptop = "unknown"; ringUntil = 0
+    linked = false; cam = null; dropFrame(); pc = null; laptop = "unknown"; ringUntil = 0
     agent.sync(emptyList()); AgentNote.keep(app, emptyList())
     AwayAlarm.cancel(app); SlideService.stop(app); BatteryFace.refresh(app)
   }
