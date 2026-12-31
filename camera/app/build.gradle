@@ -1,0 +1,48 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+// One Camera. Kamera lewat Camera2 dan layarnya digambar sendiri (Pen.kt). Satu-satunya pustaka: TensorFlow Lite, untuk Potret, bagikan aman, dan telapak tangan.
+android {
+    testBuildType "release" // cekKamera memakai susunan yang sama dengan APK
+
+    namespace "com.onecamera"
+    compileSdk 37
+    buildToolsVersion "37.0.0"
+    defaultConfig {
+        applicationId "com.onecamera"
+        minSdkVersion 30
+        targetSdkVersion 36
+        versionCode 8
+        versionName "0.8"
+        ndk { abiFilters "arm64-v8a" } // pustaka modelnya hanya untuk HP 64 bit, supaya APK-nya tidak membengkak
+    }
+    signingConfigs {
+        // Kunci yang sama dengan app oneLink, supaya nanti kedua app boleh saling mempercayai
+        debug {
+            storeFile file("../../mobile/android/app/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+        release { signingConfig signingConfigs.debug }
+    }
+    androidResources { noCompress "tflite" } // supaya modelnya bisa dibaca langsung dari APK
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+dependencies { implementation "org.tensorflow:tensorflow-lite:2.16.1" }
+
+// Tes penggabung foto, hitungan ISO dan rana, dan arah foto, tanpa HP dan tanpa JUnit: ./gradlew :app:cekKamera
+tasks.register("cekKamera", JavaExec) {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass = "com.onecamera.CameraTestKt"
+    classpath = files(layout.buildDirectory.dir("tmp/kotlin-classes/releaseUnitTest"), layout.buildDirectory.dir("tmp/kotlin-classes/release"),
+        provider { configurations.releaseUnitTestRuntimeClasspath.incoming.artifactView { attributes { attribute(Attribute.of("artifactType", String), "jar") }; lenient(true) }.files })
+}

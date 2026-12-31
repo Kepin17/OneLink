@@ -1,0 +1,8 @@
+// Versi yang sama dengan app HP (mobile/android), jadi unduhannya dipakai bersama
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath("com.android.tools.build:gradle:9.2.1")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21")
+    }
+}
