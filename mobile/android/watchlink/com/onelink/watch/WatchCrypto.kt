@@ -85,7 +85,7 @@ object WatchCrypto {
 }
 
 /** Tiap pesan membawa nomor yang terus naik. Nomor yang sudah dipakai, atau jauh lebih lama dari yang terbaru, ditolak. */
-class Fresh(private val keep: Int = 128) {
+class Fresh(private val keep: Int = 1024) {
   private val seen = ArrayDeque<Long>()
   private var top = 0L
 
@@ -100,6 +100,11 @@ class Fresh(private val keep: Int = 128) {
   companion object {
     const val WINDOW_MS = 60_000L
     private var last = 0L
+
+    /** Isi biner dengan nomor di depannya, untuk pesan yang bukan JSON. */
+    fun stamped(b: ByteArray, n: Long = next()): ByteArray = ByteBuffer.allocate(8 + b.size).putLong(n).put(b).array()
+    /** Nomor dan isinya, atau null jika terlalu pendek. */
+    fun split(b: ByteArray): Pair<Long, ByteArray>? = if (b.size <= 8) null else ByteBuffer.wrap(b).long to b.copyOfRange(8, b.size)
 
     /** Nomor berikutnya: waktu sekarang, dan selalu lebih besar dari yang sebelumnya. */
     @Synchronized fun next(now: Long = System.currentTimeMillis()): Long { last = maxOf(last + 1, now); return last }

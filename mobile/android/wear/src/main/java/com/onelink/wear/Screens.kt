@@ -1,6 +1,7 @@
 package com.onelink.wear
 
 import android.app.KeyguardManager
+import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -147,11 +148,12 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
   private var zoomTo = 0.0 // zoom yang diminta lewat bezel, belum tentu sudah dijawab HP
   private var zoomAt = 0L
 
-  override fun start() { openedAt = now; send("cam") { put("do", "open").put("video", memory.video).put("delay", memory.delay) } }
+  override fun start() { openedAt = now; Phone.dropFrame(); send("cam") { put("do", "open").put("video", memory.video).put("delay", memory.delay) } }
   override fun stop() { if (host.isFinishing) send("cam") { put("do", "close") } }
 
   override fun draw(p: Pen) {
-    val c = Phone.cam
+    val c = Phone.cam; val seen = Phone.frame?.takeIf { !p.dim && c != null && c.optString("state") == "open" && now - Phone.frameAt < 5000 }
+    if (seen != null && !picking) return live(p, c!!, seen)
     p.clock()
     when {
       picking -> delay(p)
@@ -199,6 +201,35 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
 
   private fun zoomText(z: Double) = "%.1fx".format(java.util.Locale.ROOT, z)
 
+  // ---------- Dengan bidikan dari One Camera ----------
+
+  private var shots = -1; private var shotAt = 0L; private var turned = 0f
+  /** Bidikannya memenuhi layar, tombolnya di bawah. Bezel atau crown mengatur zoom. */
+  private fun live(p: Pen, c: JSONObject, b: Bitmap) {
+    val video = c.optBoolean("video"); val rolling = c.optBoolean("recording"); val count = c.optInt("count"); val delay = c.optInt("delay"); val n = c.optInt("shots")
+    if (n > shots && shots >= 0) shotAt = now; shots = n
+    p.view(b); p.clock()
+    if (rolling) { val secs = c.optLong("secs") + (now - c.optLong("got", now)) / 1000; p.ring(Pen.RECORD); p.circle(184f, 71f, 8f, Pen.RECORD); p.text(Screens.time(secs), 254f, 81f, 30f, weight = 600) }
+    else if (count == 0) {
+      val zoom = c.optDouble("zoom", 1.0); val name = c.optString("title").ifBlank { if (video) "Video" else "Foto" }
+      p.pill(240f, 74f, 132f, 44f, name, 0xB3101113.toInt(), Pen.WHITE, size = 23f, spoken = tr("Mode %s, ganti", tr(name))) { next(c.optString("mode")) }
+      if (kotlin.math.abs(zoom - 1) > 0.05 || now - zoomAt < 1500) p.text("%.1f×".format(zoom), 240f, 128f, 24f, Pen.WHITE, 600, own = true)
+    }
+    if (count > 0) {
+      p.ring(ACCENT, count.toFloat() / maxOf(delay, count)); p.text("$count", 240f, 290f, 190f, Pen.WHITE, 600)
+      p.pill(240f, 404f, 150f, 58f, "Batal", size = 24f) { send("cam") { put("do", "stop") } }; return
+    }
+    if (n > 0 && now - shotAt < 2200) p.text("Tersimpan di HP", 240f, 330f, 23f, Pen.WHITE, 600)
+    p.hoop(240f, 404f, 46f, Pen.WHITE, 6f)
+    if (rolling) p.box(222f, 386f, 36f, 36f, 9f, Pen.RECORD) else p.circle(240f, 404f, 36f, if (video) Pen.RECORD else if (c.optBoolean("busy")) Look.MUTED else Pen.WHITE)
+    p.tap(188f, 352f, 104f, 104f, if (rolling) "Berhenti merekam" else if (video) "Mulai merekam" else "Ambil foto") { send("cam") { put("do", if (rolling) "stop" else "shoot") } }
+    if (rolling) return
+    if (c.optBoolean("flip", true)) p.button(132f, 378f, 34f, "flip", "Balik kamera") { Phone.dropFrame(); send("cam") { put("do", "flip") } }
+    p.circle(348f, 378f, 34f, if (delay > 0) Look.WASH else Look.CARD); if (delay > 0) p.text("$delay", 348f, 389f, 30f, Look.LINK, 600) else p.icon("clock", 348f, 378f, 32f, Look.TEXT)
+    p.tap(314f, 344f, 68f, 68f, tr("Delay %s detik", delay)) { pick = delay.toFloat(); picking = true; host.refresh() }
+  }
+  private fun next(mode: String) { val all = listOf("PHOTO", "VIDEO", "PORTRAIT", "NIGHT"); val to = all[(all.indexOf(mode) + 1) % all.size]; memory.video = to == "VIDEO"; Phone.dropFrame(); send("cam") { put("do", "mode").put("name", to).put("video", to == "VIDEO") } }
+
   private fun mode(video: Boolean) { memory.video = video; send("cam") { put("do", "mode").put("video", video) } }
 
   private fun delay(p: Pen) {
@@ -214,9 +245,14 @@ class CameraScreen(host: WatchActivity) : Screen(host) {
   }
 
   private fun turn(by: Float) { val before = pick.toInt(); pick = (pick + by).coerceIn(0f, 30.4f); if (pick.toInt() != before) click(); host.refresh() }
-  /** Bezel: delay saat memilih delay, selain itu zoom (hanya di kamera oneLink). */
+  /** Bezel: delay saat memilih delay, selain itu zoom (kamera oneLink atau One Camera). */
   override fun rotary(turn: Float): Boolean {
     if (picking) { turn(turn); return true }
+    if (Phone.frame != null) { // One Camera: bidikannya tampil di jam
+      // Putaran dikumpulkan sebentar, supaya sambungannya tidak penuh oleh perintah kecil
+      if (turned == 0f) host.later(90) { val by = turned; turned = 0f; if (by != 0f) send("cam") { put("do", "zoom").put("by", by.toDouble()) } }
+      turned += turn; zoomAt = now; click(); return true
+    }
     val c = Phone.cam ?: return false
     if (!c.optBoolean("pro") || c.optString("state") != "open" || kotlin.math.abs(turn) < 0.01f) return false
     if (now - zoomAt < 150) return true // batasi kiriman ke HP

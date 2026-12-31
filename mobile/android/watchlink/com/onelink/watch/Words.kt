@@ -133,6 +133,12 @@ object Words {
     Rekaman terlalu pendek = Recording was too short
     Merekam, hentikan dari jam = Recording, stop it from the watch
     %s, dikendalikan dari jam = %s, controlled from the watch
+    Buka One Camera untuk jam = Open One Camera for your watch
+    Tersimpan di HP = Saved on the phone
+    Mode %s, ganti = %s mode, change
+    Potret = Portrait
+    Malam = Night
+    Manual = Manual
     Buka kamera untuk jam = Open the camera for your watch
     Ketuk, lalu ambil foto dari jam = Tap, then take photos from the watch
 

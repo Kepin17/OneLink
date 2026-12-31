@@ -49,6 +49,8 @@
 
     <!-- Daftar app di desktop: hanya app yang punya ikon di peluncur -->
     <queries>
+      <!-- One Camera, app kamera dari ekosistem yang sama -->
+      <package android:name="com.onecamera" />
       <intent>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
@@ -178,6 +180,8 @@
           <data android:scheme="wear" android:host="*" android:pathPrefix="/onelink/" />
         </intent-filter>
       </service>
+      <!-- Kendali dari jam untuk One Camera. Pengirimnya diperiksa di CameraDoor: harus ditandatangani kunci yang sama -->
+      <service android:name=".CameraDoor" android:exported="true" />
       <activity
         android:name=".WatchCamera"
         android:exported="false"

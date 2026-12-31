@@ -4,6 +4,9 @@ package com.onelink.watch
 object Path {
   const val PAIR = "/onelink/pair"
   const val SEALED = "/onelink/x"
+  /** Gambar kecil bidikan kamera: nomor 8 bita, lalu JPEG. */
+  const val FRAME = "/onelink/gambar"
+  const val FRAME_MAX = 90_000 // Data Layer menolak pesan di atas 100 KB
   const val WATCH_TO_PHONE = "jam>hp"
   const val PHONE_TO_WATCH = "hp>jam"
   const val CAN_PHONE = "onelink_phone"
