@@ -3,12 +3,12 @@
 // Berkas ini dan App.jsx saling mengimpor, sama seperti Ask.jsx.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, KeyboardAvoidingView, NativeModules, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { address, checkProfile, cleanCommands, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../shared/ssh';
+import { address, canEdit, checkProfile, cleanCommands, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../shared/ssh';
 import { PANELS } from '../shared/tools';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../shared/vt';
 import { Act, Badge, Button, Card, FullHead, Icon, Notice, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
-import { ConfirmSheet, Field, FormSheet, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
+import { Choices, ConfirmSheet, Field, FormSheet, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
 
 const { OneLink } = NativeModules;
 const ssh = async (request) => {
@@ -17,7 +17,8 @@ const ssh = async (request) => {
   return r;
 };
 const CELL = { w: 7.25, h: 17 }; // satu huruf monospace 12px
-const KEYS = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['/', '/'], ['-', '-'], ['|', '|'], ['~', '~']];
+// Baris atas tombol dan tanda baca, baris bawah panah
+const KEYS = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl'], ['/', '/'], ['-', '-'], ['|', '|'], ['~', '~'], ['left', '←'], ['up', '↑'], ['down', '↓'], ['right', '→']];
 
 // Diingat selama app hidup: keluar halaman atau app tidak memutus sambungan
 const kept = { live: null, sudo: { current: '' } };
@@ -29,6 +30,7 @@ export function SshPage({ onClose }) {
   const [canLock, setCanLock] = useState(false);
   const [form, setForm] = useState(null);
   const [menu, setMenu] = useState(null); // server yang lembar pilihannya terbuka
+  const [removing, setRemoving] = useState(null);
   const [ask, setAsk] = useState(null); // yang ditanyakan sebelum tersambung
   const [live, setLive] = useState(kept.live); // {id, session, page, info, vt}
   const [busy, setBusy] = useState(false);
@@ -90,7 +92,7 @@ export function SshPage({ onClose }) {
     if (enter) connect(r.profiles.find((x) => x.id === r.id));
   };
   const remove = async (profile) => {
-    setMenu(null);
+    setRemoving(null);
     const r = await act({ op: 'remove', id: profile.id });
     if (r) refresh(r);
   };
@@ -153,12 +155,14 @@ export function SshPage({ onClose }) {
           <Button title="Masuk" onPress={() => connect(menu)} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4, marginTop: 6 }}>
             <Act title="Ubah" onPress={() => { setForm({ ...menu, port: String(menu.port) }); setMenu(null); }} />
-            <Act title="Hapus server" onPress={() => remove(menu)} />
+            <Act title="Hapus server" onPress={() => { setRemoving(menu); setMenu(null); }} />
           </View>
         </Sheet>
       ) : null}
       {ask?.fields ? <FormSheet key={`${ask.title}${ask.error}${ask.fields.length}`} title={ask.title} fields={ask.fields} error={ask.error} submit="Lanjutkan" onSubmit={ask.done} onCancel={() => ask.done(null)} /> : null}
       {ask?.host ? <HostKey host={ask.host} onDone={ask.done} /> : null}
+      {removing ? <ConfirmSheet title={`Hapus ${removing.name}?`} message="Data server ini dihapus dari oneLink. File di server tidak disentuh." confirm="Hapus"
+        onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} /> : null}
     </KeyboardAvoidingView>
   );
 }
@@ -172,7 +176,7 @@ function HostKey({ host, onDone }) {
         {host.changed ? 'Sidik jarinya tidak sama dengan yang tersimpan. Bisa karena server dipasang ulang, bisa juga ada yang menyamar.'
           : 'Ini pertama kalinya tersambung. Cocokkan sidik jari ini dengan milik servermu.'}
       </Text>
-      <Text selectable style={[MONO, { fontSize: 11.5, color: c.text, padding: 12, borderRadius: 14, backgroundColor: c.tile }]}>{host.fingerprint.replace(':', ':\n')}</Text>
+      <Text selectable style={[MONO, { fontSize: 11, color: c.text, padding: 12, borderRadius: 14, backgroundColor: c.tile }]}>{host.fingerprint.replace(':', ':\n')}</Text>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
         <View style={s.flex}><Button kind="ghost" title="Batal" onPress={() => onDone(null)} /></View>
         <View style={s.flex}><Button title={host.changed ? 'Ganti' : 'Percaya'} onPress={() => onDone(true)} /></View>
@@ -207,14 +211,7 @@ function Form({ initial, canLock, onSave, onBack, act, problem }) {
         </Card>
         <Card style={{ gap: 12 }}>
           <Text style={s.headTitle}>Cara masuk</Text>
-          <View style={{ flexDirection: 'row', padding: 3, borderRadius: 21, backgroundColor: c.tile }}>
-            {[['key', 'Kunci SSH'], ['password', 'Kata sandi']].map(([id, label]) => (
-              <Pressable key={id} onPress={() => set('auth')(id)} accessibilityRole="radio" accessibilityState={{ checked: p.auth === id }}
-                style={{ flex: 1, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: p.auth === id ? c.thumb : 'transparent' }}>
-                <Text style={{ color: c.text, fontSize: 13.5, fontWeight: p.auth === id ? '600' : '400' }}>{label}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <Choices options={[['key', 'Kunci SSH'], ['password', 'Kata sandi']]} value={p.auth} onChange={set('auth')} />
           {p.auth === 'key' ? (
             <>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -350,6 +347,7 @@ function Files({ session, act }) {
   const [name, setName] = useState(null); // {value, from}
   const [note, setNote] = useState(null);
   const [edit, setEdit] = useState(null);
+  const [removing, setRemoving] = useState(null);
 
   const openFile = async (f) => {
     setMenu(null);
@@ -398,7 +396,7 @@ function Files({ session, act }) {
           {items.map((f, i) => (
             <Row key={f.name} first={!i} icon={f.dir ? 'folder' : 'text'} title={f.name} hint={f.dir ? when(f.mtime) : `${fmtSize(f.size)}, ${when(f.mtime)}`}
               onPress={() => (f.dir ? open(joinPath(folder.path, f.name)) : setMenu(f))}
-              right={<Pressable onPress={() => setMenu(f)} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Aksi untuk ${f.name}`}><Icon name="more" size={20} tint={c.muted} /></Pressable>} />
+              right={<Pressable onPress={() => setMenu(f)} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Aksi untuk ${f.name}`}><Icon name="more" size={20} tint={c.text} /></Pressable>} />
           ))}
         </Card>
       </ScrollView>
@@ -411,13 +409,18 @@ function Files({ session, act }) {
         <Sheet onClose={() => setMenu(null)}>
           <Text style={s.heroTitle} numberOfLines={2}>{menu.name}</Text>
           <Card style={[s.list, { padding: 0 }]}>
-            {!menu.dir ? <Row first icon="text" title="Edit" hint="File teks" onPress={() => openFile(menu)} /> : null}
-            {!menu.dir ? <Row icon="download" title="Unduh ke HP" onPress={() => run('Mengunduh…', { op: 'download', path: joinPath(folder.path, menu.name) }, (r) => (r.saved ? `Disimpan: ${r.saved}` : null))} /> : null}
+            {canEdit(menu) ? <Row first icon="text" title="Edit" hint="File teks" onPress={() => openFile(menu)} /> : null}
+            {!menu.dir ? <Row first={!canEdit(menu)} icon="download" title="Unduh ke HP" onPress={() => run('Mengunduh…', { op: 'download', path: joinPath(folder.path, menu.name) }, (r) => (r.saved ? `Disimpan: ${r.saved}` : null))} /> : null}
             <Row first={menu.dir} icon="text" title="Ganti nama" onPress={() => { setName({ value: menu.name, from: menu.name }); setMenu(null); }} />
             <Row icon="trash" title="Hapus" hint={menu.dir ? 'Hanya folder kosong' : 'Tidak bisa dikembalikan'}
-              onPress={() => run('Menghapus…', { op: 'delete', path: joinPath(folder.path, menu.name), dir: menu.dir })} />
+              onPress={() => { setRemoving(menu); setMenu(null); }} />
           </Card>
         </Sheet>
+      )}
+      {removing && (
+        <ConfirmSheet title={`Hapus ${removing.name}?`} confirm="Hapus" message={removing.dir ? 'Folder hanya bisa dihapus kalau sudah kosong. Ini tidak bisa dibatalkan.' : 'File ini dihapus dari server dan tidak bisa dikembalikan.'}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => { const f = removing; setRemoving(null); run('Menghapus…', { op: 'delete', path: joinPath(folder.path, f.name), dir: f.dir }); }} />
       )}
       {name && (
         <Sheet onClose={() => setName(null)}>

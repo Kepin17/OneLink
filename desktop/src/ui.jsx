@@ -147,7 +147,7 @@ export function Button({ title, onPress, kind = 'primary', disabled }) {
         pressed && { transform: [{ scale: 0.96 }] },
         disabled && { opacity: 0.4 },
       ]}>
-      <T numberOfLines={1} style={[s.buttonText, kind === 'ghost' && { color: color.text }]}>{title}</T>
+      <T numberOfLines={1} style={[s.buttonText, kind === 'ghost' && { color: color.text }, kind === 'danger' && { color: color.bad }]}>{title}</T>
     </Pressable>
   );
 }
@@ -278,6 +278,7 @@ const s = StyleSheet.create({
   button: { borderRadius: 18, height: 36, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   primary: { backgroundColor: color.accent },
   ghost: { backgroundColor: color.tile },
+  danger: { backgroundColor: color.tile },
   buttonText: { color: color.onAccent, fontWeight: '600', fontSize: 13 },
   input: {
     fontFamily: sans, fontSize: 14, color: color.text, borderWidth: 0, borderRadius: 18, height: 36, paddingHorizontal: 15,

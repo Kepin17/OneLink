@@ -32,6 +32,9 @@ export const sortEntries = (items) => [...items].sort((a, b) => Number(b.dir) - 
 // ---------- Edit file ----------
 
 export const MAX_EDIT = 512 * 1024; // byte; file lebih besar diunduh saja
+const BINARY = /\.(gz|tgz|zip|tar|xz|bz2|7z|rar|jpe?g|png|gif|webp|ico|pdf|mp[34]|mkv|so|bin|exe|jar|class|pyc|sqlite3?|db|pgdump|rdb|enc|iso|img|woff2?)$/i;
+/** File yang masuk akal dibuka di editor: bukan folder, bukan berkas biner, dan tidak terlalu besar. */
+export const canEdit = (f) => !f.dir && f.size <= MAX_EDIT && !BINARY.test(f.name);
 
 // ---------- Pantau server (Linux) ----------
 

@@ -1,24 +1,26 @@
 // Isi satu server setelah masuk (HP): beranda sesuai isi VPS, pantauan, dan halaman fitur dari shared/tools.js.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { STATS_COMMAND, parseStats, upFor } from '../shared/ssh';
 import { TERM_BG, TERM_FG } from '../shared/vt';
 import { PANELS, PROBE, parseProbe, perform, runScript, tiles } from '../shared/tools';
-import { Act, Badge, Button, Card, Notice, Row, fmtSize, useUi } from './App';
+import { Act, Badge, Button, Card, Notice, Rise, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
 
 /** Lembar dari bawah. Menekan bagian gelap atau tombol kembali menutupnya. */
 export function Sheet({ children, onClose }) {
   const { s } = useUi();
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
-    return () => sub.remove();
-  }, [onClose]);
+  // Modal, supaya lembar menutupi seluruh layar termasuk judul halaman; tombol kembali ikut ditangani
   return (
-    <View style={s.backdrop}>
-      <Pressable style={s.flex} onPress={onClose} accessibilityRole="button" accessibilityLabel="Tutup" />
-      <View style={[s.codeSheet, { alignItems: 'stretch', maxHeight: '85%' }]}>{children}</View>
-    </View>
+    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={s.veil} onPress={onClose} accessibilityRole="button" accessibilityLabel="Tutup" />
+      <SafeAreaView edges={['top', 'bottom']} style={s.sheetWrap} pointerEvents="box-none">
+        <KeyboardAvoidingView behavior="padding" style={s.sheetWrap} pointerEvents="box-none">
+          <Rise distance={240} style={[s.codeSheet, { alignItems: 'stretch', maxHeight: '85%' }]}>{children}</Rise>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
   );
 }
 
@@ -50,6 +52,19 @@ export function Toggle({ label, hint, value, onChange }) {
 
 export function Choices({ options, value, onChange }) {
   const { s, c } = useUi();
+  // Sedikit pilihan pendek: satu baris bersegmen; selebihnya berupa keping
+  if (options.length <= 3 && options.every(([, label]) => label.length <= 16)) {
+    return (
+      <View style={{ flexDirection: 'row', padding: 3, borderRadius: 21, backgroundColor: c.tile }}>
+        {options.map(([id, label]) => (
+          <Pressable key={id} onPress={() => onChange(id)} accessibilityRole="radio" accessibilityState={{ checked: value === id }}
+            style={{ flex: 1, minHeight: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: value === id ? c.thumb : 'transparent' }}>
+            <Text style={{ color: c.text, fontSize: 13.5, fontWeight: value === id ? '600' : '400' }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    );
+  }
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {options.map(([id, label]) => (
@@ -286,7 +301,7 @@ export function Panel({ ssh, id, session, profile, others, info, sudo, connectOt
         <Sheet onClose={() => setPick(null)}>
           <Text style={s.heroTitle} numberOfLines={2}>{pick.title}</Text>
           {pick.hint ? <Text style={s.hintSmall}>{pick.hint}</Text> : null}
-          {pick.actions.map((a) => <Button key={a.label} kind="ghost" title={a.label} onPress={busy ? undefined : () => start(a, pick)} />)}
+          {pick.actions.map((a) => <Button key={a.label} kind={a.kind === 'danger' ? 'danger' : 'ghost'} title={a.label} onPress={busy ? undefined : () => start(a, pick)} />)}
         </Sheet>
       ) : null}
       {form ? <FormSheet key={form.action.label} title={form.action.label} note={form.row?.title} error={form.error} onCancel={() => setForm(null)}

@@ -290,6 +290,19 @@ G() { git -c credential.helper= -c 'credential.https://github.com.helper=!f() { 
 ${script}`;
 };
 
+/** "main...origin/main [ahead 1, behind 2]" menjadi kalimat biasa. */
+export function gitHead(head) {
+  const [, name, remote, state = ''] = head.match(/^(.*?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$/) ?? [];
+  if (!name) return head;
+  if (name.startsWith('No commits yet on ')) return `${name.slice(18)}, belum ada commit`;
+  if (!remote) return `${name}, belum terhubung ke remote`;
+  if (state === 'gone') return `${name}, branch ${remote} sudah tidak ada`;
+  const behind = state.match(/behind (\d+)/)?.[1];
+  const ahead = state.match(/ahead (\d+)/)?.[1];
+  const parts = [behind && `tertinggal ${behind} commit dari ${remote}`, ahead && `${ahead} commit belum di-push`].filter(Boolean);
+  return `${name}, ${parts.length ? parts.join(', ') : `sama dengan ${remote}`}`;
+}
+
 const git = {
   title: 'Git',
   root: false,
@@ -308,7 +321,7 @@ done || true`,
       sections: [{
         rows: rows(text, 'repo').map(([dir, head = '', changed = '0', url = '', branches = '']) => ({
           key: dir, icon: 'folder', title: dir.split('/').pop(), badge: Number(changed) ? `${changed} berubah` : '',
-          hint: `${head.replace('...', ' dari ').replace('No commits yet on ', 'belum ada commit, ')}\n${dir}${url ? `\n${url}` : ''}`,
+          hint: `${gitHead(head)}\n${dir}${url ? `\n${url}` : ''}`,
           actions: [
             { label: 'Pull', run: () => run(dir, 'G pull --ff-only', 'Pull selesai') },
             { label: 'Push', confirm: `Commit di ${dir} dikirim ke ${url || 'remote'}.`, run: () => run(dir, 'G push', 'Push selesai') },
@@ -559,14 +572,14 @@ printf 'port\\t%s\\n' ${q(profile.port)}
       const open = reach(addresses);
       const unit = info?.unit && /^[\w@.\\-]+\.service$/.test(info.unit) && !/^(user@|session-)/.test(info.unit) ? info.unit : '';
       const stop = container ? { label: 'Hentikan container', run: () => ({ root: true, script: `docker stop ${q(container.name)}`, done: `${container.name} dihentikan` }) }
-        : unit ? { label: `Hentikan layanan ${unit}`, run: () => ({ root: true, script: `systemctl stop ${q(unit)}`, done: `${unit} dihentikan` }) }
+        : unit ? { label: 'Hentikan layanan', unit, run: () => ({ root: true, script: `systemctl stop ${q(unit)}`, done: `${unit} dihentikan` }) }
           : pids.length ? { label: 'Hentikan proses', run: () => ({ root: true, script: `kill ${pids.map((p) => String(Number(p))).join(' ')}`, done: 'Proses dihentikan' }) } : null;
       return {
         key: `${e.number}/${e.proto}`, icon: ssh ? 'lock' : open === 'Terbuka ke luar' ? 'wifi' : 'apps',
         title: `${e.number} ${e.proto.toUpperCase()}  ${name}`, badge: ssh ? 'SSH' : open === 'Terbuka ke luar' ? 'publik' : '',
         hint: `${open}${info ? `, dijalankan ${info.user}` : ''}${info?.cmd ? `\n${info.cmd}` : ''}`,
         actions: ssh ? [] : [
-          stop && { ...stop, kind: 'danger', confirm: `${name} di port ${e.number} berhenti, dan yang memakainya ikut terputus.` },
+          stop && { ...stop, kind: 'danger', confirm: `${stop.unit ? `Layanan ${stop.unit}` : name} di port ${e.number} berhenti, dan yang memakainya ikut terputus.` },
           ufwOn && open === 'Terbuka ke luar' && !container && { label: 'Tutup di firewall', confirm: `Port ${e.number} ${e.proto.toUpperCase()} tidak bisa diakses dari luar.`, run: () => ({ root: true, script: `ufw insert 1 deny ${port(e.number)}/${e.proto === 'udp' ? 'udp' : 'tcp'}`, done: 'Port ditutup di firewall' }) },
         ].filter(Boolean),
       };

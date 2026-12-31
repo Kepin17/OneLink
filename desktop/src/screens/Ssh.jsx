@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Badge, Button, Card, ConfirmDialog, Empty, Head, Input, Segmented, T, TextButton, color, radius, space } from '../ui.jsx';
-import { address, checkProfile, cleanCommands, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../../../shared/ssh.js';
+import { address, canEdit, checkProfile, cleanCommands, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../../../shared/ssh.js';
 import { PANELS } from '../../../shared/tools.js';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../../../shared/vt.js';
 import { formatSize } from '../search.js';
@@ -96,7 +96,7 @@ export default function Ssh({ act, setCatcher }) {
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', gap: space.m, minHeight: 0 }}>
-      <Card style={{ width: 248, marginBottom: 0 }}>
+      <Card style={{ width: 264, marginBottom: 0 }}>
         <Head title="SSH" aside={<TextButton title="Tambah" onPress={() => setForm(emptyProfile())} />} />
         <View style={{ gap: 4 }}>
           {profiles?.map((p) => {
@@ -415,8 +415,8 @@ function Files({ session, act, setCatcher }) {
             </Pressable>
             <T style={{ width: 80, fontSize: 12.5, color: color.muted, textAlign: 'right' }}>{f.dir ? '' : formatSize(f.size)}</T>
             <T style={{ width: 112, fontSize: 12.5, color: color.muted, textAlign: 'right' }}>{formatDate(f.mtime)}</T>
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: 252 }}>
-              {!f.dir && <TextButton title="Edit" onPress={() => openFile(f)} />}
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: 280 }}>
+              {canEdit(f) && <TextButton title="Edit" onPress={() => openFile(f)} />}
               {!f.dir && <TextButton title="Unduh" onPress={async () => { setBusy('Mengunduh…'); await act(() => ssh({ op: 'download', session, path: joinPath(folder.path, f.name) }), (r) => (r.saved ? `Disimpan: ${r.saved}` : null)); setBusy(null); }} />}
               <TextButton title="Ganti nama" onPress={() => setName({ value: f.name, from: f.name })} />
               <TextButton title="Hapus" onPress={() => setRemoving(f)} />

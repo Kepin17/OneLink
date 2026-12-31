@@ -1,5 +1,6 @@
 // Isi satu server setelah masuk: beranda sesuai isi VPS, pantauan, dan halaman fitur dari shared/tools.js.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pressable, View } from 'react-native';
 import { Badge, Button, ConfirmDialog, Input, Segmented, Switch, T, TextButton, color, radius, space } from '../ui.jsx';
 import { STATS_COMMAND, parseStats, upFor } from '../../../shared/ssh.js';
@@ -10,14 +11,16 @@ export const MONO = '"DejaVu Sans Mono", Consolas, "Liberation Mono", monospace'
 
 /** Jendela kecil di tengah layar. */
 export function Dialog({ title, children, width = 440 }) {
-  return (
+  // Lewat portal supaya menutupi seluruh jendela, walau dipanggil dari dalam kartu
+  return createPortal(
     <View dataSet={{ backdrop: 1 }} style={{ position: 'fixed', inset: 0, zIndex: 60, backgroundColor: 'rgba(0,0,0,0.32)', justifyContent: 'center', alignItems: 'center' }}>
       <View dataSet={{ sheet: 1 }} role="dialog" aria-label={title}
         style={{ backgroundColor: color.card, borderRadius: 24, padding: space.l, gap: space.m, width, maxWidth: '92%', maxHeight: '88%' }}>
         <T style={{ fontWeight: '600', fontSize: 18, lineHeight: 25 }}>{title}</T>
         {children}
       </View>
-    </View>
+    </View>,
+    document.body,
   );
 }
 
@@ -120,7 +123,7 @@ export function ServerHome({ ssh, session, onOpen }) {
             <Badge name={icon} size={40} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T style={{ fontWeight: '600' }}>{title}</T>
-              <T numberOfLines={1} style={{ color: color.muted, fontSize: 12 }}>{hint}</T>
+              <T numberOfLines={2} style={{ color: color.muted, fontSize: 12, lineHeight: 17 }}>{hint}</T>
             </View>
           </Pressable>
         )) : null}
@@ -206,20 +209,29 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
     );
   }
 
+  const buttons = (actions) => actions.map((a) => <Button key={a.label} kind={a.kind === 'primary' ? 'primary' : 'ghost'} title={a.label} disabled={Boolean(busy)} onPress={() => start(a)} />);
+  // Halaman tanpa judul bagian: tombolnya sejajar dengan keterangan di atas
+  const pageActions = view?.sections[0] && !view.sections[0].title && view.sections[0].actions?.length ? view.sections[0].actions : null;
+
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
       {problem ? <T style={{ color: color.bad }}>{problem}</T> : null}
       {busy ? <T style={{ color: color.link }}>{busy}</T> : null}
       {!view && !problem ? <T style={{ color: color.muted }}>Membaca dari server…</T> : null}
-      {view?.note ? <T style={{ color: color.muted, fontSize: 12.5 }}>{view.note}</T> : null}
+      {view && (view.note || pageActions) ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+          <T style={{ flex: 1, minWidth: 220, color: color.muted, fontSize: 12.5 }}>{view.note}</T>
+          {pageActions ? buttons(pageActions) : null}
+        </View>
+      ) : null}
       {view?.sections.map((section, i) => (
         <View key={section.title ?? i} style={{ gap: 4 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minHeight: 36 }}>
-            <T style={{ flex: 1, minWidth: 120, fontWeight: '600', fontSize: 15 }}>{section.title ?? ''}</T>
-            {section.actions?.map((a) => (a.kind === 'primary'
-              ? <Button key={a.label} title={a.label} disabled={Boolean(busy)} onPress={() => start(a)} />
-              : <Button key={a.label} kind="ghost" title={a.label} disabled={Boolean(busy)} onPress={() => start(a)} />))}
-          </View>
+          {section.title ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minHeight: 36 }}>
+              <T style={{ flex: 1, minWidth: 120, fontWeight: '600', fontSize: 15 }}>{section.title}</T>
+              {section.actions ? buttons(section.actions) : null}
+            </View>
+          ) : null}
           {section.rows.length === 0 && section.empty ? <T style={{ color: color.muted }}>{section.empty}</T> : null}
           {section.rows.map((row, n) => (
             <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderTopWidth: n ? 1 : 0, borderColor: color.line }}>
@@ -242,7 +254,7 @@ export function Panel({ ssh, id, session, profile, others, info, act, sudo, conn
       {pick && (
         <Dialog title={pick.title} width={360}>
           <View style={{ gap: 8 }}>
-            {pick.actions.map((a) => <Button key={a.label} kind="ghost" title={a.label} onPress={() => start(a, pick)} />)}
+            {pick.actions.map((a) => <Button key={a.label} kind={a.kind === 'danger' ? 'danger' : 'ghost'} title={a.label} onPress={() => start(a, pick)} />)}
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}><TextButton title="Tutup" onPress={() => setPick(null)} /></View>
         </Dialog>
