@@ -20,21 +20,46 @@ const Notifications = lazy(() => import('./screens/Notifications.jsx'));
 const Shortcuts = lazy(() => import('./screens/Shortcuts.jsx'));
 const Cloud = lazy(() => import('./screens/Cloud.jsx'));
 const Stats = lazy(() => import('./screens/Stats.jsx'));
+const Ssh = lazy(() => import('./screens/Ssh.jsx'));
 
-// [ikon, label, komponen, halaman penuh (menggulir di panelnya sendiri)]
-const PAGES = [
-  ['link', 'Sambung', Connect],
-  ['monitor', 'Layar', Screen],
-  ['picture', 'Galeri', Gallery],
-  ['folder', 'File', Files],
-  ...(ownFrame ? [['cloud', 'Cloud', Cloud]] : []), // milik OneDesk, jadi hanya di Linux
-  ['chat', 'SMS', Sms, true],
-  ['apps', 'Aplikasi', Apps],
-  ['bell', 'Notifikasi', Notifications],
-  ['chart', 'Statistik', Stats],
-  ['spark', 'Pintasan', Shortcuts],
+// [ikon, label, komponen, halaman penuh (menggulir di panelnya sendiri)], dikelompokkan menurut isinya
+const GROUPS = [
+  ['HP', [ // tanpa judul di menu
+    ['link', 'Sambung', Connect],
+    ['monitor', 'Layar', Screen],
+    ['bell', 'Notifikasi', Notifications],
+    ['chat', 'SMS', Sms, true],
+    ['apps', 'Aplikasi', Apps],
+  ]],
+  ['File', [
+    ['picture', 'Galeri', Gallery],
+    ['folder', 'File', Files],
+    ...(ownFrame ? [['cloud', 'Cloud', Cloud]] : []), // milik OneDesk, jadi hanya di Linux
+  ]],
+  ['Lainnya', [
+    ['terminal', 'SSH', Ssh, true],
+    ['chart', 'Statistik', Stats],
+    ['spark', 'Pintasan', Shortcuts],
+  ]],
 ];
-const ITEM = 40;
+const PAGES = GROUPS.flatMap(([, pages]) => pages);
+const ITEM = 34; // tinggi satu baris menu
+const HEAD = 22; // tinggi judul kelompok (di jendela sempit: garis pemisah)
+/** Posisi tiap baris menu, supaya penanda halaman aktif bisa meluncur melewati judul kelompok. */
+const menuRows = (head) => {
+  let y = 0;
+  let index = 0;
+  return GROUPS.flatMap(([name, pages], g) => {
+    // Kelompok pertama tanpa judul, supaya menu tetap muat di jendela yang pendek
+    const rows = g ? [{ name, y }] : [];
+    y += g ? head : 0;
+    for (const page of pages) {
+      rows.push({ page, index: index++, y });
+      y += ITEM;
+    }
+    return rows;
+  });
+};
 // Lebar maksimum isi tiap halaman: halaman grid memakai seluruh lebar jendela, halaman bacaan tetap nyaman dibaca
 const WIDTH = { Pintasan: 1320, Sambung: 1600, Layar: 1320, Galeri: 4000, File: 4000, Cloud: 1100, Aplikasi: 4000, Notifikasi: 880, Statistik: 880 };
 const link = window.oneLink;
@@ -235,6 +260,7 @@ export default function App() {
     </View>
   );
   const gutter = narrow ? space.m : 21;
+  const rows = menuRows(compact ? 9 : HEAD);
 
   return (
     <View dataSet={{ frame: !ownFrame ? 'native' : full ? 'full' : 'own' }} style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
@@ -243,23 +269,35 @@ export default function App() {
           {ownFrame ? <Lights gap={compact ? 5 : 8} /> : <T style={{ fontWeight: '600', fontSize: 16 }}>{compact ? '' : 'oneLink'}</T>}
           <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
         </View>
-        <View>
+        <View role="navigation" aria-label="Menu">
           {/* Penanda meluncur mengikuti menu aktif */}
           <View
             style={{
-              position: 'absolute', left: 0, right: 0, height: ITEM - 2, borderRadius: 19, backgroundColor: color.accent,
-              transform: [{ translateY: page * ITEM }],
+              position: 'absolute', left: 0, right: 0, top: 0, height: ITEM - 2, borderRadius: 16, backgroundColor: color.accent,
+              transform: [{ translateY: rows.find((r) => r.index === page).y }],
               transitionProperty: 'transform', transitionDuration: `${motion.duration}ms`, transitionTimingFunction: motion.ease,
             }}
           />
-          {PAGES.map(([icon, label], i) => (
-            <Pressable key={label} role="button" onPress={() => go(i)} aria-label={label} aria-current={page === i ? 'page' : undefined}
-              style={({ hovered }) => ({ height: ITEM - 2, marginBottom: 2, borderRadius: 19, paddingHorizontal: compact ? 0 : 13, flexDirection: 'row', alignItems: 'center',
-                justifyContent: compact ? 'center' : 'flex-start', gap: 11, backgroundColor: hovered && page !== i ? color.tile : 'transparent' })}>
-              <Icon name={icon} tint={page === i ? color.onAccent : color.link} />
-              {!compact && <T style={{ color: page === i ? color.onAccent : color.text }}>{label}</T>}
-            </Pressable>
-          ))}
+          {rows.map((r) => {
+            if (!r.page) {
+              if (compact) return <View key={`kelompok ${r.name}`} style={{ height: 1, marginVertical: 4, marginHorizontal: 12, backgroundColor: color.line }} />;
+              return (
+                <View key={`kelompok ${r.name}`} style={{ height: HEAD, justifyContent: 'flex-end', paddingHorizontal: 13, paddingBottom: 4 }}>
+                  <T style={{ color: color.muted, fontSize: 11.5, lineHeight: 15, fontWeight: '600' }}>{r.name}</T>
+                </View>
+              );
+            }
+            const [icon, label] = r.page;
+            const on = page === r.index;
+            return (
+              <Pressable key={label} role="button" onPress={() => go(r.index)} aria-label={label} aria-current={on ? 'page' : undefined}
+                style={({ hovered }) => ({ height: ITEM - 2, marginBottom: 2, borderRadius: 16, paddingHorizontal: compact ? 0 : 13, flexDirection: 'row', alignItems: 'center',
+                  justifyContent: compact ? 'center' : 'flex-start', gap: 11, backgroundColor: hovered && !on ? color.tile : 'transparent' })}>
+                <Icon name={icon} tint={on ? color.onAccent : color.link} />
+                {!compact && <T style={{ color: on ? color.onAccent : color.text }}>{label}</T>}
+              </Pressable>
+            );
+          })}
         </View>
         <View style={{ marginTop: 'auto' }} />
         {!compact && <MiniPlayer device={active} act={act} />}
@@ -289,7 +327,7 @@ export default function App() {
         <View dataSet={{ drag: 1 }} style={{ height: 20 }} />
         {/* Halaman penuh (SMS) mengisi jendela dan menggulir di dalam panelnya sendiri */}
         {fill ? <View style={{ flex: 1, padding: gutter, paddingTop: 0, paddingLeft: 8, overflow: 'hidden' }}>{body}</View> : (
-          <ScrollView key={page} style={{ flex: 1 }} contentContainerStyle={{ padding: gutter, paddingTop: 0, paddingLeft: 8, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%' }}>
+          <ScrollView key={page} style={{ flex: 1 }} contentContainerStyle={{ padding: gutter, paddingTop: 0, paddingLeft: 8, maxWidth: WIDTH[PAGES[page][1]] ?? 760, width: '100%', alignSelf: 'center' }}>
             {body}
           </ScrollView>
         )}

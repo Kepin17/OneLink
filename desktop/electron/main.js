@@ -1,5 +1,5 @@
 // Proses utama Electron: jendela, IPC, notifikasi sistem.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, session, shell, nativeTheme, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, safeStorage, screen, session, shell, nativeTheme, Tray } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -22,6 +22,7 @@ import { createHandoff, createMove, micBusy, pickVideo } from './handoff.js';
 import { createUpdate } from './update.js';
 import { createFeatures } from './features.js';
 import * as OneDesk from './onedesk.js';
+import { createSsh } from './ssh.js';
 import { BATTERY_FULL, BATTERY_LOW } from './health.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -450,6 +451,7 @@ const api = {
     if (!ok) throw new Error('File tidak dikenal');
     return shell.openPath(file);
   },
+  ssh: (request) => ssh(request ?? {}),
   cloud: (request) => OneDesk.cloudHere(request ?? {}, {
     open: async (file) => { const why = await shell.openPath(file); if (why) throw new Error('Tidak ada aplikasi untuk membuka file ini'); },
     show: (file) => shell.showItemInFolder(file),
@@ -526,6 +528,22 @@ const door = OneDesk.createDoor({
   show: () => showWindow(),
 }, process.env.ONELINK_SMOKE ? null : undefined); // uji luncur tidak menyentuh status oneLink yang sedang dipakai
 const request = OneDesk.parseRequest(process.argv.slice(1), process.cwd());
+
+// ---------- SSH ----------
+const ssh = createSsh({
+  get file() { return path.join(app.getPath('userData'), 'ssh.json'); },
+  downloads: () => {
+    const dir = path.join(app.getPath('downloads'), 'oneLink');
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  },
+  pickKey: async () => (await dialog.showOpenDialog(window, { title: 'Pilih kunci privat SSH', defaultPath: path.join(app.getPath('home'), '.ssh'), properties: ['openFile', 'showHiddenFiles'] })).filePaths[0],
+  pickFiles: async () => (await dialog.showOpenDialog(window, { title: 'Unggah ke server', properties: ['openFile', 'multiSelections'] })).filePaths,
+  // Dienkripsi dengan kunci milik sistem (gnome-keyring, KWallet, atau DPAPI). Tanpa itu, rahasia tidak disimpan.
+  seal: (text) => (canSeal() ? safeStorage.encryptString(text).toString('base64') : null),
+  unseal: (sealed) => { try { return safeStorage.decryptString(Buffer.from(sealed, 'base64')); } catch { return null; } },
+});
+const canSeal = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
 
 // ---------- Panggilan masuk ----------
 // HP meneruskan notifikasi panggilan; desktop memastikan HP memang berdering lewat adb,

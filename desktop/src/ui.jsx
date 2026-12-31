@@ -99,13 +99,13 @@ export const Switch = ({ value, onChange, disabled, label }) => (
   </Pressable>
 );
 
-/** Kotak aksi: ikon di atas, judul dan keterangan di bawah. */
+/** Kotak aksi ringkas: ikon di kiri, judul dan keterangan di kanannya. */
 export const Tile = ({ icon, title, hint, onPress, disabled }) => (
   <Pressable role="button" onPress={onPress} disabled={disabled}
-    style={({ hovered, pressed }) => [s.card, { flex: 1, marginBottom: 0, justifyContent: 'space-between', gap: 18, minHeight: 128, opacity: disabled ? 0.5 : 1,
+    style={({ hovered, pressed }) => [s.card, { marginBottom: 0, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, opacity: disabled ? 0.5 : 1,
       boxShadow: hovered && !disabled ? `inset 0 0 0 1.5px ${color.line}` : 'none' }, smooth, pressed && { transform: [{ scale: 0.98 }] }]}>
     <Badge name={icon} />
-    <View>
+    <View style={{ flex: 1, minWidth: 0 }}>
       <T style={{ fontWeight: '600' }}>{title}</T>
       <T style={{ color: color.muted, fontSize: 12.5, lineHeight: 18 }}>{hint}</T>
     </View>
@@ -147,7 +147,7 @@ export function Button({ title, onPress, kind = 'primary', disabled }) {
         pressed && { transform: [{ scale: 0.96 }] },
         disabled && { opacity: 0.4 },
       ]}>
-      <T numberOfLines={1} style={[s.buttonText, kind === 'ghost' && { color: color.text }]}>{title}</T>
+      <T numberOfLines={1} style={[s.buttonText, kind === 'ghost' && { color: color.text }, kind === 'danger' && { color: color.bad }]}>{title}</T>
     </Pressable>
   );
 }
@@ -231,10 +231,10 @@ export function Chip({ label, active, onPress }) {
  * Pilihan bersegmen: satu jalur lembut, pilihan aktif terangkat. Untuk pengaturan yang pilihannya sedikit dan
  * saling meniadakan. Isi ketiga di tiap opsi: true = tidak bisa dipilih. `fill`: selebar wadahnya.
  */
-export function Segmented({ options, value, onChange, label, fill }) {
+export function Segmented({ options, value, onChange, label, fill, wrap }) {
   return (
     <View role="radiogroup" aria-label={label}
-      style={{ flexDirection: 'row', alignSelf: fill ? 'stretch' : 'flex-start', padding: 2, borderRadius: 18, backgroundColor: color.tile, maxWidth: '100%' }}>
+      style={{ flexDirection: 'row', alignSelf: fill ? 'stretch' : 'flex-start', flexWrap: wrap ? 'wrap' : 'nowrap', padding: 2, borderRadius: 18, backgroundColor: color.tile, maxWidth: '100%' }}>
       {options.map(([v, text, off]) => {
         const on = v === value;
         return (
@@ -278,6 +278,7 @@ const s = StyleSheet.create({
   button: { borderRadius: 18, height: 36, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   primary: { backgroundColor: color.accent },
   ghost: { backgroundColor: color.tile },
+  danger: { backgroundColor: color.tile },
   buttonText: { color: color.onAccent, fontWeight: '600', fontSize: 13 },
   input: {
     fontFamily: sans, fontSize: 14, color: color.text, borderWidth: 0, borderRadius: 18, height: 36, paddingHorizontal: 15,

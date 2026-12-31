@@ -76,5 +76,8 @@
     "directories": {
       "output": "release"
     }
+  },
+  "dependencies": {
+    "ssh2": "^1.17.0"
   }
 }

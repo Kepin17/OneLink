@@ -2,6 +2,9 @@ package com.onelink
 
 import android.app.Activity
 import android.content.ClipboardManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.CancellationSignal
 import android.net.Uri
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.LifecycleEventListener
@@ -32,6 +35,10 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   private val PICK = 4702
   private val PICK_CLOUD = 4704
   private val PICK_LINK = 4705
+  private val PICK_SSH_KEY = 4706
+  private val PICK_SSH_UPLOAD = 4707
+  private var sshRequest = JSONObject() // folder tujuan yang menunggu file dipilih
+  private val sshWork = Executors.newCachedThreadPool() // "read" menunggu sampai satu detik, jadi tidak boleh antre
   private var cloudFolder = "" // folder cloud yang sedang dibuka saat Unggah file ditekan
   init {
     // Mirroring diminta dari laptop: pertanyaan bisa langsung tampil hanya jika app sedang terbuka
@@ -43,7 +50,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     context.addActivityEventListener(object : BaseActivityEventListener() {
       override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == Scan.REQ) return scanned(resultCode, data)
-        if (requestCode != PICK && requestCode != PICK_CLOUD && requestCode != PICK_LINK) return
+        if (requestCode !in listOf(PICK, PICK_CLOUD, PICK_LINK, PICK_SSH_KEY, PICK_SSH_UPLOAD)) return
         val promise = pickPromise ?: return
         pickPromise = null
         if (resultCode != Activity.RESULT_OK || data == null) return promise.resolve(null)
@@ -52,6 +59,8 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
         if (uris.isEmpty()) data.data?.let { uris.add(it) }
         if (uris.isEmpty()) return promise.resolve(null)
         Thread {
+          if (requestCode == PICK_SSH_KEY) return@Thread promise.resolve(Ssh.answer { Ssh.readKey(context, uris[0]) })
+          if (requestCode == PICK_SSH_UPLOAD) return@Thread promise.resolve(Ssh.answer { Ssh.upload(context, sshRequest.getString("session"), sshRequest.getString("dir"), uris) })
           if (requestCode == PICK) return@Thread promise.resolve(FileSend.all(context, uris))
           if (requestCode == PICK_LINK) return@Thread promise.resolve(Links.describe(context, uris).toString())
           Cloud.add(context, uris, cloudFolder)
@@ -64,6 +73,35 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   /** Kirim file: buka pemilih file HP, lalu kirim yang dipilih ke Unduhan/oneLink di laptop. Hasil: kalimat ringkas, atau null jika batal. */
   @ReactMethod
   fun pickFiles(promise: Promise) = pick(PICK, promise)
+
+  /** Halaman SSH: permintaan dan jawabannya JSON (lihat Ssh.kt). */
+  @ReactMethod
+  fun ssh(json: String, promise: Promise) {
+    val r = JSONObject(json)
+    val request = when (r.getString("op")) { "pickKey" -> PICK_SSH_KEY; "upload" -> PICK_SSH_UPLOAD; else -> null }
+    if (request == null) {
+      val run = { sshWork.execute { promise.resolve(Ssh.answer { Ssh.handle(context, r) }) } }
+      // Server yang dikunci sidik jari: verifikasi dulu, baru kuncinya bisa dibuka
+      val name = runCatching { Ssh.needsUnlock(context, r) }.getOrNull() ?: return run()
+      return unlock(name, run) { promise.resolve(Ssh.answer { throw SshSession.Problem("Verifikasi dibatalkan") }) }
+    }
+    sshRequest = r
+    pick(request, promise) // batal memilih dijawab null
+  }
+
+  private fun unlock(name: String, done: () -> Unit, cancelled: () -> Unit) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null || Build.VERSION.SDK_INT < 29) return cancelled()
+    activity.runOnUiThread {
+      val builder = BiometricPrompt.Builder(activity).setTitle("Buka kunci SSH").setSubtitle(name)
+      if (Build.VERSION.SDK_INT >= 30) builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+      else @Suppress("DEPRECATION") builder.setDeviceCredentialAllowed(true)
+      builder.build().authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = done()
+        override fun onAuthenticationError(code: Int, message: CharSequence) = cancelled()
+      })
+    }
+  }
 
   private fun pick(request: Int, promise: Promise) {
     val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)

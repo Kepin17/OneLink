@@ -62,3 +62,4 @@ export { default as picked } from './picked.png';
 export { default as watch } from './watch.png';
 export { default as flip } from './flip.png';
 export { default as unlock } from './unlock.png';
+export { default as terminal } from './terminal.png';

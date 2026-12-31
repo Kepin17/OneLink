@@ -202,16 +202,16 @@ export default function Cloud({ device, act, setCatcher }) {
         <View role="progressbar" aria-label="Ruang terpakai" aria-valuenow={Math.round((state.used / (state.gb * 1e9)) * 100)} style={{ height: 6, borderRadius: 3, backgroundColor: color.tile, overflow: 'hidden' }}>
           <View style={{ height: 6, borderRadius: 3, width: `${Math.min(100, (state.used / (state.gb * 1e9)) * 100)}%`, backgroundColor: color.accent }} />
         </View>
+        <SearchBar value={query} onChange={setQuery} placeholder="Cari foto dan isi file" />
       </Card>
-      <Card style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', backgroundColor: color.wash }}>
-        <Badge name="plus" size={44} solid />
+      <Card style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', backgroundColor: color.wash, paddingVertical: 12 }}>
+        <Badge name="plus" size={38} solid />
         <View style={{ flex: 1, minWidth: 220 }}>
           <T style={{ fontWeight: '600', fontSize: 16 }}>{busy ? 'Menyalin…' : 'Seret file ke sini'}</T>
           <T style={muted}>Disalin ke {folder || 'folder yang sedang dibuka'}, lalu naik terenkripsi. File aslinya tetap di tempatnya.</T>
         </View>
         <Button title="Pilih file" disabled={busy} onPress={() => add({ do: 'pick' })} />
       </Card>
-      <Card><SearchBar value={query} onChange={setQuery} placeholder="Cari foto dan isi file" /></Card>
       {words ? (
         <Card>
           <Head title="Hasil pencarian" aside={found ? `${found.photos.length} foto, ${found.docs.length} file` : 'Mencari…'} />

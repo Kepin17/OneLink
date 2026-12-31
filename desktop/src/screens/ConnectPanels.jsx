@@ -207,7 +207,7 @@ function Diagram({ usb, wifi, result }) {
   };
   const text = (on) => ({ fill: on ? color.text : color.muted, fontSize: 12, fontFamily: sans });
   return (
-    <svg viewBox="0 0 360 150" width="100%" style={{ display: 'block', maxWidth: 440, margin: '0 auto' }} role="img"
+    <svg viewBox="0 0 360 150" width="100%" style={{ display: 'block', maxWidth: 340, margin: '0 auto' }} role="img"
       aria-label={`Komputer ke HP lewat ${[usb && 'kabel', wifi && 'WiFi'].filter(Boolean).join(' dan ') || 'belum ada jalur'}`}>
       {/* Komputer: layar dan alas, digambar dengan garis */}
       <g style={{ fill: 'none', stroke: color.object, strokeWidth: 2.4, strokeLinejoin: 'round' }}>
@@ -295,7 +295,7 @@ export const LAN_FEATURES = {
 
 /** Untuk HP mode Tanpa debug: daftar fitur yang bisa dipakai dan yang butuh Debug aktif. */
 const LanPanel = () => (
-  <Card>
+  <Card style={{ marginBottom: 0 }}>
     <Head title="Fitur tanpa debug" aside="Isi yang dikirim dienkripsi" />
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.l }}>
       {[['Bisa dipakai', LAN_FEATURES.yes, 'check', color.good], ['Butuh Debug aktif', LAN_FEATURES.no, 'close', color.muted]].map(([title, list, icon, tone]) => (
@@ -354,9 +354,9 @@ export function BluetoothPanel({ serial, act }) {
 export default function ConnectPanels({ device, settings, setSetting, act }) {
   if (isLanDevice(device)) return <LanPanel />;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: space.m, alignItems: 'start', marginBottom: space.m }}>
+    <>
       <Health device={device} />
       <Connection device={device} settings={settings} setSetting={setSetting} act={act} />
-    </div>
+    </>
   );
 }
