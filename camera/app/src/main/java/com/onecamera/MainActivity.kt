@@ -1,6 +1,7 @@
 package com.onecamera
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -10,7 +11,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.net.Uri
@@ -18,25 +18,30 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.OrientationEventListener
-import android.view.TextureView
+import android.view.PixelCopy
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.pow
 
 /** Satu-satunya layar. Menyambungkan kamera (Cam), penggabung (Merge), penyimpanan (Store), dan gambar layar (Screens). */
-class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureListener {
+class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private val main = Handler(Looper.getMainLooper())
   private val ui = Ui()
-  private val screens = Screens(ui, this)
+  private val screens = Screens(ui, this, ::palette)
   private lateinit var stage: Stage
-  private lateinit var texture: TextureView
+  private lateinit var finder: SurfaceView // gambar kamera. Punya jalur sendiri ke layar, jadi 30 gambar per detik tidak membebani tampilan app
   private lateinit var cam: Cam
   private lateinit var store: Store
   private lateinit var manager: CameraManager
@@ -53,21 +58,21 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     super.onCreate(state)
     manager = getSystemService(CameraManager::class.java); cam = Cam(manager, this); store = Store(applicationContext)
     ui.flash = Flash.values()[prefs.getInt("kilat", 0).coerceIn(0, 2)]; ui.timer = prefs.getInt("timer", 0); ui.grid = prefs.getBoolean("garis", false); ui.stack = prefs.getBoolean("gabung", true); ui.mirror = prefs.getBoolean("cermin", true)
-    ui.canFlip = runCatching { Probe.lens(manager, true) != null && Probe.lens(manager, false) != null }.getOrDefault(false)
+    screens.still = !ValueAnimator.areAnimatorsEnabled()
 
-    texture = TextureView(this).also { it.surfaceTextureListener = this }
-    stage = Stage(this, ::palette, screens::draw)
+    finder = SurfaceView(this).also { it.holder.addCallback(this) }
+    stage = Stage(this, { palette(ui.page) }, screens::draw)
     val root = object : ViewGroup(this) {
       override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l; val unit = w / 412f; val top = (Screens.viewTop(ui.top) * unit).toInt()
-        texture.layout(0, top, w, top + w * 4 / 3); stage.layout(0, 0, w, b - t)
+        finder.layout(0, top, w, top + w * 4 / 3); stage.layout(0, 0, w, b - t)
       }
       override fun onMeasure(w: Int, h: Int) {
         val x = MeasureSpec.getSize(w); val y = MeasureSpec.getSize(h); setMeasuredDimension(x, y)
-        texture.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(x * 4 / 3, MeasureSpec.EXACTLY)); stage.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(y, MeasureSpec.EXACTLY))
+        finder.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(x * 4 / 3, MeasureSpec.EXACTLY)); stage.measure(MeasureSpec.makeMeasureSpec(x, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(y, MeasureSpec.EXACTLY))
       }
     }
-    root.setBackgroundColor(Color.BLACK); root.addView(texture); root.addView(stage)
+    root.setBackgroundColor(Color.BLACK); root.addView(finder); root.addView(stage)
     root.setOnApplyWindowInsetsListener { v, i ->
       val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); val unit = (v.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) / 412f
       ui.top = bars.top / unit; ui.bottom = bars.bottom / unit; root.requestLayout(); redraw(); i
@@ -83,12 +88,11 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   private fun granted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
   private fun night() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
   /** Layar kamera dan hasil selalu gelap supaya warna foto tidak tertipu. Halaman lain mengikuti HP. */
-  private fun palette() = if (ui.page == Page.CAMERA || ui.page == Page.RESULT || night()) Look.DARK else Look.LIGHT
+  private fun palette(page: Page) = if (page == Page.CAMERA || page == Page.RESULT || night()) Look.DARK else Look.LIGHT
 
   /** Izin sudah ada: baca kemampuan HP. Pertama kali dibuka, hasilnya ditampilkan dulu. */
   private fun enter() {
-    if (ui.ability == null) ui.ability = runCatching { Probe.ability(manager) }.onFailure { Crash.note("kemampuan HP tidak terbaca", it) }.getOrNull()
-    if (ui.page == Page.PERMISSION) { ui.page = if (prefs.getBoolean("dicek", false) || ui.ability == null) Page.CAMERA else Page.CHECK; prefs.edit().putBoolean("dicek", true).apply() }
+    if (ui.page == Page.PERMISSION) { ui.page = if (prefs.getBoolean("dicek", false)) Page.CAMERA else Page.CHECK; prefs.edit().putBoolean("dicek", true).apply() }
     if (last == null) IO.execute { val u = store.last(); val b = u?.let(store::small); main.post { if (last == null && u != null) { last = u; ui.thumb = b; redraw() } } }
     turn()
   }
@@ -105,34 +109,49 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
 
   // ---------- Kamera ----------
 
-  override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) = start()
-  override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) = Unit
-  override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { cam.stop(); return true }
-  override fun onSurfaceTextureUpdated(s: SurfaceTexture) = Unit
+  override fun surfaceCreated(h: SurfaceHolder) = Unit
+  override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, height: Int) = cam.show(h.surface, w, height)
+  override fun surfaceDestroyed(h: SurfaceHolder) = cam.show(null, 0, 0)
+
+  /** Membaca lensa dari sistem bisa lambat saat pertama kali, jadi tidak dikerjakan di thread utama. */
+  private var reading = false
+  private fun read() {
+    if (reading) return; reading = true
+    IO.execute {
+      val e = runCatching { Probe.load(manager) }.exceptionOrNull(); val a = runCatching { Probe.ability() }.onFailure { Crash.note("kemampuan HP tidak terbaca", it) }.getOrNull()
+      main.post {
+        reading = false; ui.ability = a; ui.canFlip = Probe.back != null && Probe.front != null
+        if (e != null) { Crash.note("lensa tidak terbaca", e); failed("Kamera HP tidak bisa dibaca.", true) } else if (Probe.back == null && Probe.front == null) { Crash.note("daftar kamera kosong"); failed("HP tidak menampilkan kameranya ke app ini.", true) } else start()
+        redraw()
+      }
+    }
+  }
 
   /** Kameranya tidak boleh menjatuhkan app: yang gagal selalu jadi pesan di layar. */
   private fun start() { main.removeCallbacks(retry); runCatching(::prepare).onFailure { Crash.note("kamera gagal disiapkan", it); cam.stop(); failed("Kamera HP tidak bisa dibuka.", true) } }
 
   private fun prepare() {
-    val s = texture.surfaceTexture ?: return; if (!awake || !granted()) return
-    // Yang gagal dibaca ditangkap start(), supaya tidak disebut "tidak punya kamera"
-    val l = Probe.lens(manager, ui.front) ?: return failed("HP tidak menampilkan kameranya ke app ini.", true).also { Crash.note("daftar kamera kosong") }
+    if (!awake || !granted()) return; ui.live = false
+    if (Probe.back == null && Probe.front == null) return read()
+    val l = (if (ui.front) Probe.front else Probe.back) ?: Probe.back ?: Probe.front!!; ui.front = l.front
     ui.problem = null; ui.focus = null; lens = l
-    val used = if (onWide && l.wide != null) Lens(l.wide, manager.getCameraCharacteristics(l.wide), null) else l
+    val used = if (onWide && l.wide != null) Probe.wide ?: l else l
     val low = if (l.wide != null) 0.5f else l.zooms?.lower ?: 1f
     ui.zooms = listOfNotNull(if (low < 0.9f) (if (low in 0.45f..0.62f) 0.5f.coerceAtLeast(low) else low) else null, 1f, 2f)
     ui.zoomMax = (l.zooms?.upper ?: 4f).coerceIn(2f, 10f)
     val top = l.evRange.last * l.evStep; ui.evs = if (l.evStep > 0) Values.evs(maxOf(-3f, l.evRange.first * l.evStep), minOf(3f, top)) else listOf(0f)
     if (ui.dials.isEmpty() || dialsFor != l.id) { dialsFor = l.id; ui.dials = dials(l); ui.dial = 0 }
-    wish(); cam.start(used, used.id, s); redraw()
+    val size = used.preview; finder.holder.setFixedSize(size.width, size.height) // ukuran gambar kamera, bukan ukuran di layar
+    wish(); cam.start(used, used.id); redraw()
   }
   private var dialsFor = ""
 
   private var tries = 0
   private val retry = Runnable { start() }
   override fun ready(lens: Lens) { ui.problem = null; tries = 0; redraw() }
+  override fun live() { ui.live = true; redraw() }
   override fun failed(reason: String, again: Boolean) {
-    ui.problem = reason; ui.total = 0; stopCount(); redraw()
+    ui.problem = reason; ui.live = false; ui.total = 0; stopCount(); redraw()
     // Baru kembali dari app kamera lain: kameranya sering baru bebas setelah sebentar
     if (again && awake && tries < 4) main.postDelayed(retry, 400L shl tries++)
   }
@@ -180,16 +199,20 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     stage.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); sync()
   }
 
-  /** Tiap sepertiga detik di mode Manual: histogram dari gambar yang tampil. */
+  /** Beberapa kali per detik di mode Manual: histogram dari gambar yang tampil. Disalin oleh sistem di belakang layar, jadi layar tidak menunggu. */
   private val tick = object : Runnable {
-    private val small = Bitmap.createBitmap(48, 64, Bitmap.Config.ARGB_8888); private val px = IntArray(48 * 64)
+    private val small = Bitmap.createBitmap(48, 64, Bitmap.Config.ARGB_8888); private val px = IntArray(48 * 64); private var copying = false
     override fun run() {
-      if (ui.mode == Mode.MANUAL && ui.page == Page.CAMERA && cam.open && ui.count == 0) {
-        texture.getBitmap(small); small.getPixels(px, 0, 48, 0, 0, 48, 64); val v = FloatArray(26)
-        for (c in px) v[((Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8) * 26 / 256]++
-        val top = v.sorted()[23].coerceAtLeast(1f); for (i in v.indices) v[i] = (v[i] / top).coerceAtMost(1f); ui.bars = v; redraw()
-      }
-      main.postDelayed(this, 330)
+      if (ui.mode == Mode.MANUAL && ui.page == Page.CAMERA && ui.live && ui.count == 0 && !copying && finder.holder.surface.isValid) runCatching {
+        copying = true
+        PixelCopy.request(finder, small, { done -> val v = if (done == PixelCopy.SUCCESS) count() else null; main.post { copying = false; if (v != null && ui.mode == Mode.MANUAL) { ui.bars = v; redraw() } } }, Cam.back)
+      }.onFailure { copying = false }
+      main.postDelayed(this, 400)
+    }
+    private fun count(): FloatArray {
+      small.getPixels(px, 0, 48, 0, 0, 48, 64); val v = FloatArray(26)
+      for (c in px) v[((Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8) * 26 / 256]++
+      val top = v.sorted()[23].coerceAtLeast(1f); for (i in v.indices) v[i] = (v[i] / top).coerceAtMost(1f); return v
     }
   }
 
@@ -204,7 +227,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     if (m == ui.mode) return redraw()
     ui.mode = m; ui.more = false; ui.light = false; ui.bars = null; dropFocus(); stage.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); sync()
   }
-  override fun flip() { if (cam.busy) return; ui.front = !ui.front; ui.zoom = 1f; onWide = false; ui.ev = 0f; ui.more = false; ui.light = false; start() }
+  override fun flip() { if (cam.busy) return; zoomer?.cancel(); ui.front = !ui.front; ui.zoom = 1f; onWide = false; ui.ev = 0f; ui.more = false; ui.light = false; start() }
   override fun flash() { ui.flash = Flash.values()[(ui.flash.ordinal + 1) % 3]; prefs.edit().putInt("kilat", ui.flash.ordinal).apply(); sync() }
   override fun timer() { ui.timer = when (ui.timer) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }; prefs.edit().putInt("timer", ui.timer).apply(); redraw() }
   override fun light() { ui.light = !ui.light; ui.more = false; if (ui.light) dropFocus(); redraw() }
@@ -213,7 +236,15 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     when (what) { "grid" -> { ui.grid = !ui.grid; prefs.edit().putBoolean("garis", ui.grid).apply() }; "stack" -> { ui.stack = !ui.stack; prefs.edit().putBoolean("gabung", ui.stack).apply() }; "mirror" -> { ui.mirror = !ui.mirror; prefs.edit().putBoolean("cermin", ui.mirror).apply() } }
     redraw()
   }
-  override fun zoom(value: Float) {
+  private var zoomer: ValueAnimator? = null
+  override fun zoom(value: Float, glide: Boolean) {
+    zoomer?.cancel(); zoomer = null; val from = ui.zoom
+    val far = { z: Float -> z < 0.95f && lens?.wide != null } // lensa lebar yang punya kamera sendiri: tidak bisa meluncur ke sana
+    if (!glide || screens.still || from == value || far(from) != far(value)) return zoomTo(value)
+    zoomer = ValueAnimator.ofFloat(0f, 1f).apply { duration = 260; interpolator = DecelerateInterpolator(1.6f)
+      addUpdateListener { val t = it.animatedValue as Float; zoomTo(if (t >= 1f) value else from * (value / from).toDouble().pow(t.toDouble()).toFloat()) }; start() }
+  }
+  private fun zoomTo(value: Float) {
     if (value == ui.zoom) return
     ui.zoom = value; val wide = value < 0.95f && lens?.wide != null
     if (wide != onWide && !cam.busy) { onWide = wide; start() } else sync()
@@ -238,6 +269,15 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     else ui.page = page
     turn(); redraw()
   }
+  override fun gallery() {
+    val u = last ?: return
+    // Galeri HP membuka foto ini, dan foto lain bisa digeser di sana
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { say("Tidak ada app galeri di HP ini") }
+  }
+  override fun closer() {
+    val u = last ?: return; val s = ui.shown ?: return
+    IO.execute { val a = store.sharp(u, false); val b = if (s.single != null) store.sharp(u, true) else null; main.post { if (ui.shown === s) { a?.let { s.picture = it }; b?.let { s.single = it }; redraw() } } }
+  }
   override fun back() {
     val s = ui.shown
     if (ui.page == Page.RESULT && s != null && (s.asking || s.more || s.zoom > 1.01f)) { s.asking = false; s.more = false; s.zoom = 1f; s.dx = 0f; s.dy = 0f }
@@ -247,7 +287,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
 
   /** Setelah halaman berganti: warna ikon bilah status, dan tombol kembali hanya diambil alih di luar kamera. */
   private fun turn() {
-    val bright = palette() === Look.LIGHT; val flag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+    val bright = palette(ui.page) === Look.LIGHT; val flag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
     window.insetsController?.setSystemBarsAppearance(if (bright) flag else 0, flag)
     if (Build.VERSION.SDK_INT < 33) return
     val want = ui.page == Page.RESULT || ui.page == Page.CHECK; val now = backCall as OnBackInvokedCallback?
@@ -256,7 +296,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   }
   @Deprecated("Android 12 ke bawah") @Suppress("DEPRECATION") override fun onBackPressed() { if (ui.page == Page.RESULT || ui.page == Page.CHECK) back() else super.onBackPressed() }
 
-  override fun copyReport() { val report = ui.ability?.report ?: runCatching { Probe.report(manager) }.getOrElse { "Laporan kamera tidak terbaca: $it\n" }; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Laporan kamera", Crash.head(this) + report + Crash.story() + Crash.last(this))); say("Laporan disalin") }
+  override fun copyReport() { IO.execute { val report = runCatching { Probe.report(manager) }.getOrElse { "Laporan kamera tidak terbaca: $it\n" }; main.post { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Laporan kamera", Crash.head(this) + report + Crash.story() + Crash.last(this))); say("Laporan disalin") } } }
   override fun share() { val u = last ?: return; startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, u) }, null)) }
   override fun delete() {
     val u = last ?: return
@@ -297,6 +337,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     ui.total = 0; ui.merging = 0f; redraw()
     val night = ui.mode == Mode.NIGHT; val at = System.currentTimeMillis(); val turn = Turn.upright(b.lens.sensor, turned, b.lens.front); val mirror = b.lens.front && ui.mirror
     WORK.execute {
+      Process.setThreadPriority(5) // sedikit mengalah dari layar dan kamera
       val began = System.nanoTime(); val ref = b.frames.minBy { abs(it.ev) }
       val result = runCatching {
         if (mirror) b.frames.forEach { Turn.mirror(it.w, it.h, it.y, it.vu, turn) }
@@ -318,6 +359,6 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
     // Milik proses, bukan layar: foto tetap selesai digabung walau layarnya ditutup
     val WORK = Executors.newSingleThreadExecutor()
     val IO = Executors.newSingleThreadExecutor()
-    val MERGE by lazy { Merge() }
+    val MERGE by lazy { Merge(begin = { Process.setThreadPriority(6) }) } // mengalah dari layar, supaya tetap mulus selama menggabung
   }
 }

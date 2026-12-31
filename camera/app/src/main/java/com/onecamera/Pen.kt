@@ -23,50 +23,76 @@ class Area(
   val dragX: ((Float, Boolean) -> Unit)? = null,
   val dragY: ((Float, Boolean) -> Unit)? = null,
   val pinch: ((Float) -> Unit)? = null,
+  /** Sentilan cepat ikut dihitung. */
+  val fling: Boolean = false,
 )
 
 /** Alat gambar dengan lebar acuan 412, sama dengan rancangannya. */
-class Pen(private val canvas: Canvas, val p: Palette, val height: Float) {
+class Pen(private val canvas: Canvas, var p: Palette, val height: Float) {
   val taps = ArrayList<Tap>()
   val areas = ArrayList<Area>()
   private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
   private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
   private val picture = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
   private val type = TextPaint(Paint.ANTI_ALIAS_FLAG)
+  /** Tombol yang sedang ditekan jari. */
+  var pressed: String? = null
+  private var alpha = 1f
+  private fun c(color: Int) = if (alpha >= 1f) color else (color and 0xFFFFFF) or (((color ushr 24) * alpha).toInt() shl 24)
 
-  fun circle(x: Float, y: Float, r: Float, color: Int) { fill.color = color; canvas.drawCircle(x, y, r, fill) }
-  fun hoop(x: Float, y: Float, r: Float, color: Int, width: Float) { line.color = color; line.strokeWidth = width; canvas.drawCircle(x, y, r, line) }
-  fun box(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int) { fill.color = color; canvas.drawRoundRect(x, y, x + w, y + h, r, r, fill) }
-  fun frame(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int, width: Float) { line.color = color; line.strokeWidth = width; canvas.drawRoundRect(x, y, x + w, y + h, r, r, line) }
-  fun stroke(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float) { line.color = color; line.strokeWidth = width; canvas.drawLine(x1, y1, x2, y2, line) }
+  fun circle(x: Float, y: Float, r: Float, color: Int) { fill.color = c(color); canvas.drawCircle(x, y, r, fill) }
+  fun hoop(x: Float, y: Float, r: Float, color: Int, width: Float) { line.color = c(color); line.strokeWidth = width; canvas.drawCircle(x, y, r, line) }
+  fun box(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int) { fill.color = c(color); canvas.drawRoundRect(x, y, x + w, y + h, r, r, fill) }
+  fun frame(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int, width: Float) { line.color = c(color); line.strokeWidth = width; canvas.drawRoundRect(x, y, x + w, y + h, r, r, line) }
+  fun stroke(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float) { line.color = c(color); line.strokeWidth = width; canvas.drawLine(x1, y1, x2, y2, line) }
   /** Busur, derajat searah jarum jam dari atas. */
-  fun arc(x: Float, y: Float, r: Float, from: Float, to: Float, color: Int, width: Float) { line.color = color; line.strokeWidth = width; canvas.drawArc(RectF(x - r, y - r, x + r, y + r), from - 90, to - from, false, line) }
-  /** Melubangi gambar sampai yang di belakangnya terlihat. Dipakai untuk jendela bidik. */
-  fun hole(x: Float, y: Float, w: Float, h: Float, r: Float) { fill.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR); box(x, y, w, h, r, Color.BLACK); fill.xfermode = null }
+  fun arc(x: Float, y: Float, r: Float, from: Float, to: Float, color: Int, width: Float) { line.color = c(color); line.strokeWidth = width; canvas.drawArc(RectF(x - r, y - r, x + r, y + r), from - 90, to - from, false, line) }
+  /** Mengisi seluruh layar kecuali satu kotak bersudut bulat, tempat gambar kamera terlihat dari belakang. */
+  fun around(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int) {
+    fill.color = c(color)
+    canvas.drawRect(0f, 0f, 412f, y, fill); canvas.drawRect(0f, y + h, 412f, height, fill)
+    canvas.drawDoubleRoundRect(RectF(0f, y, 412f, y + h), 0f, 0f, RectF(x, y, x + w, y + h), r, r, fill)
+  }
 
   fun inside(x: Float, y: Float, w: Float, h: Float, r: Float, draw: () -> Unit) { canvas.save(); canvas.clipPath(Path().apply { addRoundRect(RectF(x, y, x + w, y + h), r, r, Path.Direction.CW) }); draw(); canvas.restore() }
-  fun faded(alpha: Float, draw: () -> Unit) { canvas.saveLayerAlpha(null, (alpha * 255).toInt()); draw(); canvas.restore() }
+  /** Memudarkan tiap bentuk satu per satu. Ringan, asal isinya tidak saling menumpuk. */
+  inline fun faded(by: Float, draw: () -> Unit) { val was = fade(by); draw(); unfade(was) }
+  @PublishedApi internal fun fade(by: Float): Float { val was = alpha; alpha *= by.coerceIn(0f, 1f); return was }
+  @PublishedApi internal fun unfade(was: Float) { alpha = was }
+  /** Memudarkan semuanya sebagai satu gambar. Lebih berat, hanya untuk pergantian halaman. */
+  fun sheet(by: Float, draw: () -> Unit) { if (by >= 1f) return draw(); canvas.saveLayerAlpha(null, (by.coerceIn(0f, 1f) * 255).toInt()); draw(); canvas.restore() }
+  /** Yang digambar bergeser atau membesar, tetapi letak tombolnya tetap di tujuan. */
+  inline fun moved(dx: Float, dy: Float, size: Float = 1f, cx: Float = 206f, cy: Float = 0f, turn: Float = 0f, draw: () -> Unit) { shift(dx, dy, size, cx, cy, turn); draw(); back() }
+  @PublishedApi internal fun shift(dx: Float, dy: Float, size: Float, cx: Float, cy: Float, turn: Float) { canvas.save(); canvas.translate(dx, dy); if (size != 1f) canvas.scale(size, size, cx, cy); if (turn != 0f) canvas.rotate(turn, cx, cy) }
+  @PublishedApi internal fun back() = canvas.restore()
+  /** Menggambar tanpa membuat tombol, misalnya halaman yang sedang pergi. */
+  fun ghost(draw: () -> Unit) { val t = ArrayList(taps); val a = ArrayList(areas); draw(); taps.clear(); taps.addAll(t); areas.clear(); areas.addAll(a) }
 
   /** Gambar memenuhi kotak, sisanya terpotong. zoom dan geseran untuk melihat dari dekat. */
   fun photo(b: Bitmap, x: Float, y: Float, w: Float, h: Float, zoom: Float = 1f, dx: Float = 0f, dy: Float = 0f, whole: Boolean = false) {
     val k = (if (whole) minOf(w / b.width, h / b.height) else maxOf(w / b.width, h / b.height)) * zoom
     val cx = x + w / 2 + dx; val cy = y + h / 2 + dy
-    canvas.drawBitmap(b, null, RectF(cx - b.width * k / 2, cy - b.height * k / 2, cx + b.width * k / 2, cy + b.height * k / 2), picture)
+    canvas.drawBitmap(b, null, RectF(cx - b.width * k / 2, cy - b.height * k / 2, cx + b.width * k / 2, cy + b.height * k / 2), picture.also { it.alpha = (alpha * 255).toInt() })
+  }
+  /** Foto di antara kotak kecil yang terpotong (t 0) dan kotak besar yang utuh (t 1). */
+  fun growing(b: Bitmap, x: Float, y: Float, w: Float, h: Float, t: Float) {
+    val k = mix(maxOf(w / b.width, h / b.height), minOf(w / b.width, h / b.height), t); val cx = x + w / 2; val cy = y + h / 2
+    canvas.drawBitmap(b, null, RectF(cx - b.width * k / 2, cy - b.height * k / 2, cx + b.width * k / 2, cy + b.height * k / 2), picture.also { it.alpha = 255 })
   }
 
   fun icon(name: String, x: Float, y: Float, size: Float, color: Int, width: Float = 1.7f) {
     canvas.save()
     canvas.translate(x - size / 2, y - size / 2); canvas.scale(size / 24, size / 24)
-    line.color = color; line.strokeWidth = width; canvas.drawPath(svgPath(Look.ICONS.getValue(name)), line)
+    line.color = c(color); line.strokeWidth = width; canvas.drawPath(svgPath(Look.ICONS.getValue(name)), line)
     canvas.restore()
   }
 
-  private fun font(size: Float, weight: Int) { type.typeface = Typeface.create(Typeface.DEFAULT, weight, false); type.textSize = size; type.fontFeatureSettings = "tnum" }
+  private fun font(size: Float, weight: Int) { type.typeface = faces.getOrPut(weight) { Typeface.create(Typeface.DEFAULT, weight, false) }; type.textSize = size; type.fontFeatureSettings = "tnum" }
   fun wide(value: String, size: Float, weight: Int): Float { font(size, weight); return type.measureText(value) }
 
   /** Satu baris. Yang lebih lebar dari max dikecilkan sampai 85%, lalu dipotong. */
   fun text(value: String, x: Float, y: Float, size: Float, color: Int = p.text, weight: Int = 500, align: Paint.Align = Paint.Align.CENTER, max: Float = 396f) {
-    font(size, weight); type.color = color; type.textAlign = align
+    font(size, weight); type.color = c(color); type.textAlign = align
     val wide = type.measureText(value)
     if (wide > max) type.textSize = size * maxOf(0.85f, max / wide)
     canvas.drawText(if (type.measureText(value) > max) TextUtils.ellipsize(value, type, max, TextUtils.TruncateAt.END).toString() else value, x, y, type)
@@ -102,6 +128,7 @@ class Pen(private val canvas: Canvas, val p: Palette, val height: Float) {
     const val SHEET = 0xF0121315.toInt()
 
     private val paths = HashMap<String, Path>()
+    private val faces = HashMap<Int, Typeface>()
     private val TOKEN = Regex("[a-zA-Z]|-?(?:\\d+\\.?\\d*|\\.\\d+)")
 
     /** Jalur SVG seperti di shared/icons.js: M L H V C A Z, huruf besar atau kecil. Lengkungannya selalu bagian lingkaran. */

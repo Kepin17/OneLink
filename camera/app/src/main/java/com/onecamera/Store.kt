@@ -26,6 +26,7 @@ import kotlin.math.roundToInt
 class Store(private val context: Context) {
   private val resolver = context.contentResolver
   private val folder = File(context.filesDir, "satu").apply { mkdirs() }
+  private companion object { const val VIEW = 1900 } // sisi panjang hasil baca paling kecil, cukup untuk selebar layar
   private fun singleOf(id: Long) = File(folder, "$id.jpg")
 
   /** turned: putaran supaya tegak. Pikselnya tidak diputar, arahnya ditulis di EXIF seperti kamera lain. */
@@ -84,8 +85,8 @@ class Store(private val context: Context) {
 
   fun small(uri: Uri): Bitmap? = runCatching { picture(ImageDecoder.createSource(resolver, uri), 320) }.getOrNull()
 
+  /** Gambarnya langsung ditaruh di memori GPU, jadi tidak tersendat saat pertama kali tampil. */
   private fun picture(s: ImageDecoder.Source, side: Int): Bitmap = ImageDecoder.decodeBitmap(s) { d, info, _ ->
-    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     val k = maxOf(info.size.width, info.size.height) / side; if (k > 1) d.setTargetSampleSize(k)
   }
 
@@ -101,9 +102,12 @@ class Store(private val context: Context) {
     if (note != null && note.total > 1) details += "Digabung" to "${note.used} dari ${note.total} jepretan"
     if (note != null) details += "Waktu proses" to String.format(Locale.US, "%.1f detik", note.millis / 1000f).replace('.', ',')
     details += "Ukuran" to "$w × $h, ${String.format(Locale.US, "%.1f", size / 1e6).replace('.', ',')} MB"; details += "Nama" to name
-    val one = singleOf(ContentUris.parseId(uri)).takeIf { it.exists() }?.let { file -> runCatching { picture(ImageDecoder.createSource(file), 2600) }.getOrNull() }
-    Shown(picture(ImageDecoder.createSource(resolver, uri), 2600), one, day(at), if (note != null && note.total > 1) "${note.total} foto digabung, disimpan di Kamera" else "Disimpan di Kamera", facts, details, note?.total ?: 1)
+    val one = singleOf(ContentUris.parseId(uri)).takeIf { it.exists() }?.let { file -> runCatching { picture(ImageDecoder.createSource(file), VIEW) }.getOrNull() }
+    Shown(picture(ImageDecoder.createSource(resolver, uri), VIEW), one, day(at), if (note != null && note.total > 1) "${note.total} foto digabung, disimpan di Kamera" else "Disimpan di Kamera", facts, details, note?.total ?: 1)
   }.getOrNull()
+
+  /** Ukuran penuh, baru dibaca saat fotonya dilihat dari dekat. */
+  fun sharp(uri: Uri, single: Boolean): Bitmap? = runCatching { picture(if (single) ImageDecoder.createSource(singleOf(ContentUris.parseId(uri))) else ImageDecoder.createSource(resolver, uri), 4000) }.getOrNull()
 
   private fun day(at: Long): String {
     val clock = SimpleDateFormat("HH.mm", Locale.US).format(Date(at))

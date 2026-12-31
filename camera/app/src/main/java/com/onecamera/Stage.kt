@@ -4,68 +4,68 @@ import android.content.Context
 import android.graphics.Canvas
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
  * Bidang gambar satu layar, di atas gambar kamera. Isinya digambar dengan Pen.
- * Tap menjadi View transparan, supaya TalkBack membacanya sebagai tombol. Geseran dan cubitan di Area ditangani di sini:
- * jari yang mulai di atas tombol pun tetap bisa menggeser, misalnya di bilah mode.
+ * Semua sentuhan ditangani di sini: jari yang mulai di atas tombol pun tetap bisa menggeser, misalnya di bilah mode.
+ * View sungguhan untuk tiap tombol hanya dibuat saat pembaca layar (TalkBack) menyala, supaya pindah layar tetap ringan.
  */
 class Stage(context: Context, private val palette: () -> Palette, private val screen: (Pen) -> Unit) : ViewGroup(context) {
   private var taps = emptyList<Tap>()
   private var areas = emptyList<Area>()
   private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
-  init { setWillNotDraw(false); setLayerType(LAYER_TYPE_HARDWARE, null) }
+  private val reader = context.getSystemService(AccessibilityManager::class.java)
+
+  init { setWillNotDraw(false) }
 
   val unit get() = width / 412f
 
   override fun onDraw(canvas: Canvas) {
     if (width == 0) return
     canvas.save(); canvas.scale(unit, unit)
-    val pen = Pen(canvas, palette(), height / unit)
+    val pen = Pen(canvas, palette(), height / unit); pen.pressed = pressed?.label
     screen(pen)
     canvas.restore()
-    areas = pen.areas.toList()
-    val now = pen.taps.toList()
-    val same = now.size == taps.size && now.zip(taps).all { (a, b) -> a.same(b) }
-    taps = now
-    if (!same) post(::sync)
+    areas = pen.areas; taps = pen.taps
+    if (reader?.isEnabled == true) { if (!syncing) { syncing = true; postDelayed(::sync, 120) } } else if (childCount > 0 && !syncing) { syncing = true; post(::sync) }
   }
 
-  private fun Tap.same(o: Tap) = label == o.label && on == o.on && x == o.x && y == o.y && w == o.w && h == o.h
+  private fun Tap.same(o: Tap) = label == o.label && x == o.x && y == o.y && w == o.w && h == o.h
+  private var syncing = false
 
   /** Samakan View dengan Tap. View yang ada dipakai lagi, supaya fokus TalkBack tidak meloncat. */
   private fun sync() {
-    while (childCount > taps.size) removeViewAt(childCount - 1)
-    while (childCount < taps.size) addView(Spot(context))
-    taps.forEachIndexed { i, tap -> (getChildAt(i) as Spot).set(tap) }
-    requestLayout()
+    syncing = false; val now = if (reader?.isEnabled == true) taps else emptyList()
+    while (childCount > now.size) removeViewAt(childCount - 1)
+    while (childCount < now.size) addView(Spot(context))
+    now.forEachIndexed { i, tap -> (getChildAt(i) as Spot).run { set(tap); place(this) } }
   }
+  private fun place(s: Spot) { val a = s.tap ?: return; s.layout((a.x * unit).toInt(), (a.y * unit).toInt(), ((a.x + a.w) * unit).toInt(), ((a.y + a.h) * unit).toInt()) }
 
   override fun onMeasure(w: Int, h: Int) {
     setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
     for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY))
   }
 
-  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-    for (i in 0 until childCount) (getChildAt(i) as Spot).run {
-      val a = tap ?: return@run
-      layout((a.x * unit).toInt(), (a.y * unit).toInt(), ((a.x + a.w) * unit).toInt(), ((a.y + a.h) * unit).toInt())
-    }
-  }
+  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { for (i in 0 until childCount) place(getChildAt(i) as Spot) }
 
   // ---------- Geser, cubit, dan ketuk di sembarang titik ----------
 
   private var startX = 0f; private var startY = 0f
   private var drag: ((Float, Boolean) -> Unit)? = null
-  private var alongX = true
+  private var alongX = true; private var fling = false
+  private var speed: VelocityTracker? = null
   private var target: List<Area> = emptyList()
+  private var pressed: Tap? = null
   private var gap = 0f
   private var held = false
   private var spent = false // geseran atau cubitan sudah terjadi: melepas jari bukan ketukan
@@ -75,7 +75,9 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
   }
 
   private fun at(x: Float, y: Float) = areas.filter { x / unit in it.x..it.x + it.w && y / unit in it.y..it.y + it.h }
-  private fun begin(e: MotionEvent) { startX = e.x; startY = e.y; drag = null; held = false; spent = false; target = at(e.x, e.y) }
+  private fun begin(e: MotionEvent) { startX = e.x; startY = e.y; drag = null; held = false; spent = false; target = at(e.x, e.y); press(taps.lastOrNull { inside(it, e) }) }
+  private fun inside(t: Tap, e: MotionEvent) = e.x / unit in t.x..t.x + t.w && e.y / unit in t.y..t.y + t.h
+  private fun press(t: Tap?) { if (pressed !== t) { pressed = t; postInvalidateOnAnimation() } }
 
   /** true jika geseran sudah jelas dan ada yang menanganinya. */
   private fun moved(e: MotionEvent): Boolean {
@@ -84,35 +86,41 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
     if (abs(dx) < slop && abs(dy) < slop) return false
     removeCallbacks(hold)
     alongX = abs(dx) > abs(dy)
-    drag = target.lastOrNull { (if (alongX) it.dragX else it.dragY) != null }?.let { if (alongX) it.dragX else it.dragY }
-    if (drag != null) spent = true
+    val a = target.lastOrNull { (if (alongX) it.dragX else it.dragY) != null }
+    drag = a?.let { if (alongX) it.dragX else it.dragY }; fling = a?.fling == true
+    startX = e.x; startY = e.y // geseran dihitung dari sini, supaya awalnya tidak melompat
+    if (drag != null) { spent = true; press(null) }
     return drag != null
   }
 
-  override fun onInterceptTouchEvent(e: MotionEvent): Boolean = when (e.actionMasked) {
-    MotionEvent.ACTION_DOWN -> { begin(e); false }
-    MotionEvent.ACTION_MOVE -> !held && moved(e)
-    MotionEvent.ACTION_POINTER_DOWN -> target.any { it.pinch != null }
-    else -> false
-  }
+  override fun onInterceptTouchEvent(e: MotionEvent) = true // View tombol hanya untuk pembaca layar
 
   override fun onTouchEvent(e: MotionEvent): Boolean {
+    speed?.addMovement(e)
     when (e.actionMasked) {
-      MotionEvent.ACTION_DOWN -> { begin(e); if (target.isEmpty()) return false; if (target.any { it.hold != null }) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()) }
-      MotionEvent.ACTION_POINTER_DOWN -> { removeCallbacks(hold); drag?.invoke(0f, true); drag = null; spent = true; gap = spread(e) }
+      MotionEvent.ACTION_DOWN -> { speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }; begin(e); if (target.isEmpty() && pressed == null) return false; if (pressed == null && target.any { it.hold != null }) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()) }
+      MotionEvent.ACTION_POINTER_DOWN -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null; spent = true; gap = spread(e) }
       MotionEvent.ACTION_MOVE -> if (e.pointerCount >= 2) {
         val now = spread(e); if (gap > 0 && now > 0) target.lastOrNull { it.pinch != null }?.pinch?.invoke(now / gap); gap = now
       } else if (!held && !(spent && drag == null) && moved(e)) drag?.invoke((if (alongX) e.x - startX else e.y - startY) / unit, false)
+      else pressed?.let { if (!inside(it, e)) { press(null); spent = true } }
       MotionEvent.ACTION_UP -> {
         removeCallbacks(hold)
-        val d = drag; drag = null
-        if (d != null) d((if (alongX) e.x - startX else e.y - startY) / unit, true)
+        val d = drag; drag = null; val t = pressed; press(null)
+        if (t != null && d == null && !spent) click(t)
+        else if (d != null) {
+          // Sentilan cepat yang pendek dihitung sejauh jari akan sampai
+          val more = if (fling) speed?.run { computeCurrentVelocity(1000); if (alongX) xVelocity else yVelocity } ?: 0f else 0f
+          d(((if (alongX) e.x - startX else e.y - startY) + more * 0.09f) / unit, true)
+        }
         else if (!held && !spent) { target.lastOrNull { it.tap != null }?.tap?.invoke(e.x / unit, e.y / unit); performClick() }
       }
-      MotionEvent.ACTION_CANCEL -> { removeCallbacks(hold); drag?.invoke(0f, true); drag = null }
+      MotionEvent.ACTION_CANCEL -> { removeCallbacks(hold); press(null); drag?.invoke(0f, true); drag = null }
     }
     return true
   }
+  /** Layar bisa sudah berganti sejak jari menyentuh: jalankan hanya jika tombol di tempat itu masih ada. */
+  private fun click(t: Tap) { val now = taps.firstOrNull { it.same(t) } ?: taps.firstOrNull { it.x == t.x && it.y == t.y && it.w == t.w && it.h == t.h && it.label.substringBefore(',') == t.label.substringBefore(',') } ?: return; performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); now.click() }
   override fun performClick(): Boolean { super.performClick(); return true }
   private fun spread(e: MotionEvent) = if (e.pointerCount < 2) 0f else hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
 
@@ -120,12 +128,9 @@ class Stage(context: Context, private val palette: () -> Palette, private val sc
     var tap: Tap? = null; private set
     init {
       isClickable = true; isFocusable = true
-      setOnClickListener {
-        // Layar bisa sudah berganti sejak View ini dibuat: jalankan hanya jika tombol yang sama masih ada
-        val mine = tap ?: return@setOnClickListener
-        taps.firstOrNull { it.same(mine) }?.let { performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); it.click() }
-      }
+      setOnClickListener { tap?.let(::click) }
     }
+    override fun onTouchEvent(e: MotionEvent) = false
     fun set(t: Tap) { tap = t; if (contentDescription != t.label) contentDescription = t.label }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
       super.onInitializeAccessibilityNodeInfo(info)

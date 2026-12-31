@@ -26,9 +26,10 @@ class Merged(val w: Int, val h: Int, val y: ByteArray, val vu: ByteArray, val us
  *
  * Tidak butuh kurva kamera, jadi jalan di HP mana pun yang memberi foto YUV.
  */
-class Merge(private val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)) {
+/** begin: dijalankan sekali di tiap thread, misalnya untuk menurunkan prioritasnya. */
+class Merge(private val threads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 8), private val begin: () -> Unit = {}) {
   private companion object { const val Q = 4; const val TILE = 32 }
-  private val pool = Executors.newFixedThreadPool(threads) { Thread(it, "gabung").apply { isDaemon = true } }
+  private val pool = Executors.newFixedThreadPool(threads) { Thread({ begin(); it.run() }, "gabung").apply { isDaemon = true } }
   fun close() = pool.shutdown()
 
   private inline fun rows(n: Int, crossinline work: (Int, Int) -> Unit) {

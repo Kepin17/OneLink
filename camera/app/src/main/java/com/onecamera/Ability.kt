@@ -12,8 +12,6 @@ class Ability(
   val video4k: Boolean,
   val fps: List<Int>,
   val level: String,
-  /** Laporan lengkap untuk disalin, satu baris satu hal. */
-  val report: String,
 ) {
   val full get() = raw && manual && wide
   val videoLine: String get() {

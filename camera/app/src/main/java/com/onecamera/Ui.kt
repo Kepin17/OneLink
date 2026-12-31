@@ -13,10 +13,11 @@ enum class Flash(val title: String) { OFF("Mati"), AUTO("Auto"), ON("Nyala") }
 class Focus(val x: Float, val y: Float, var locked: Boolean = false)
 
 /** Foto yang sedang dilihat. */
-class Shown(val picture: Bitmap?, val single: Bitmap?, val title: String, val where: String, val facts: List<String>, val details: List<Pair<String, String>>, val merged: Int) {
+class Shown(var picture: Bitmap?, var single: Bitmap?, val title: String, val where: String, val facts: List<String>, val details: List<Pair<String, String>>, val merged: Int) {
   var split = 0.5f; var compare = single != null
   var zoom = 1f; var dx = 0f; var dy = 0f
   var more = false; var asking = false
+  var sharp = false // ukuran penuhnya sudah diminta
 }
 
 /** Semua yang tampil di layar. Diubah hanya di thread utama. */
@@ -39,6 +40,7 @@ class Ui {
   var thumb: Bitmap? = null
   var note: String? = null
   var problem: String? = null // kamera tidak bisa dipakai
+  var live = false // gambar kamera sudah tampil
   var dials: List<Dial> = emptyList(); var dial = 0
   var bars: FloatArray? = null
   var shown: Shown? = null
@@ -63,7 +65,8 @@ interface Host {
   fun light() {}
   fun more() {}
   fun toggle(what: String) {}
-  fun zoom(value: Float) {}
+  /** glide: pindah pelan, untuk tombol. Cubitan langsung mengikuti jari. */
+  fun zoom(value: Float, glide: Boolean) {}
   fun ev(value: Float) {}
   fun focus(x: Float, y: Float, lock: Boolean) {}
   fun dial(which: Int, at: Int) {}
@@ -72,6 +75,8 @@ interface Host {
   fun allow() {}
   fun copyReport() {}
   fun share() {}
+  fun gallery() {}
+  fun closer() {}
   fun delete() {}
   fun redraw() {}
 }

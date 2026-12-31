@@ -43,11 +43,19 @@ class Lens(val id: String, val c: C, val wide: String?) {
     val good = all.filter(::four).ifEmpty { all }
     return listOfNotNull(good.first(), good.firstOrNull { it.width.toLong() * it.height <= 8_500_000 }, good.firstOrNull { it.width <= 1920 }).distinct()
   }
-  val preview: Size get() { val all = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width <= 1920 && it.height <= 1440 }; return all.filter(::four).maxByOrNull { it.width } ?: all.maxBy { it.width } }
+  val preview: Size get() { val all = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width <= 1920 && it.height <= 1440 }
+    // Lebar layar bidik 1080 piksel: lebih besar dari itu hanya menambah kerja HP, tidak menambah tajam
+    val good = all.filter(::four).ifEmpty { all }; return good.filter { it.height <= 1200 }.maxByOrNull { it.width } ?: good.minBy { it.width } }
   private fun four(s: Size) = abs(s.width * 3f / (s.height * 4) - 1) < 0.02f
 }
 
 object Probe {
+  /** Isi lensa tidak berubah selama app hidup, dan membacanya dari sistem lambat. Jadi cukup sekali per proses. */
+  @Volatile var back: Lens? = null; private set
+  @Volatile var front: Lens? = null; private set
+  @Volatile var wide: Lens? = null; private set
+  fun load(m: CameraManager) { if (back == null) back = lens(m, false); if (front == null) front = lens(m, true); if (wide == null) wide = back?.wide?.let { Lens(it, m.getCameraCharacteristics(it), null) } }
+
   /** Kamera utama untuk satu sisi, atau null jika HP tidak punya. */
   fun lens(m: CameraManager, front: Boolean): Lens? {
     val want = if (front) M.LENS_FACING_FRONT else M.LENS_FACING_BACK
@@ -64,13 +72,13 @@ object Probe {
     return Math.toDegrees(2 * atan(s.width / (2 * f)).toDouble()).toFloat()
   }
 
-  fun ability(m: CameraManager): Ability? {
-    val l = lens(m, false) ?: lens(m, true) ?: return null
+  fun ability(): Ability? {
+    val l = back ?: front ?: return null
     val map = l.c.get(C.SCALER_STREAM_CONFIGURATION_MAP)
     val uhd = map?.getOutputSizes(MediaRecorder::class.java)?.firstOrNull { it.width == 3840 && it.height == 2160 }
     val video4k = uhd != null && runCatching { map.getOutputMinFrameDuration(MediaRecorder::class.java, uhd) <= 34_000_000 }.getOrDefault(false)
     val fps = l.c.get(C.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.filter { it.lower == it.upper }?.map { it.upper }?.distinct()?.sorted() ?: emptyList()
-    return Ability(l.raw, l.manual, (l.zooms?.lower ?: 1f) < 0.9f || l.wide != null, l.bracket, video4k, fps, level(l.level), report(m))
+    return Ability(l.raw, l.manual, (l.zooms?.lower ?: 1f) < 0.9f || l.wide != null, l.bracket, video4k, fps, level(l.level))
   }
 
   private fun level(v: Int) = when (v) { 0 -> "LIMITED"; 1 -> "FULL"; 2 -> "LEGACY"; 3 -> "LEVEL_3"; 4 -> "EXTERNAL"; else -> "$v" }

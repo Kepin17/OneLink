@@ -2,6 +2,7 @@ package com.onecamera
 
 import android.graphics.Color
 import android.graphics.Paint
+import android.view.animation.AnimationUtils
 import com.onecamera.Pen.Companion.GLASS
 import com.onecamera.Pen.Companion.INK
 import com.onecamera.Pen.Companion.SHEET
@@ -10,7 +11,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Menggambar tiap layar sesuai rancangan di lebar acuan 412. Jendela bidik 3:4 di atas, semua tombol di bawahnya. */
-class Screens(private val ui: Ui, private val host: Host) {
+class Screens(private val ui: Ui, private val host: Host, private val look: ((Page) -> Palette)? = null, still: Boolean = true) {
   companion object {
     const val VH = 412f * 4 / 3
     private const val SPAN = 298.3f // ruang di bawah bidik pada rancangan
@@ -23,12 +24,58 @@ class Screens(private val ui: Ui, private val host: Host) {
   // Jarak geseran penggaris dan mode dihitung dari keadaan saat jari mulai menggeser
   private var from = Float.NaN
 
-  fun draw(pen: Pen) = when (ui.page) {
-    Page.CAMERA -> camera(pen)
-    Page.RESULT -> result(pen)
-    Page.CHECK -> check(pen)
-    Page.PERMISSION -> permission(pen)
+  // ---------- Gerakan ----------
+
+  private val motion = Motion().also { it.still = still }
+  var still by motion::still
+  private val leaf = motion.glide(1f, 380f)   // pergantian halaman
+  private val pill = motion.glide(Float.NaN, 520f) // penanda di bilah mode
+  private val tools = motion.glide(1f, 480f)  // isi yang berganti bersama mode
+  private val panel = motion.glide(0f, 560f)  // panel Lainnya
+  private val lift = motion.glide(0f, 520f)   // penggaris terbuka, tombol zoom naik
+  private val needle = motion.glide(0f, 700f) // letak penggaris
+  private val veil = motion.glide(1f, 300f)   // tirai gelap sampai gambar kamera tampil
+  private val turn = motion.glide(0f, 260f)   // ikon tukar kamera
+  private val press = motion.glide(0f, 1400f) // tombol jepret ditekan
+  private val pop = motion.glide(1f, 420f)    // foto baru di pratinjau
+  private val aim = motion.glide(1f, 520f)    // bidikan fokus mengecil ke tempatnya
+  private val said = motion.glide(0f, 700f)   // pesan pendek
+  private var page: Page? = null; private var gone: Page? = null; private var kept: Shown? = null
+  private var mode: Mode? = null; private var way = 1; private var front = false; private var thumb: Any? = null; private var focus: Focus? = null; private var note = ""
+  private var scale = ""; private var ruled: Pair<List<String>, Int>? = null; private var fingers = false
+
+  /** Membandingkan keadaan sekarang dengan gambar sebelumnya, lalu menentukan apa yang bergerak ke mana. */
+  private fun follow(pen: Pen) {
+    if (page != ui.page) { if (page != null) { gone = page; leaf.snap(0f); leaf.to = 1f }; page = ui.page }
+    if (ui.shown != null) kept = ui.shown
+    if (mode != ui.mode) { if (mode != null) { way = if (ui.mode > mode!!) 1 else -1; tools.snap(0f); tools.to = 1f }; mode = ui.mode }
+    val to = next(if (ui.slide < 0) 1 else -1)
+    if (pill.at.isNaN()) pill.snap(ui.mode.ordinal.toFloat())
+    if (ui.slide != 0f) pill.snap(ui.mode.ordinal - ui.slide / 70 * (if (to == null) 0.12f else 0.55f)) else pill.to = ui.mode.ordinal.toFloat()
+    panel.to = if (ui.more) 1f else 0f
+    lift.to = if (ui.light || ui.mode == Mode.MANUAL && ui.dials.isNotEmpty()) 1f else 0f
+    veil.stiff = if (ui.live) 300f else 1800f; veil.to = if (ui.live) 0f else 1f
+    if (front != ui.front) { front = ui.front; turn.to += 180f }
+    press.to = if (pen.pressed == "Ambil foto" || ui.total > 0) 1f else 0f
+    if (thumb !== ui.thumb) { pop.snap(0.55f); pop.to = 1f; thumb = ui.thumb }
+    if (focus !== ui.focus) { focus = ui.focus; if (focus != null) { aim.snap(0f); aim.to = 1f } }
+    ui.note?.let { note = it }; said.to = if (ui.note != null) 1f else 0f
   }
+
+  fun draw(pen: Pen) {
+    motion.tick(AnimationUtils.currentAnimationTimeMillis()); follow(pen)
+    if (still) for (g in listOf(leaf, pill, tools, panel, lift, veil, turn, press, pop, aim, said)) g.snap(g.to)
+    val t = leaf.at; val old = gone
+    if (t >= 0.995f || old == null) { gone = null; if (ui.shown == null) kept = null; one(pen, ui.page, 1f) }
+    // Halaman lain selalu berada di atas kamera: datang dari bawah, dan pergi ke bawah
+    else if (ui.page == Page.CAMERA) { one(pen, Page.CAMERA, 1f); pen.ghost { over(pen, old, 1 - t) } }
+    else { pen.ghost { one(pen, old, 1f) }; over(pen, ui.page, t) }
+    pen.p = palette(ui.page) ?: pen.p
+    if (motion.moving) host.redraw()
+  }
+  private fun palette(p: Page) = look?.invoke(p)
+  private fun over(pen: Pen, which: Page, t: Float) = if (which == Page.RESULT) one(pen, which, t) else pen.sheet(t * 1.7f) { pen.moved(0f, (1 - t) * 60) { one(pen, which, 1f) } }
+  private fun one(pen: Pen, which: Page, t: Float) { palette(which)?.let { pen.p = it }; when (which) { Page.CAMERA -> camera(pen); Page.RESULT -> result(pen, t); Page.CHECK -> check(pen); Page.PERMISSION -> permission(pen) } }
 
   // ---------- Kamera ----------
 
@@ -36,44 +83,52 @@ class Screens(private val ui: Ui, private val host: Host) {
     val vy = viewTop(ui.top); val vb = vy + VH; val k = ((height - vb) / SPAN).coerceIn(0.72f, 1.12f)
     fun at(y: Float) = vb + (y - 595.3f) * k // letak di rancangan ke layar ini
     val busy = ui.total > 0 || ui.count > 0
-    box(0f, 0f, 412f, height, 0f, Color.BLACK)
-    if (ui.problem == null) hole(0f, vy, 412f, VH, 24f) else box(0f, vy, 412f, VH, 24f, p.window)
-    if (ui.problem != null) { icon("camera", 206f, vy + VH / 2 - 40, 46f, p.muted, 1.4f); lines(ui.problem!!, 206f, vy + VH / 2 + 16, 15f, p.text, 300f, 22f, Paint.Align.CENTER)
+    around(0f, vy, 412f, VH, 24f, Color.BLACK)
+    if (ui.problem != null) { box(0f, vy, 412f, VH, 24f, p.window); icon("camera", 206f, vy + VH / 2 - 40, 46f, p.muted, 1.4f); lines(ui.problem!!, 206f, vy + VH / 2 + 16, 15f, p.text, 300f, 22f, Paint.Align.CENTER)
       box(121f, vy + VH / 2 + 92, 170f, 46f, 23f, WHITE); text("Salin laporan", 206f, vy + VH / 2 + 120, 15f, INK, 600); tap(121f, vy + VH / 2 + 91, 170f, 48f, "Salin laporan") { host.copyReport() } }
+    else if (veil.at > 0.004f && look != null) faded(veil.at) { box(0f, vy, 412f, VH, 24f, 0xFF0B0B0C.toInt()) }
 
     if (!busy && ui.problem == null) areas.add(Area(0f, vy, 412f, VH,
       tap = { x, y -> if (ui.more || ui.light) closePanels() else host.focus(x / 412, (y - vy) / VH, false) },
       hold = { x, y -> host.focus(x / 412, (y - vy) / VH, true) },
-      dragX = ::swipe,
+      dragX = ::swipe, fling = true,
       dragY = { d, end -> if (ui.focus != null && ui.evs.size > 1) { if (from.isNaN()) from = ui.ev; host.ev((from - d / 60f).coerceIn(ui.evs.first(), ui.evs.last())); if (end) from = Float.NaN } },
-      pinch = { s -> host.zoom((ui.zoom * s).coerceIn(ui.zooms.first(), ui.zoomMax)) }))
+      pinch = { s -> host.zoom((ui.zoom * s).coerceIn(ui.zooms.first(), ui.zoomMax), false) }))
 
     if (ui.grid && ui.problem == null) for (i in 1..2) { val g = 0x59FFFFFF; stroke(412f * i / 3, vy + 1, 412f * i / 3, vb - 1, g, 1f); stroke(1f, vy + VH * i / 3, 411f, vy + VH * i / 3, g, 1f) }
-    ui.focus?.let { if (!busy) reticle(it, vy) }
+    ui.focus?.let { if (!busy) faded(aim.at) { reticle(it, vy, mix(1.3f, 1f, aim.at)) } }
     top(vy)
-    if (ui.mode == Mode.MANUAL) ui.bars?.let { histogram(12f, vy + 14, 104f, 58f, it) }
+    if (ui.mode == Mode.MANUAL) ui.bars?.let { faded(tools.at) { histogram(12f, vy + 14, 104f, 58f, it) } }
     if (ui.count > 0) countdown(vy)
-    else if (!busy && ui.problem == null) when {
-      ui.mode == Mode.MANUAL && ui.dials.isNotEmpty() -> { val d = ui.dials[ui.dial.coerceIn(ui.dials.indices)]; zoom(vb - 116); ruler(vb - 78, d.labels, d.at) { host.dial(ui.dial, it) } }
-      ui.light -> { zoom(vb - 116); ruler(vb - 78, ui.evs.map(Values::evLabel), nearest(ui.evs, ui.ev)) { host.ev(ui.evs[it]) } }
-      !ui.more -> zoom(vb - 30)
+    else if (!busy && ui.problem == null) {
+      if (panel.at < 0.98f) faded(1 - panel.at) { zoom(vb - 30 - 86 * lift.at, !ui.more) }
+      // Penggaris manual atau penggaris terang. Saat ditutup, yang terakhir memudar di tempatnya
+      val manual = ui.mode == Mode.MANUAL && ui.dials.isNotEmpty(); val y = vb - 78
+      if (manual || ui.light) {
+        val d = if (manual) ui.dials[ui.dial.coerceIn(ui.dials.indices)] else null; val labels = d?.labels ?: ui.evs.map(Values::evLabel); val now = d?.at ?: nearest(ui.evs, ui.ev)
+        ruled = labels to now; if (scale != (d?.name ?: "terang")) { scale = d?.name ?: "terang"; needle.snap(now.toFloat()) }
+        if (!fingers) needle.to = now.toFloat(); if (still) needle.snap(needle.to)
+        faded(lift.at) { moved(0f, (1 - lift.at) * 24) { ruler(y, labels, needle.at, now) } }
+        areas.add(Area(10f, y, 392f, 66f,
+          tap = { x, _ -> pick((needle.at + (x - 206) / 58).roundToInt().coerceIn(labels.indices)) },
+          dragX = { m, end -> if (from.isNaN()) from = needle.at; val v = (from - m / 58).coerceIn(-0.3f, labels.size - 0.7f); fingers = !end; needle.snap(v); val n = v.roundToInt().coerceIn(labels.indices); if (n != ruled?.second) pick(n); if (end) { needle.to = n.toFloat(); from = Float.NaN }; host.redraw() }))
+      } else { scale = ""; ruled?.let { (labels, now) -> if (lift.at > 0.02f) faded(lift.at) { moved(0f, (1 - lift.at) * 24) { ruler(y, labels, needle.at, now) } } else ruled = null } }
     }
 
     when {
       ui.total > 1 -> text("Jepretan ${minOf(ui.done + 1, ui.total)} dari ${ui.total}", 206f, at(634f), 15f, p.text, 600)
       ui.count > 0 -> text("Bersiap", 206f, at(634f), 15f, p.text, 600)
-      ui.mode == Mode.MANUAL -> params(at(628f))
-      else -> tools(at(628f))
+      else -> faded(tools.at) { moved(way * (1 - tools.at) * 30, 0f) { if (ui.mode == Mode.MANUAL) params(at(628f)) else tools(at(628f)) } }
     }
     // Pratinjau foto terakhir, tombol jepret, dan tukar kamera
     val sy = at(716f)
     faded(if (busy) 0.32f else 1f) {
-      ui.thumb?.let { b ->
+      ui.thumb?.let { b -> moved(0f, 0f, pop.at, 66f, sy) {
         inside(38f, sy - 28, 56f, 56f, 17f) { photo(b, 38f, sy - 28, 56f, 56f); if (ui.merging >= 0) box(38f, sy - 28, 56f, 56f, 0f, 0x80000000.toInt()) }
         if (ui.merging >= 0) { hoop(66f, sy, 16f, 0x4DFFFFFF, 3.5f); arc(66f, sy, 16f, 0f, 360 * ui.merging.coerceAtLeast(0.03f), WHITE, 3.5f) }
-        else frame(38f, sy - 28, 56f, 56f, 17f, 0x38FFFFFF, 1f)
+        else frame(38f, sy - 28, 56f, 56f, 17f, 0x38FFFFFF, 1f) }
       } ?: box(38f, sy - 28, 56f, 56f, 17f, p.card)
-      if (ui.canFlip) { circle(346f, sy, 28f, if (ui.front) p.wash else p.card); icon("flip", 346f, sy, 25f, if (ui.front) p.link else p.text) }
+      if (ui.canFlip) { circle(346f, sy, 28f, if (ui.front) p.wash else p.card); moved(0f, 0f, 1f, 346f, sy, turn.at % 360) { icon("flip", 346f, sy, 25f, if (ui.front) p.link else p.text) } }
     }
     if (!busy && ui.thumb != null) tap(38f, sy - 28, 56f, 56f, if (ui.merging >= 0) "Foto terakhir, sedang digabung" else "Lihat foto terakhir") { host.open(Page.RESULT) }
     if (!busy && ui.canFlip) tap(318f, sy - 28, 56f, 56f, if (ui.front) "Pakai kamera belakang" else "Pakai kamera depan") { host.flip() }
@@ -81,9 +136,11 @@ class Screens(private val ui: Ui, private val host: Host) {
     if (busy) { if (ui.count > 0) text("Ketuk silang untuk batal", 206f, at(815f), 13.5f, p.muted) else if (ui.mode == Mode.NIGHT) text("Tahan HP, jangan digeser", 206f, at(815f), 13.5f, p.muted) }
     else modes(at(787f))
     if (!busy && ui.bottom < 34 && at(858f) < height - 22) text("Geser gambar untuk pindah mode", 206f, at(858f), 13f, p.muted)
-    if (ui.more && !busy) more(vb)
-    ui.note?.let { val y = if (ui.more) vy + 58 else if (ui.light || ui.mode == Mode.MANUAL) vb - 180 else vb - 100; pill(206f, y, null, it) }
+    if (panel.at > 0.004f && !busy) faded(panel.at) { moved(0f, (1 - panel.at) * 28) { if (ui.more) more(vb) else ghost { more(vb) } } }
+    if (said.at > 0.004f) faded(said.at) { val y = if (ui.more) vy + 58 else if (ui.light || ui.mode == Mode.MANUAL) vb - 180 else vb - 100; pill(206f, y + (1 - said.at) * 10, null, note) }
   }
+
+  private fun pick(i: Int) { if (ui.mode == Mode.MANUAL) host.dial(ui.dial, i) else ui.evs.getOrNull(i)?.let(host::ev) }
 
   private fun closePanels() { if (ui.more) host.more() else host.light() }
 
@@ -103,8 +160,8 @@ class Screens(private val ui: Ui, private val host: Host) {
     pill(206f, vy + 14, icon, said)
   }
 
-  private fun Pen.reticle(f: Focus, vy: Float) {
-    val x = (f.x * 412).coerceIn(52f, 360f); val y = vy + (f.y * VH).coerceIn(52f, VH - 52); val r = 42f
+  private fun Pen.reticle(f: Focus, vy: Float, size: Float) {
+    val x = (f.x * 412).coerceIn(52f, 360f); val y = vy + (f.y * VH).coerceIn(52f, VH - 52); val r = 42f * size
     for ((color, width) in listOf(0x73000000 to 4.2f, (if (f.locked) p.link else WHITE) to 2.2f)) for (sx in listOf(-1, 1)) for (sy in listOf(-1, 1)) {
       arc(x + sx * (r - 13), y + sy * (r - 13), 13f, if (sx > 0) (if (sy > 0) 90f else 0f) else (if (sy > 0) 180f else 270f), (if (sx > 0) (if (sy > 0) 90f else 0f) else (if (sy > 0) 180f else 270f)) + 90, color, width)
       stroke(x + sx * r, y + sy * (r - 13), x + sx * r, y + sy * 16f, color, width); stroke(x + sx * (r - 13), y + sy * r, x + sx * 16f, y + sy * r, color, width)
@@ -118,33 +175,30 @@ class Screens(private val ui: Ui, private val host: Host) {
     if (abs(ui.ev) > 0.05f) pill(bx + 22, by - 122, null, Values.evLabel((ui.ev * 10).roundToInt() / 10f))
   }
 
-  private fun Pen.zoom(y: Float) {
+  private fun Pen.zoom(y: Float, live: Boolean) {
     val list = ui.zooms; val w = list.size * 44f + 8; val x = 206 - w / 2; val near = nearest(list, ui.zoom)
     box(x, y - 22, w, 44f, 22f, GLASS)
     list.forEachIndexed { i, z ->
       val cx = x + 26 + i * 44; val on = i == near && ui.zoom >= z - 0.01f || i == near && i == 0; val said = Values.evLabel(if (on) (ui.zoom * 10).roundToInt() / 10f else z).removePrefix("+")
       if (on) circle(cx, y, 18f, WHITE)
       text(if (on) "$said×" else said, cx, y + 4.8f, 13.5f, if (on) INK else WHITE, if (on) 700 else 600)
-      tap(cx - 22, y - 24, 44f, 48f, "Zoom $said kali", on) { host.zoom(z) }
+      if (live) tap(cx - 22, y - 24, 44f, 48f, "Zoom $said kali", on) { host.zoom(z, true) }
     }
   }
 
   private fun nearest(list: List<Float>, v: Float): Int { var b = 0; for (i in list.indices) if (abs(list[i] - v) < abs(list[b] - v) - 1e-4) b = i; return b }
 
-  /** Penggaris geser. Tiap nilai berjarak 58, dengan garis kecil di antaranya. */
-  private fun Pen.ruler(y: Float, labels: List<String>, at: Int, pick: (Int) -> Unit) {
+  /** Penggaris geser. Tiap nilai berjarak 58, dengan garis kecil di antaranya. at: letaknya sekarang, bisa di antara dua nilai. */
+  private fun Pen.ruler(y: Float, labels: List<String>, at: Float, now: Int) {
     box(10f, y, 392f, 66f, 22f, GLASS)
     for (i in 0 until (labels.size - 1) * 3 + 1) {
-      val x = 206 + (i - at * 3) * 58f / 3; if (x < 24 || x > 388 || i == at * 3) continue
-      val big = i % 3 == 0
+      val x = 206 + (i - at * 3) * 58f / 3; if (x < 24 || x > 388) continue
+      val big = i % 3 == 0; val near = (1 - abs(x - 206) / 12).coerceIn(0f, 1f); if (near > 0.9f) continue
       stroke(x, y + if (big) 15 else 19, x, y + 29, if (big) WHITE else 0x80FFFFFF.toInt(), if (big) 2f else 1.4f)
-      if (big && abs(x - 206) > 50) text(labels[i / 3], x, y + 50, 13f, WHITE, 500, max = 54f)
+      if (big && i / 3 != now && abs(x - 206) > 40) text(labels[i / 3], x, y + 50, 13f, WHITE, 500, max = 54f)
     }
     stroke(206f, y + 9, 206f, y + 31, p.link, 3.6f)
-    text(labels[at], 206f, y + 53, 17f, WHITE, 700)
-    areas.add(Area(10f, y, 392f, 66f,
-      tap = { x, _ -> pick((at + ((x - 206) / 58).roundToInt()).coerceIn(labels.indices)) },
-      dragX = { d, end -> if (from.isNaN()) from = at.toFloat(); val now = (from - d / 58).roundToInt().coerceIn(labels.indices); if (now != at) pick(now); if (end) from = Float.NaN }))
+    text(labels[now], 206f, y + 53, 17f, WHITE, 700)
   }
 
   private fun Pen.tools(y: Float) {
@@ -176,9 +230,10 @@ class Screens(private val ui: Ui, private val host: Host) {
   private fun Pen.shutter(y: Float) {
     val n = if (ui.total > 0) ui.total else ui.shots
     if (n == 1) hoop(206f, y, 41f, WHITE, 5f)
-    else { val gap = if (n > 6) 13f else 15f; val step = 360f / n
-      for (i in 0 until n) arc(206f, y, 41f, i * step + gap / 2, (i + 1) * step - gap / 2, if (ui.total == 0) LADDER[if (ui.mode == Mode.NIGHT) 3 else i * 4 / (n - 1)] else if (i < ui.done) p.link else 0xFF3C3E44.toInt(), 5.5f) }
-    if (ui.count > 0) { circle(206f, y, 31.5f, p.card); icon("close", 206f, y, 30f, WHITE, 2f) } else circle(206f, y, 31.5f, if (ui.total > 0) SOFT else WHITE)
+    else { val gap = if (n > 6) 13f else 15f; val step = 360f / n; val spin = if (ui.total == 0) (1 - tools.at) * -50f * way else 0f
+      faded(if (ui.total == 0) mix(0.25f, 1f, tools.at) else 1f) { for (i in 0 until n) arc(206f, y, 41f, i * step + gap / 2 + spin, (i + 1) * step - gap / 2 + spin, if (ui.total == 0) LADDER[if (ui.mode == Mode.NIGHT) 3 else i * 4 / (n - 1)] else if (i < ui.done) p.link else 0xFF3C3E44.toInt(), 5.5f) } }
+    val r = 31.5f * (1 - 0.09f * press.at)
+    if (ui.count > 0) { circle(206f, y, 31.5f, p.card); icon("close", 206f, y, 30f, WHITE, 2f) } else circle(206f, y, r, if (ui.total > 0) SOFT else WHITE)
     if (ui.total == 0) tap(160f, y - 46, 92f, 92f, if (ui.count > 0) "Batal" else "Ambil foto") { host.shutter() }
   }
 
@@ -207,14 +262,12 @@ class Screens(private val ui: Ui, private val host: Host) {
   private fun Pen.modes(y: Float) {
     val list = Mode.values(); val w = 374f / list.size
     box(16f, y, 380f, 46f, 23f, p.card)
-    // Pilihannya ikut bergeser sedikit bersama jari, ke arah mode berikutnya
-    val to = next(if (ui.slide < 0) 1 else -1); val lean = if (to == null) 0.12f else 0.5f
-    box(19 + ui.mode.ordinal * w - ui.slide / 70 * w * lean, y + 3, w, 40f, 20f, 0x2BFFFFFF)
+    box(19 + pill.at * w, y + 3, w, 40f, 20f, 0x2BFFFFFF) // ikut jari, lalu meluncur ke mode barunya
     list.forEachIndexed { i, m ->
-      text(m.title, 19 + w * (i + 0.5f), y + 28, 13.8f, if (m == ui.mode) WHITE else if (m.ready) p.muted else 0xFF6A6C73.toInt(), 600)
+      text(m.title, 19 + w * (i + 0.5f), y + 28, 13.8f, tint(if (m.ready) p.muted else 0xFF6A6C73.toInt(), WHITE, 1 - abs(pill.at - i) * 1.4f), 600)
       tap(19 + w * i, y, w, 46f, if (m.ready) "Mode ${m.title}" else "Mode ${m.title}, belum ada di versi ini", m == ui.mode) { host.mode(m) }
     }
-    areas.add(Area(16f, y - 4, 380f, 54f, dragX = ::swipe))
+    areas.add(Area(16f, y - 4, 380f, 54f, dragX = ::swipe, fling = true))
   }
 
   // ---------- Panel Lainnya ----------
@@ -240,33 +293,44 @@ class Screens(private val ui: Ui, private val host: Host) {
 
   // ---------- Hasil ----------
 
-  private fun result(pen: Pen) = with(pen) {
-    val s = ui.shown; val vy = viewTop(ui.top); val vb = vy + VH; val k = ((height - vb) / SPAN).coerceIn(0.72f, 1.12f)
+  /** t: 0 fotonya masih di pratinjau kecil, 1 sudah penuh. */
+  private fun result(pen: Pen, t: Float) = with(pen) {
+    val s = ui.shown ?: if (ui.page == Page.RESULT) null else kept; val vy = viewTop(ui.top); val vb = vy + VH; val k = ((height - vb) / SPAN).coerceIn(0.72f, 1.12f)
     fun at(y: Float) = vb + (y - 595.3f) * k
-    box(0f, 0f, 412f, height, 0f, Color.BLACK)
-    if (s == null) { text("Membuka foto", 206f, vy + VH / 2, 15f, p.muted); round("back", 34f, vy + 32, "Kembali ke kamera") { host.back() }; return@with }
-    inside(0f, vy, 412f, VH, 24f) {
+    faded(t * 2) { box(0f, 0f, 412f, height, 0f, Color.BLACK) } // kameranya hilang dulu, baru isi halaman ini muncul
+    val small = ui.thumb
+    if (t < 1f || s == null) { // fotonya membesar dari pratinjau, atau mengecil kembali ke sana
+      val sy = at(716f); val x = mix(38f, 0f, t); val y = mix(sy - 28, vy, t); val w = mix(56f, 412f, t); val h = mix(56f, VH, t); val r = mix(17f, 24f, t); val b = s?.picture ?: small
+      inside(x, y, w, h, r) { faded(t) { box(x, y, w, h, 0f, 0xFF0B0B0C.toInt()) }; b?.let { growing(it, x, y, w, h, t) } }
+      if (b == null) text("Membuka foto", 206f, vy + VH / 2, 15f, p.muted)
+      if (s == null) { faded(t) { round("back", 34f, vy + 32, "Kembali ke kamera") { host.back() } }; return@with }
+    } else inside(0f, vy, 412f, VH, 24f) {
       box(0f, vy, 412f, VH, 0f, 0xFF0B0B0C.toInt())
       s.picture?.let { photo(it, 0f, vy, 412f, VH, s.zoom, s.dx, s.dy, whole = true) }
-      if (s.compare && s.single != null) {
+      s.single?.let { one -> if (s.compare) {
         val x = 412 * s.split
-        inside(0f, vy, x, VH, 0f) { box(0f, vy, x, VH, 0f, 0xFF0B0B0C.toInt()); photo(s.single, 0f, vy, 412f, VH, s.zoom, s.dx, s.dy, whole = true) }
+        inside(0f, vy, x, VH, 0f) { box(0f, vy, x, VH, 0f, 0xFF0B0B0C.toInt()); photo(one, 0f, vy, 412f, VH, s.zoom, s.dx, s.dy, whole = true) }
         stroke(x, vy, x, vb, WHITE, 2.4f); circle(x, vy + 330, 22f, WHITE); icon("back", x - 8.5f, vy + 330, 16f, INK, 2.4f); icon("next", x + 8.5f, vy + 330, 16f, INK, 2.4f)
         if (s.split > 0.32f) pill(66f, vb - 48, null, "1 jepretan"); if (s.split < 0.66f) pill(342f, vb - 48, null, "${s.merged} digabung")
-      }
+      } }
     }
+    val late = (t - 0.45f) / 0.55f; if (late > 0) faded(late) { frameOf(s, vy, vb, ::at) } else ghost { faded(0f) { frameOf(s, vy, vb, ::at) } }
+    if (s.more) details(s, vb); if (s.asking) ask(s)
+  }
+
+  /** Semua di sekeliling foto hasil. */
+  private fun Pen.frameOf(s: Shown, vy: Float, vb: Float, at: (Float) -> Float) {
     areas.add(Area(0f, vy, 412f, VH,
-      pinch = { g -> s.zoom = (s.zoom * g).coerceIn(1f, 6f); s.keep(); host.redraw() },
+      pinch = { g -> s.zoom = (s.zoom * g).coerceIn(1f, 6f); s.keep(); if (s.zoom > 1.5f && !s.sharp) { s.sharp = true; host.closer() }; host.redraw() },
       dragX = { d, end -> pan(s, d, end, true) }, dragY = { d, end -> pan(s, d, end, false) }))
     round("back", 34f, vy + 32, "Kembali ke kamera") { host.back() }
     if (s.single != null) { val on = s.compare; circle(378f, vy + 32, 22f, if (on) WHITE else GLASS); icon("compare", 378f, vy + 32, 22f, if (on) INK else WHITE, 1.9f); tap(354f, vy + 8, 48f, 48f, "Bandingkan dengan 1 jepretan", on) { s.compare = !on; host.redraw() } }
     left(s.title, 20f, at(632f), 18f, p.text, 600, 372f); left(s.where, 20f, at(655f), 13.5f, p.muted, 400, 372f)
     box(20f, at(674f), 372f, 58f, 20f, p.card)
     s.facts.forEachIndexed { i, f -> text(f, 20 + 372f / s.facts.size * (i + 0.5f), at(674f) + 34, 14.5f, p.text, 600, max = 372f / s.facts.size - 6) }
-    val acts = listOf(Triple("share", "Bagikan") { host.share() }, Triple("info", "Rincian") { s.more = !s.more; host.redraw() }, Triple("trash", "Hapus") { s.asking = true; host.redraw() })
-    acts.forEachIndexed { i, (icon, said, click) -> val x = 78 + i * 128f; val y = at(782f); val c = if (icon == "trash") p.bad else p.text
+    val acts = listOf(Triple("share", "Bagikan") { host.share() }, Triple("grid", "Galeri") { host.gallery() }, Triple("info", "Rincian") { s.more = !s.more; host.redraw() }, Triple("trash", "Hapus") { s.asking = true; host.redraw() })
+    acts.forEachIndexed { i, (icon, said, click) -> val x = 62 + i * 96f; val y = at(782f); val c = if (icon == "trash") p.bad else p.text
       circle(x, y, 27f, p.card); icon(icon, x, y, 24f, c); text(said, x, y + 45, 13f, c); tap(x - 44, y - 30, 88f, 82f, said, null, click) }
-    if (s.more) details(s, vb); if (s.asking) ask(s)
   }
 
   private fun Shown.keep() { val m = (zoom - 1) * 206; val n = (zoom - 1) * VH / 2; dx = dx.coerceIn(-m, m); dy = dy.coerceIn(-n, n) }
@@ -302,7 +366,7 @@ class Screens(private val ui: Ui, private val host: Host) {
     box(0f, 0f, 412f, height, 0f, p.window)
     circle(38f, 74 + shift, 22f, p.card); icon("back", 37f, 74 + shift, 21f, p.text); tap(14f, 50 + shift, 48f, 48f, "Kembali ke kamera") { host.back() }
     left("Cek kamera HP", 74f, 82 + shift, 22f, p.text, 600, 220f)
-    if (a == null) return@with
+    if (a == null) { text("Membaca kemampuan kamera", 206f, height / 2, 15f, p.muted); return@with }
     text("Salin laporan", 392f, 80 + shift, 14f, p.link, 600, Paint.Align.RIGHT); tap(286f, 50 + shift, 112f, 48f, "Salin laporan") { host.copyReport() }
     val foot = height - maxOf(36.7f, ui.bottom + 14) - 54
     val squeeze = maxOf(0f, 802 + shift - foot) // layar pendek: gambar HP-nya yang mengalah
@@ -332,7 +396,7 @@ class Screens(private val ui: Ui, private val host: Host) {
       lines(if (a.bracket) "Dari gelap ke terang. Mode Malam memakai ${Bracket.NIGHT} foto yang sama terang." else "Satu biasa, satu gelap supaya langitnya tidak putih polos.", 90f, y + 92, 13f, p.muted, 280f, 18f)
     }
     button(foot, "Mulai memotret") { host.back() }
-    ui.note?.let { pill(206f, foot - 44, null, it) }
+    if (said.at > 0.004f) faded(said.at) { pill(206f, foot - 44, null, note) }
   }
   private class Line(val icon: String, val title: String, val hint: String, val ok: Boolean)
 
