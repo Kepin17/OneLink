@@ -40,6 +40,14 @@ object Crash {
       Process.killProcess(Process.myPid()); exitProcess(10)
     }
   }
+  private val notes = ArrayDeque<String>()
+  /** Kejadian kamera sejak app dibuka, untuk laporan. */
+  fun note(what: String, e: Throwable? = null) = synchronized(notes) {
+    Log.i("OneCamera", what, e)
+    notes.addLast(SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()) + " " + what + if (e == null) "" else "\n" + Log.getStackTraceString(e).take(1500)); while (notes.size > 40) notes.removeFirst()
+  }
+  fun head(c: Context) = "One Camera ${version(c)}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n"
+  fun story() = synchronized(notes) { "\nKejadian\n" + notes.joinToString("\n") }
   private fun version(c: Context) = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull()
 
   /** Error terakhir, untuk disalin bersama laporan kamera. Kosong jika belum pernah berhenti. */

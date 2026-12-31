@@ -1,6 +1,5 @@
 package com.onecamera
 
-import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics as C
@@ -31,12 +30,19 @@ class Lens(val id: String, val c: C, val wide: String?) {
   val front get() = c.get(C.LENS_FACING) == M.LENS_FACING_FRONT
   val white: Set<Int> = c.get(C.CONTROL_AWB_AVAILABLE_MODES)?.toSet() ?: emptySet()
   val focus: Set<Int> = c.get(C.CONTROL_AF_AVAILABLE_MODES)?.toSet() ?: emptySet()
-  val evStep = c.get(C.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
+  // Bukan toFloat(): Rational punya metode tersembunyi dengan nama itu, dan Android melarang app memanggilnya
+  val evStep = c.get(C.CONTROL_AE_COMPENSATION_STEP)?.let { if (it.denominator == 0) 0f else it.numerator * 1f / it.denominator } ?: 0f
   val evRange = c.get(C.CONTROL_AE_COMPENSATION_RANGE)?.let { it.lower..it.upper } ?: 0..0
   fun sizes(format: Int): List<Size> = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(format)?.toList() ?: emptyList()
 
   /** Foto terbesar berbentuk 4:3. Penggabungnya memakai YUV, karena JPEG sudah dipadatkan. */
-  val still: Size get() { val all = sizes(ImageFormat.YUV_420_888).filter { it.width % 2 == 0 && it.height % 2 == 0 && it.width.toLong() * it.height <= 17_000_000 }; return all.filter(::four).maxByOrNull { it.width } ?: all.maxBy { it.width.toLong() * it.height } }
+  val still: Size get() = stills.first()
+  /** Terbesar dulu. Yang berikutnya dicoba jika HP menolak ukuran sebelumnya bersama pratinjau. */
+  val stills: List<Size> get() {
+    val all = sizes(ImageFormat.YUV_420_888).filter { it.width % 2 == 0 && it.height % 2 == 0 && it.width.toLong() * it.height <= 17_000_000 }.sortedByDescending { it.width.toLong() * it.height }
+    val good = all.filter(::four).ifEmpty { all }
+    return listOfNotNull(good.first(), good.firstOrNull { it.width.toLong() * it.height <= 8_500_000 }, good.firstOrNull { it.width <= 1920 }).distinct()
+  }
   val preview: Size get() { val all = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width <= 1920 && it.height <= 1440 }; return all.filter(::four).maxByOrNull { it.width } ?: all.maxBy { it.width } }
   private fun four(s: Size) = abs(s.width * 3f / (s.height * 4) - 1) < 0.02f
 }
@@ -58,21 +64,22 @@ object Probe {
     return Math.toDegrees(2 * atan(s.width / (2 * f)).toDouble()).toFloat()
   }
 
-  fun ability(context: Context, m: CameraManager): Ability? {
+  fun ability(m: CameraManager): Ability? {
     val l = lens(m, false) ?: lens(m, true) ?: return null
     val map = l.c.get(C.SCALER_STREAM_CONFIGURATION_MAP)
     val uhd = map?.getOutputSizes(MediaRecorder::class.java)?.firstOrNull { it.width == 3840 && it.height == 2160 }
     val video4k = uhd != null && runCatching { map.getOutputMinFrameDuration(MediaRecorder::class.java, uhd) <= 34_000_000 }.getOrDefault(false)
     val fps = l.c.get(C.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.filter { it.lower == it.upper }?.map { it.upper }?.distinct()?.sorted() ?: emptyList()
-    return Ability(l.raw, l.manual, (l.zooms?.lower ?: 1f) < 0.9f || l.wide != null, l.bracket, video4k, fps, level(l.level), report(context, m))
+    return Ability(l.raw, l.manual, (l.zooms?.lower ?: 1f) < 0.9f || l.wide != null, l.bracket, video4k, fps, level(l.level), report(m))
   }
 
   private fun level(v: Int) = when (v) { 0 -> "LIMITED"; 1 -> "FULL"; 2 -> "LEGACY"; 3 -> "LEVEL_3"; 4 -> "EXTERNAL"; else -> "$v" }
 
   /** Semua yang perlu diketahui untuk fitur berikutnya (RAW, Steady, HDR, 24 fps), tanpa data pribadi. */
-  private fun report(context: Context, m: CameraManager) = buildString {
+  fun report(m: CameraManager) = buildString {
     appendLine("One Camera, laporan kamera"); appendLine("HP: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-    for (id in m.cameraIdList) runCatching {
+    val ids = runCatching { m.cameraIdList.toList() }.getOrElse { appendLine("Daftar kamera tidak terbaca: $it"); emptyList() }; appendLine("Kamera: ${ids.joinToString().ifEmpty { "tidak ada" }}")
+    for (id in ids) runCatching {
       val c = m.getCameraCharacteristics(id); val l = Lens(id, c, null)
       fun names(prefix: String, v: Collection<Int>) = v.sorted().joinToString(" ") { n -> M::class.java.fields.firstOrNull { it.name.startsWith(prefix) && it.type == Int::class.javaPrimitiveType && it.getInt(null) == n }?.name?.removePrefix(prefix) ?: "$n" }
       appendLine(); appendLine("Kamera $id, ${if (l.front) "depan" else "belakang"}, level ${level(l.level)}")
@@ -91,6 +98,6 @@ object Probe {
       if (Build.VERSION.SDK_INT >= 33) appendLine("  HDR 10-bit: ${c.get(C.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES)?.supportedProfiles?.joinToString() ?: "tidak ada"}")
       appendLine("  waktu sensor: ${if (c.get(C.SENSOR_INFO_TIMESTAMP_SOURCE) == M.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME) "REALTIME" else "UNKNOWN"}")
       if (Build.VERSION.SDK_INT >= 31) appendLine("  mode pabrikan: ${m.getCameraExtensionCharacteristics(id).supportedExtensions.joinToString(" ") { when (it) { CameraExtensionCharacteristics.EXTENSION_NIGHT -> "MALAM"; CameraExtensionCharacteristics.EXTENSION_HDR -> "HDR"; CameraExtensionCharacteristics.EXTENSION_BOKEH -> "BOKEH"; CameraExtensionCharacteristics.EXTENSION_AUTOMATIC -> "AUTO"; else -> "$it" } }.ifEmpty { "tidak ada" }}")
-    }.onFailure { appendLine("  tidak terbaca: ${it.message}") }
+    }.onFailure { appendLine("  tidak terbaca: $it") }
   }
 }

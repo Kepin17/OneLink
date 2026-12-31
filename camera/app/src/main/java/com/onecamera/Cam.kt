@@ -80,31 +80,33 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
   fun metered(): Pair<Int, Long>? { val r = seen ?: return null; val iso = r.get(CaptureResult.SENSOR_SENSITIVITY) ?: return null; val t = r.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return null; return (iso * (r.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST) ?: 100) / 100) to t }
 
   @SuppressLint("MissingPermission")
-  fun start(l: Lens, id: String, texture: SurfaceTexture) {
+  fun start(l: Lens, id: String, texture: SurfaceTexture, step: Int = 0) {
     stop(); val mine = generation; lens = l
     val size: Size; val still: Size
-    try { size = l.preview; still = l.still } catch (e: RuntimeException) { return lost(mine, "Kamera ini tidak memberi ukuran foto yang bisa dipakai.") }
+    try { size = l.preview; still = l.stills[step] } catch (e: RuntimeException) { Crash.note("ukuran tidak ada", e); return lost(mine, "Kamera ini tidak memberi ukuran foto yang bisa dipakai.") }
+    val smaller = { why: String -> main.post { if (mine == generation) { if (step + 1 < l.stills.size) start(l, id, texture, step + 1) else { stop(); listener.failed(why, false) } } }; Unit }
+    Crash.note("buka kamera $id, pratinjau $size, foto $still")
     runCatching {
       texture.setDefaultBufferSize(size.width, size.height); val shown = Surface(texture); target = shown
       val r = ImageReader.newInstance(still.width, still.height, ImageFormat.YUV_420_888, if (l.bracket) 6 else 3).also { reader = it }
       r.setOnImageAvailableListener({ image(it) }, back)
       manager.openCamera(id, object : CameraDevice.StateCallback() {
-        override fun onOpened(d: CameraDevice) { main.post { if (mine != generation) d.close() else { device = d; connect(d, shown, r.surface, mine) } } }
-        override fun onDisconnected(d: CameraDevice) { d.close(); lost(mine, "Kamera sedang dipakai app lain. Buka One Camera lagi setelah app itu ditutup.", true) }
-        override fun onError(d: CameraDevice, code: Int) { d.close(); lost(mine, if (code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) "Kamera sedang dipakai app lain." else "Kamera HP sedang bermasalah. Tutup One Camera, lalu buka lagi.", code != ERROR_CAMERA_DISABLED) }
+        override fun onOpened(d: CameraDevice) { main.post { if (mine != generation) d.close() else { device = d; connect(d, shown, r.surface, mine, smaller) } } }
+        override fun onDisconnected(d: CameraDevice) { d.close(); Crash.note("kamera $id diputus"); lost(mine, "Kamera sedang dipakai app lain. Buka One Camera lagi setelah app itu ditutup.", true) }
+        override fun onError(d: CameraDevice, code: Int) { d.close(); Crash.note("kamera $id error $code"); lost(mine, if (code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) "Kamera sedang dipakai app lain." else "Kamera HP sedang bermasalah. Tutup One Camera, lalu buka lagi.", code != ERROR_CAMERA_DISABLED) }
       }, back)
-    }.onFailure { val off = (it as? CameraAccessException)?.reason == CameraAccessException.CAMERA_DISABLED; lost(mine, if (off) "Kamera dimatikan di setelan HP." else "Kamera HP tidak bisa dibuka.", !off) }
+    }.onFailure { Crash.note("kamera $id tidak terbuka", it); val off = (it as? CameraAccessException)?.reason == CameraAccessException.CAMERA_DISABLED; lost(mine, if (off) "Kamera dimatikan di setelan HP." else "Kamera HP tidak bisa dibuka.", !off) }
   }
 
   private fun lost(mine: Int, why: String, again: Boolean = false) { main.post { if (mine == generation) { stop(); listener.failed(why, again) } } }
 
-  private fun connect(d: CameraDevice, shown: Surface, still: Surface, mine: Int) {
+  private fun connect(d: CameraDevice, shown: Surface, still: Surface, mine: Int, smaller: (String) -> Unit) {
     runCatching {
       d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(shown), OutputConfiguration(still)), { main.post(it) }, object : CameraCaptureSession.StateCallback() {
-        override fun onConfigured(s: CameraCaptureSession) { if (mine != generation) return; session = s; apply(); lens?.let(listener::ready) }
-        override fun onConfigureFailed(s: CameraCaptureSession) = lost(mine, "Kamera HP menolak ukuran foto ini.")
+        override fun onConfigured(s: CameraCaptureSession) { if (mine != generation) return; session = s; Crash.note("kamera siap"); apply(); lens?.let(listener::ready) }
+        override fun onConfigureFailed(s: CameraCaptureSession) { Crash.note("ukuran foto ditolak"); smaller("Kamera HP menolak ukuran foto ini.") }
       }))
-    }.onFailure { lost(mine, "Kamera HP gagal dimulai.") }
+    }.onFailure { Crash.note("sesi gagal", it); smaller("Kamera HP gagal dimulai.") }
   }
 
   fun stop() {
@@ -120,7 +122,14 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
   // ---------- Pratinjau ----------
 
   /** Mengirim ulang permintaan pratinjau sesuai wish. */
-  fun apply() { val s = session ?: return; runCatching { s.setRepeatingRequest(request(PREVIEW).build(), watch, back) } }
+  fun apply() {
+    val s = session ?: return
+    runCatching { s.setRepeatingRequest(request(PREVIEW).build(), watch, back) }.onFailure {
+      // Satu pengaturan yang ditolak HP tidak boleh membuat layarnya hitam: coba lagi dengan bawaan HP
+      Crash.note("pengaturan pratinjau ditolak", it)
+      runCatching { s.setRepeatingRequest(device!!.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(target!!) }.build(), watch, back) }.onFailure { e -> Crash.note("pratinjau gagal", e) }
+    }
+  }
 
   private val watch = object : CameraCaptureSession.CaptureCallback() { override fun onCaptureCompleted(s: CameraCaptureSession, r: R, t: TotalCaptureResult) { seen = t } }
 
@@ -201,10 +210,10 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
   private fun burst(s: CameraCaptureSession, evs: List<Float>, requests: List<R.Builder>, night: Boolean) {
     val long = requests.sumOf { (it.get(R.SENSOR_EXPOSURE_TIME) ?: 100_000_000L) / 1_000_000 }
     val j = begin(if (night) evs.map { 0f } else evs, 4000 + long * 2)
-    runCatching { s.captureBurst(requests.mapIndexed { i, b -> ready(b, i) }, taken(j), back) }.onFailure { broken(j) }
+    runCatching { s.captureBurst(requests.mapIndexed { i, b -> ready(b, i) }, taken(j), back) }.onFailure { broken(j, it) }
   }
   private fun ready(b: R.Builder, tag: Int): R = b.apply { addTarget(reader!!.surface); setTag(tag); set(R.JPEG_QUALITY, 95.toByte()) }.build()
-  private fun broken(j: Job) { main.post { if (job === j) { job = null; main.removeCallbacks(j.late); listener.burstFailed("Fotonya gagal diambil, coba lagi."); apply() } } }
+  private fun broken(j: Job, e: Throwable? = null) { Crash.note("rentetan gagal", e); main.post { if (job === j) { job = null; main.removeCallbacks(j.late); listener.burstFailed("Fotonya gagal diambil, coba lagi."); apply() } } }
 
   /** HP tanpa kendali ISO dan rana: satu foto biasa, lalu satu yang digelapkan lewat kompensasi setelah terangnya tenang. */
   private fun pair(s: CameraCaptureSession, l: Lens) {
@@ -242,7 +251,7 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
   private fun taken(j: Job) = object : CameraCaptureSession.CaptureCallback() {
     override fun onCaptureStarted(s: CameraCaptureSession, r: R, stamp: Long, n: Long) { main.post { if (job === j) listener.shot(r.tag as Int) } }
     override fun onCaptureCompleted(s: CameraCaptureSession, r: R, t: TotalCaptureResult) { main.post { if (job === j) { j.results.add(r.tag as Int to t); finish(false) } } }
-    override fun onCaptureFailed(s: CameraCaptureSession, r: R, f: CaptureFailure) { main.post { if (job === j) { j.lost++; finish(false) } } }
+    override fun onCaptureFailed(s: CameraCaptureSession, r: R, f: CaptureFailure) { main.post { if (job === j) { Crash.note("jepretan gagal, alasan ${f.reason}"); j.lost++; finish(false) } } }
   }
 
   /** Di thread kamera: salin gambarnya secepatnya, supaya tempatnya bisa dipakai jepretan berikutnya. */
@@ -272,6 +281,7 @@ class Cam(private val manager: CameraManager, private val listener: Listener) {
     if (!late && got.size < j.total && !(j.lost > 0 && got.size + j.lost >= j.total)) return
     job = null; main.removeCallbacks(j.late)
     val l = lens
+    if (got.size < j.total) Crash.note("jepretan jadi ${got.size} dari ${j.total}, hasil ${j.results.size}, gambar ${j.images.size}")
     if (got.isEmpty() || l == null) { listener.burstFailed("Fotonya gagal diambil, coba lagi."); apply(); return }
     val sorted = got.sortedBy { j.evs[it.first] }; val ref = sorted.minBy { kotlin.math.abs(j.evs[it.first]) }.second
     val meta = Meta((ref.get(CaptureResult.SENSOR_SENSITIVITY) ?: 0) * (ref.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST) ?: 100) / 100, ref.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0, ref.get(CaptureResult.LENS_APERTURE) ?: 0f, ref.get(CaptureResult.LENS_FOCAL_LENGTH) ?: 0f, ref.get(CaptureResult.FLASH_STATE) == M.FLASH_STATE_FIRED)

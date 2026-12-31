@@ -37,8 +37,9 @@ class Screens(private val ui: Ui, private val host: Host) {
     fun at(y: Float) = vb + (y - 595.3f) * k // letak di rancangan ke layar ini
     val busy = ui.total > 0 || ui.count > 0
     box(0f, 0f, 412f, height, 0f, Color.BLACK)
-    hole(0f, vy, 412f, VH, 24f)
-    if (ui.problem != null) { icon("camera", 206f, vy + VH / 2 - 40, 46f, p.muted, 1.4f); lines(ui.problem!!, 206f, vy + VH / 2 + 16, 15f, p.text, 300f, 22f, Paint.Align.CENTER) }
+    if (ui.problem == null) hole(0f, vy, 412f, VH, 24f) else box(0f, vy, 412f, VH, 24f, p.window)
+    if (ui.problem != null) { icon("camera", 206f, vy + VH / 2 - 40, 46f, p.muted, 1.4f); lines(ui.problem!!, 206f, vy + VH / 2 + 16, 15f, p.text, 300f, 22f, Paint.Align.CENTER)
+      box(121f, vy + VH / 2 + 92, 170f, 46f, 23f, WHITE); text("Salin laporan", 206f, vy + VH / 2 + 120, 15f, INK, 600); tap(121f, vy + VH / 2 + 91, 170f, 48f, "Salin laporan") { host.copyReport() } }
 
     if (!busy && ui.problem == null) areas.add(Area(0f, vy, 412f, VH,
       tap = { x, y -> if (ui.more || ui.light) closePanels() else host.focus(x / 412, (y - vy) / VH, false) },

@@ -2,7 +2,7 @@
 
 App kamera Android yang berdiri sendiri, terpisah dari app oneLink. Kodenya di repo ini karena satu ekosistem. Tampilannya memakai warna dan ikon yang sama (`shared/`).
 
-## Yang sudah ada (versi 0.2)
+## Yang sudah ada (versi 0.3)
 
 - **Foto:** sekali tekan mengambil lima jepretan dari gelap ke terang, lalu digabung jadi satu. Benda yang bergerak tidak berbayang. Bisa dimatikan di Lainnya.
 - **Malam:** delapan jepretan yang sama terang, digabung untuk menghapus derau.

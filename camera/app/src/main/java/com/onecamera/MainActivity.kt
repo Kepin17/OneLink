@@ -87,7 +87,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
 
   /** Izin sudah ada: baca kemampuan HP. Pertama kali dibuka, hasilnya ditampilkan dulu. */
   private fun enter() {
-    if (ui.ability == null) ui.ability = runCatching { Probe.ability(this, manager) }.getOrNull()
+    if (ui.ability == null) ui.ability = runCatching { Probe.ability(manager) }.onFailure { Crash.note("kemampuan HP tidak terbaca", it) }.getOrNull()
     if (ui.page == Page.PERMISSION) { ui.page = if (prefs.getBoolean("dicek", false) || ui.ability == null) Page.CAMERA else Page.CHECK; prefs.edit().putBoolean("dicek", true).apply() }
     if (last == null) IO.execute { val u = store.last(); val b = u?.let(store::small); main.post { if (last == null && u != null) { last = u; ui.thumb = b; redraw() } } }
     turn()
@@ -111,11 +111,12 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   override fun onSurfaceTextureUpdated(s: SurfaceTexture) = Unit
 
   /** Kameranya tidak boleh menjatuhkan app: yang gagal selalu jadi pesan di layar. */
-  private fun start() { main.removeCallbacks(retry); runCatching(::prepare).onFailure { cam.stop(); failed("Kamera HP tidak bisa dibuka.", true) } }
+  private fun start() { main.removeCallbacks(retry); runCatching(::prepare).onFailure { Crash.note("kamera gagal disiapkan", it); cam.stop(); failed("Kamera HP tidak bisa dibuka.", true) } }
 
   private fun prepare() {
     val s = texture.surfaceTexture ?: return; if (!awake || !granted()) return
-    val l = runCatching { Probe.lens(manager, ui.front) }.getOrNull() ?: return failed("HP ini tidak punya kamera yang bisa dibuka.", false)
+    // Yang gagal dibaca ditangkap start(), supaya tidak disebut "tidak punya kamera"
+    val l = Probe.lens(manager, ui.front) ?: return failed("HP tidak menampilkan kameranya ke app ini.", true).also { Crash.note("daftar kamera kosong") }
     ui.problem = null; ui.focus = null; lens = l
     val used = if (onWide && l.wide != null) Lens(l.wide, manager.getCameraCharacteristics(l.wide), null) else l
     val low = if (l.wide != null) 0.5f else l.zooms?.lower ?: 1f
@@ -255,7 +256,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
   }
   @Deprecated("Android 12 ke bawah") @Suppress("DEPRECATION") override fun onBackPressed() { if (ui.page == Page.RESULT || ui.page == Page.CHECK) back() else super.onBackPressed() }
 
-  override fun copyReport() { val a = ui.ability ?: return; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Laporan kamera", a.report + Crash.last(this))); say("Laporan disalin") }
+  override fun copyReport() { val report = ui.ability?.report ?: runCatching { Probe.report(manager) }.getOrElse { "Laporan kamera tidak terbaca: $it\n" }; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Laporan kamera", Crash.head(this) + report + Crash.story() + Crash.last(this))); say("Laporan disalin") }
   override fun share() { val u = last ?: return; startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, u) }, null)) }
   override fun delete() {
     val u = last ?: return
@@ -306,7 +307,7 @@ class MainActivity : Activity(), Host, Cam.Listener, TextureView.SurfaceTextureL
         uri to store.small(uri)
       }
       main.post {
-        ui.merging = -1f
+        ui.merging = -1f; result.onFailure { Crash.note("foto gagal disimpan", it) }
         result.onSuccess { (u, small) -> last = u; ui.thumb = small }.onFailure { say(if (it is java.io.IOException && it.message?.contains("ENOSPC") == true) "Penyimpanan HP penuh" else "Foto tidak bisa disimpan") }
         redraw()
       }
