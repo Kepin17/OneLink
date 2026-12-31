@@ -3,87 +3,126 @@
 // Berkas ini dan App.jsx saling mengimpor, sama seperti Ask.jsx.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, KeyboardAvoidingView, NativeModules, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { address, checkProfile, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../shared/ssh';
+import { address, checkProfile, cleanCommands, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../shared/ssh';
+import { PANELS } from '../shared/tools';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../shared/vt';
 import { Act, Badge, Button, Card, FullHead, Icon, Notice, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
+import { ConfirmSheet, Field, FormSheet, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
 
 const { OneLink } = NativeModules;
 const ssh = async (request) => {
-  const r = JSON.parse(await OneLink.ssh(JSON.stringify(request)));
+  const r = JSON.parse((await OneLink.ssh(JSON.stringify(request))) || '{}'); // null: batal memilih berkas
   if (r.error) throw new Error(r.error);
   return r;
 };
 const CELL = { w: 7.25, h: 17 }; // satu huruf monospace 12px
 const KEYS = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['/', '/'], ['-', '-'], ['|', '|'], ['~', '~']];
 
+// Diingat selama app hidup: keluar halaman atau app tidak memutus sambungan
+const kept = { live: null, sudo: { current: '' } };
+const TITLES = { terminal: 'Terminal', files: 'File Manager', stats: 'Pantau', ...Object.fromEntries(Object.entries(PANELS).map(([id, p]) => [id, p.title])) };
+
 export function SshPage({ onClose }) {
   const { s } = useUi();
   const [profiles, setProfiles] = useState(null);
+  const [canLock, setCanLock] = useState(false);
   const [form, setForm] = useState(null);
   const [menu, setMenu] = useState(null); // server yang lembar pilihannya terbuka
-  const [ask, setAsk] = useState(null);
-  const [live, setLive] = useState(null); // {profile, session, mode, vt}
+  const [ask, setAsk] = useState(null); // yang ditanyakan sebelum tersambung
+  const [live, setLive] = useState(kept.live); // {id, session, page, info, vt}
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
+  const sudo = kept.sudo;
+  kept.live = live;
 
   /** Jalankan permintaan; galatnya tampil di atas halaman. */
   const act = useCallback(async (request) => {
     setProblem(null);
     try { return await ssh(request); } catch (e) { setProblem(e.message); return null; }
   }, []);
-  useEffect(() => void act({ op: 'list' }).then((r) => setProfiles(r?.profiles ?? [])), [act]);
+  const refresh = (r) => { setProfiles(r.profiles); setCanLock(Boolean(r.canLock)); };
+  useEffect(() => void act({ op: 'list' }).then((r) => r && refresh(r)), [act]);
 
-  const connect = async (profile, mode, extra = {}) => {
-    setMenu(null);
-    setBusy(true);
-    const r = await act({ op: 'connect', id: profile.id, ...extra });
-    setBusy(false);
-    if (!r) return setAsk(null);
-    if (r.need || r.hostKey) return setAsk({ ...r, profile, mode, extra });
-    setAsk(null);
-    setLive({ profile, session: r.session, mode, vt: createVt(48, 30, { reply: (data) => ssh({ op: 'write', session: r.session, data }).catch(() => {}) }) });
+  const disconnect = () => {
+    if (live) ssh({ op: 'close', session: live.session }).catch(() => {});
+    sudo.current = '';
+    setLive(null);
   };
-  const disconnect = useCallback(() => {
-    setLive((now) => { if (now) ssh({ op: 'close', session: now.session }).catch(() => {}); return null; });
-  }, []);
-  useEffect(() => disconnect, [disconnect]); // keluar dari halaman memutus sambungan
 
+  const prompt = (options) => new Promise((done) => setAsk({ ...options, done: (v) => { setAsk(null); done(v); } }));
+
+  /** Masuk ke server: tanyakan hanya yang belum tersimpan, sampai tersambung. Hasil: id sesi, atau null. */
+  const login = async (p) => {
+    let extra = {};
+    for (;;) {
+      setBusy(true);
+      const why = await act({ op: 'connect', id: p.id, ...extra });
+      setBusy(false);
+      if (!why) return null;
+      if (why.session) return why.session;
+      if (why.hostKey) {
+        if (!(await prompt({ host: why.hostKey }))) return null;
+        extra.trust = why.hostKey.fingerprint;
+      } else {
+        const v = await prompt({
+          title: `Masuk ke ${p.name}`, error: why.wrong ? 'Belum cocok. Coba lagi.' : null,
+          fields: [{ key: why.need, label: why.need === 'passphrase' ? 'Frasa sandi kunci' : `Kata sandi ${p.user} di server`, type: 'password' }, { key: 'remember', label: 'Ingat di HP ini', type: 'switch', value: true }],
+        });
+        if (!v) return null;
+        extra = { ...extra, ...v };
+      }
+    }
+  };
+  const connect = async (p) => {
+    setMenu(null);
+    const id = await login(p);
+    if (!id) return;
+    sudo.current = '';
+    setLive({ id: p.id, session: id, page: 'home', info: null, vt: createVt(48, 30, { reply: (data) => ssh({ op: 'write', session: id, data }).catch(() => {}) }) });
+  };
+
+  const save = async (profile, enter) => {
+    const r = await act({ op: 'save', profile });
+    if (!r) return;
+    refresh(r);
+    setForm(null);
+    if (enter) connect(r.profiles.find((x) => x.id === r.id));
+  };
+  const remove = async (profile) => {
+    setMenu(null);
+    const r = await act({ op: 'remove', id: profile.id });
+    if (r) refresh(r);
+  };
+
+  const profile = profiles?.find((p) => p.id === live?.id);
+  const open = (page, info) => setLive((now) => ({ ...now, page, info: info ?? now.info }));
+  // Kembali dari beranda server menutup halaman SSH; sambungannya tetap hidup sampai ditekan Putuskan
   const back = useCallback(() => {
-    if (ask) setAsk(null);
-    else if (menu) setMenu(null);
-    else if (form) setForm(null);
-    else if (live) disconnect();
+    if (form) setForm(null);
+    else if (live && live.page !== 'home') open('home');
     else onClose();
-  }, [ask, menu, form, live, disconnect, onClose]);
+  }, [form, live, onClose]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
     return () => sub.remove();
   }, [back]);
 
-  const save = async (profile) => {
-    const r = await act({ op: 'save', profile });
-    if (r) { setProfiles(r.profiles); setForm(null); }
-  };
-  const remove = async (profile) => {
-    setMenu(null);
-    const r = await act({ op: 'remove', id: profile.id });
-    if (r) setProfiles(r.profiles);
-  };
-  const other = (mode) => <Act title={mode === 'terminal' ? 'File' : 'Terminal'} onPress={() => setLive({ ...live, mode: mode === 'terminal' ? 'files' : 'terminal' })} />;
-
   return (
     <KeyboardAvoidingView behavior="padding" style={s.presenter}>
-      {live ? (
+      {live && profile ? (
         <>
-          <FullHead title={live.profile.name} onClose={back} right={other(live.mode)} />
+          <FullHead title={live.page === 'home' ? profile.name : TITLES[live.page]} onClose={back} right={<Act title="Putuskan" onPress={disconnect} />} />
           {problem ? <Notice text={problem} /> : null}
-          {live.mode === 'terminal'
-            ? <Terminal live={live} onAgain={() => { disconnect(); connect(live.profile, 'terminal'); }} />
-            : <Files session={live.session} act={act} />}
+          {live.page === 'home' ? <ServerHome ssh={ssh} session={live.session} onOpen={open} />
+            : live.page === 'terminal' ? <Terminal live={live} profile={profile} act={act} onCommands={refresh} onAgain={() => { disconnect(); connect(profile); }} />
+              : live.page === 'files' ? <Files session={live.session} act={act} />
+                : live.page === 'stats' ? <Stats ssh={ssh} session={live.session} />
+                  : <Panel key={live.page} id={live.page} ssh={ssh} session={live.session} profile={profile} info={live.info} sudo={sudo}
+                    others={profiles.filter((p) => p.id !== profile.id)} connectOther={(id) => login(profiles.find((p) => p.id === id))} />}
         </>
       ) : form ? (
-        <Form initial={form} onSave={save} onBack={back} act={act} problem={problem} />
+        <Form initial={form} canLock={canLock} onSave={save} onBack={back} act={act} problem={problem} />
       ) : (
         <>
           <FullHead title="SSH" onClose={back} />
@@ -94,12 +133,12 @@ export function SshPage({ onClose }) {
               <Card style={{ alignItems: 'center', paddingVertical: 32 }}>
                 <Badge name="terminal" size={60} />
                 <Text style={[s.headTitle, s.center]}>Belum ada server</Text>
-                <Text style={[s.hint, s.center]}>Tambah server, lalu buka sebagai Terminal atau File Manager.</Text>
+                <Text style={[s.hint, s.center]}>Tambah server, lalu masuk dengan kunci SSH atau kata sandi.</Text>
               </Card>
             ) : null}
             {profiles?.length ? (
               <Card style={s.list}>
-                {profiles.map((p, i) => <Row key={p.id} first={!i} icon="terminal" title={p.name} hint={`${address(p)}, ${p.auth === 'key' ? 'kunci SSH' : 'kata sandi'}`} onPress={() => setMenu(p)} />)}
+                {profiles.map((p, i) => <Row key={p.id} first={!i} icon="terminal" title={p.name} hint={`${address(p)}, ${p.auth === 'key' ? (p.lock ? 'kunci SSH dengan sidik jari' : 'kunci SSH') : 'kata sandi'}`} onPress={() => setMenu(p)} />)}
               </Card>
             ) : null}
           </ScrollView>
@@ -107,68 +146,51 @@ export function SshPage({ onClose }) {
         </>
       )}
 
-      {menu && (
+      {menu ? (
         <Sheet onClose={() => setMenu(null)}>
           <Text style={s.heroTitle}>{menu.name}</Text>
           <Text style={s.hintSmall}>{address(menu)}</Text>
-          <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
-            {[['terminal', 'terminal', 'Terminal'], ['files', 'folder', 'File Manager']].map(([mode, icon, title]) => (
-              <Tile key={mode} icon={icon} title={title} onPress={() => connect(menu, mode)} />
-            ))}
-          </View>
+          <Button title="Masuk" onPress={() => connect(menu)} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4, marginTop: 6 }}>
             <Act title="Ubah" onPress={() => { setForm({ ...menu, port: String(menu.port) }); setMenu(null); }} />
             <Act title="Hapus server" onPress={() => remove(menu)} />
           </View>
         </Sheet>
-      )}
-      {ask && <Ask ask={ask} busy={busy} onCancel={() => setAsk(null)} onAnswer={(extra) => connect(ask.profile, ask.mode, { ...ask.extra, ...extra })} />}
+      ) : null}
+      {ask?.fields ? <FormSheet key={`${ask.title}${ask.error}${ask.fields.length}`} title={ask.title} fields={ask.fields} error={ask.error} submit="Lanjutkan" onSubmit={ask.done} onCancel={() => ask.done(null)} /> : null}
+      {ask?.host ? <HostKey host={ask.host} onDone={ask.done} /> : null}
     </KeyboardAvoidingView>
   );
 }
 
-/** Lembar dari bawah. Menekan bagian gelap menutupnya. */
-function Sheet({ children, onClose }) {
-  const { s } = useUi();
-  return (
-    <View style={s.backdrop}>
-      <Pressable style={s.flex} onPress={onClose} accessibilityRole="button" accessibilityLabel="Tutup" />
-      <View style={[s.codeSheet, { alignItems: 'stretch' }]}>{children}</View>
-    </View>
-  );
-}
-
-function Tile({ icon, title, onPress }) {
+function HostKey({ host, onDone }) {
   const { s, c } = useUi();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [{ flex: 1, alignItems: 'center', gap: 9, paddingVertical: 18, borderRadius: 20, backgroundColor: c.tile }, pressed && { opacity: 0.6 }]}>
-      <Badge name={icon} size={48} />
-      <Text style={s.rowTitle}>{title}</Text>
-    </Pressable>
+    <Sheet onClose={() => onDone(null)}>
+      <Text style={s.heroTitle}>{host.changed ? 'Identitas server berubah' : 'Percaya server ini?'}</Text>
+      <Text style={[s.hint, host.changed && { color: c.bad }]}>
+        {host.changed ? 'Sidik jarinya tidak sama dengan yang tersimpan. Bisa karena server dipasang ulang, bisa juga ada yang menyamar.'
+          : 'Ini pertama kalinya tersambung. Cocokkan sidik jari ini dengan milik servermu.'}
+      </Text>
+      <Text selectable style={[MONO, { fontSize: 11.5, color: c.text, padding: 12, borderRadius: 14, backgroundColor: c.tile }]}>{host.fingerprint.replace(':', ':\n')}</Text>
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+        <View style={s.flex}><Button kind="ghost" title="Batal" onPress={() => onDone(null)} /></View>
+        <View style={s.flex}><Button title={host.changed ? 'Ganti' : 'Percaya'} onPress={() => onDone(true)} /></View>
+      </View>
+    </Sheet>
   );
 }
 
-function Field({ label, value, onChangeText, ...props }) {
-  const { s, c } = useUi();
-  return (
-    <View style={{ gap: 5 }}>
-      <Text style={[s.hintSmall, { fontWeight: '600' }]}>{label}</Text>
-      <TextInput value={value} onChangeText={onChangeText} placeholderTextColor={c.muted} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false}
-        {...props} style={[{ minHeight: 46, borderRadius: 14, paddingHorizontal: 14, color: c.text, fontSize: 15, backgroundColor: c.tile }, props.style]} />
-    </View>
-  );
-}
-
-function Form({ initial, onSave, onBack, act, problem }) {
+function Form({ initial, canLock, onSave, onBack, act, problem }) {
   const { s, c } = useUi();
   const [p, setP] = useState(initial);
   const [bad, setBad] = useState(null);
   const [paste, setPaste] = useState(false);
   const set = (key) => (value) => setP((old) => ({ ...old, [key]: value }));
-  const submit = () => {
+  const submit = (enter) => {
     const wrong = checkProfile(p);
     setBad(wrong);
-    if (!wrong) onSave(p);
+    if (!wrong) onSave(p, enter);
   };
   const stored = p.key || p.hasKey;
   return (
@@ -209,55 +231,26 @@ function Form({ initial, onSave, onBack, act, problem }) {
                 }} /></View>
                 <View style={s.flex}><Button kind="ghost" title="Tempel kunci" onPress={() => setPaste(true)} /></View>
               </View>
-              {paste ? <Field label="Isi kunci privat" value={p.key} onChangeText={(key) => setP((old) => ({ ...old, key, keyName: '' }))} multiline secureTextEntry={false}
+              {paste ? <Field label="Isi kunci privat" value={p.key} onChangeText={(key) => setP((old) => ({ ...old, key, keyName: '' }))} multiline
                 placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" style={[MONO, { minHeight: 110, paddingTop: 12, textAlignVertical: 'top' }]} /> : null}
-              <Text style={s.hintSmall}>Frasa sandi kunci ditanyakan saat menyambung dan tidak disimpan.</Text>
+              {canLock ? <Toggle label="Kunci dengan sidik jari" hint="Sidik jari diminta tiap masuk ke server ini." value={p.lock} onChange={set('lock')} /> : null}
+              <Text style={s.hintSmall}>Frasa sandi ditanyakan sekali, lalu bisa diingat terkunci di HP ini.</Text>
             </>
-          ) : <Text style={s.hintSmall}>Kata sandi ditanyakan saat menyambung dan tidak disimpan.</Text>}
+          ) : <Text style={s.hintSmall}>Kata sandi ditanyakan sekali, lalu bisa diingat terkunci di HP ini.</Text>}
         </Card>
         {bad || problem ? <Notice text={bad || problem} /> : null}
       </ScrollView>
-      <Button title="Simpan" onPress={submit} />
-    </>
-  );
-}
-
-function Ask({ ask, busy, onCancel, onAnswer }) {
-  const { s, c } = useUi();
-  const [secret, setSecret] = useState('');
-  useEffect(() => setSecret(''), [ask]);
-  const host = ask.hostKey;
-  const send = () => secret && onAnswer({ [ask.need]: secret });
-  return (
-    <Sheet onClose={onCancel}>
-      <Text style={s.heroTitle}>{host ? (host.changed ? 'Identitas server berubah' : 'Percaya server ini?') : ask.need === 'passphrase' ? 'Frasa sandi kunci' : `Kata sandi ${ask.profile.user}`}</Text>
-      {host ? (
-        <>
-          <Text style={[s.hint, host.changed && { color: c.bad }]}>
-            {host.changed ? 'Sidik jarinya tidak sama dengan yang tersimpan. Bisa karena server dipasang ulang, bisa juga ada yang menyamar.'
-              : 'Ini pertama kalinya tersambung. Cocokkan sidik jari ini dengan milik servermu.'}
-          </Text>
-          <Text selectable style={[MONO, { fontSize: 11.5, color: c.text, padding: 12, borderRadius: 14, backgroundColor: c.tile }]}>{host.fingerprint.replace(':', ':\n')}</Text>
-        </>
-      ) : (
-        <>
-          {ask.wrong ? <Text style={[s.hint, { color: c.bad }]}>Belum cocok. Coba lagi.</Text> : null}
-          <Field label={ask.need === 'passphrase' ? 'Frasa sandi' : 'Kata sandi'} value={secret} onChangeText={setSecret} secureTextEntry autoFocus onSubmitEditing={send} />
-        </>
-      )}
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-        <View style={s.flex}><Button kind="ghost" title="Batal" onPress={onCancel} /></View>
-        <View style={s.flex}>
-          <Button title={busy ? 'Menyambungkan…' : host ? (host.changed ? 'Ganti' : 'Percaya') : 'Sambungkan'} onPress={busy ? undefined : host ? () => onAnswer({ trust: host.fingerprint }) : send} />
-        </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={s.flex}><Button kind="ghost" title="Simpan" onPress={() => submit(false)} /></View>
+        <View style={s.flex}><Button title="Simpan dan masuk" onPress={() => submit(true)} /></View>
       </View>
-    </Sheet>
+    </>
   );
 }
 
 const SPACE = ' '; // isi tetap kotak ketik tersembunyi, supaya tombol hapus di keyboard tetap terbaca
 
-function Terminal({ live, onAgain }) {
+function Terminal({ live, profile, act, onCommands, onAgain }) {
   const { s, c } = useUi();
   const { vt, session } = live;
   const { width } = useWindowDimensions();
@@ -266,6 +259,11 @@ function Terminal({ live, onAgain }) {
   const [control, setControl] = useState(false); // Ctrl menempel untuk satu huruf berikutnya
   const input = useRef(null);
   const scroll = useRef(null);
+  const [editing, setEditing] = useState(false);
+  const saveCommands = async (commands) => {
+    const r = await act({ op: 'commands', session, commands: cleanCommands(commands) });
+    if (r) onCommands(r);
+  };
   const send = (data) => data && ssh({ op: 'write', session, data }).catch(() => {});
 
   useEffect(() => {
@@ -303,6 +301,12 @@ function Terminal({ live, onAgain }) {
 
   return (
     <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
+        {profile.commands?.map((q) => <Pressable key={q.label} onPress={() => send(`${q.command}\r`)} accessibilityRole="button" style={s.chip}><Text style={s.chipText}>{q.label}</Text></Pressable>)}
+        <Pressable onPress={() => setEditing(true)} accessibilityRole="button" style={[s.chip, { backgroundColor: c.wash }]}>
+          <Text style={[s.chipText, { color: c.link, fontWeight: '600' }]}>{profile.commands?.length ? 'Atur' : 'Tambah perintah favorit'}</Text>
+        </Pressable>
+      </ScrollView>
       <Pressable onPress={() => { input.current?.blur(); input.current?.focus(); }} onLayout={fit} accessibilityLabel="Terminal. Ketuk untuk mengetik"
         style={{ flex: 1, backgroundColor: TERM_BG, borderRadius: 16, padding: 8, overflow: 'hidden' }}>
         <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} keyboardShouldPersistTaps="always">
@@ -327,6 +331,10 @@ function Terminal({ live, onAgain }) {
           ))}
         </View>
       )}
+      {editing ? <FormSheet title="Perintah favorit" submit="Simpan" note="Satu baris untuk tiap perintah, ditulis nama = perintah."
+        fields={[{ key: 'list', label: 'Daftar', type: 'area', rows: 6, placeholder: 'Restart web = sudo systemctl restart nginx', value: (profile.commands ?? []).map((q) => `${q.label} = ${q.command}`).join('\n') }]}
+        onCancel={() => setEditing(false)}
+        onSubmit={(v) => { setEditing(false); saveCommands(v.list.split('\n').map((l) => { const i = l.indexOf(' = '); return i < 0 ? { command: l } : { label: l.slice(0, i), command: l.slice(i + 3) }; })); }} /> : null}
     </>
   );
 }
@@ -341,6 +349,16 @@ function Files({ session, act }) {
   const [menu, setMenu] = useState(null); // file yang lembar aksinya terbuka
   const [name, setName] = useState(null); // {value, from}
   const [note, setNote] = useState(null);
+  const [edit, setEdit] = useState(null);
+
+  const openFile = async (f) => {
+    setMenu(null);
+    setNote('Membuka…');
+    const file = joinPath(folder.path, f.name);
+    const r = await act({ op: 'readFile', session, path: file });
+    setNote(null);
+    if (r) setEdit({ path: file, name: f.name, original: r.text, ...r });
+  };
 
   const open = useCallback(async (path) => {
     const r = await act({ op: 'ls', session, path });
@@ -363,6 +381,7 @@ function Files({ session, act }) {
     return run('Membuat folder…', { op: 'mkdir', path: joinPath(folder.path, value) });
   };
   const items = folder.items ? sortEntries(folder.items) : [];
+  if (edit) return <Editor session={session} act={act} file={edit} onClose={() => { setEdit(null); open(folder.path); }} />;
 
   return (
     <>
@@ -392,7 +411,8 @@ function Files({ session, act }) {
         <Sheet onClose={() => setMenu(null)}>
           <Text style={s.heroTitle} numberOfLines={2}>{menu.name}</Text>
           <Card style={[s.list, { padding: 0 }]}>
-            {!menu.dir ? <Row first icon="download" title="Unduh ke HP" onPress={() => run('Mengunduh…', { op: 'download', path: joinPath(folder.path, menu.name) }, (r) => (r.saved ? `Disimpan: ${r.saved}` : null))} /> : null}
+            {!menu.dir ? <Row first icon="text" title="Edit" hint="File teks" onPress={() => openFile(menu)} /> : null}
+            {!menu.dir ? <Row icon="download" title="Unduh ke HP" onPress={() => run('Mengunduh…', { op: 'download', path: joinPath(folder.path, menu.name) }, (r) => (r.saved ? `Disimpan: ${r.saved}` : null))} /> : null}
             <Row first={menu.dir} icon="text" title="Ganti nama" onPress={() => { setName({ value: menu.name, from: menu.name }); setMenu(null); }} />
             <Row icon="trash" title="Hapus" hint={menu.dir ? 'Hanya folder kosong' : 'Tidak bisa dikembalikan'}
               onPress={() => run('Menghapus…', { op: 'delete', path: joinPath(folder.path, menu.name), dir: menu.dir })} />
@@ -406,6 +426,44 @@ function Files({ session, act }) {
           <Button title={name.from ? 'Simpan' : 'Buat'} onPress={submit} />
         </Sheet>
       )}
+    </>
+  );
+}
+
+/** Edit file teks langsung di server. */
+function Editor({ session, act, file, onClose }) {
+  const { s, c } = useUi();
+  const [text, setText] = useState(file.text);
+  const [saved, setSaved] = useState(file);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [confirm, setConfirm] = useState(null); // 'timpa' atau 'tutup'
+  const dirty = text !== saved.text;
+  const close = useCallback(() => (dirty ? setConfirm('tutup') : onClose()), [dirty, onClose]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
+    return () => sub.remove();
+  }, [close]);
+  const save = async (force) => {
+    setBusy(true);
+    const r = await act({ op: 'writeFile', session, path: file.path, text, crlf: file.crlf, hash: saved.hash, force });
+    setBusy(false);
+    if (r?.changed) return setConfirm('timpa');
+    if (r) { setSaved({ ...saved, text, hash: r.hash }); setDone(true); }
+  };
+  return (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 }}>
+        <Text style={[s.rowTitle, s.flex]} numberOfLines={1}>{file.name}</Text>
+        <Act title="Tutup" onPress={close} />
+        <Act title={busy ? 'Menyimpan…' : 'Simpan'} color={dirty ? undefined : c.muted} onPress={() => dirty && !busy && save(false)} />
+      </View>
+      {done && !dirty ? <Text style={[s.hintSmall, s.section, { color: c.good }]}>Tersimpan</Text> : null}
+      <TextInput value={text} onChangeText={setText} multiline autoCapitalize="none" autoCorrect={false} spellCheck={false} accessibilityLabel={file.name}
+        style={[MONO, { flex: 1, textAlignVertical: 'top', padding: 12, borderRadius: 16, backgroundColor: TERM_BG, color: TERM_FG, fontSize: 12 }]} />
+      {confirm ? <ConfirmSheet title={confirm === 'timpa' ? 'File sudah berubah di server' : 'Buang perubahan?'} confirm={confirm === 'timpa' ? 'Timpa' : 'Buang'}
+        message={confirm === 'timpa' ? 'Ada yang mengubahnya sejak kamu buka. Menimpa akan menghapus perubahan itu.' : 'Yang belum disimpan akan hilang.'}
+        onCancel={() => setConfirm(null)} onConfirm={() => { const x = confirm; setConfirm(null); if (x === 'timpa') save(true); else onClose(); }} /> : null}
     </>
   );
 }
