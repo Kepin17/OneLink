@@ -188,7 +188,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   /** Menyusun permintaan kamera dari keadaan layar. */
   private fun wish() {
     val l = lens ?: return; val w = cam.wish; val manual = ui.mode == Mode.MANUAL
-    ui.hasFlash = l.flash && ui.mode == Mode.PHOTO; w.torch = ui.torch && ui.mode == Mode.VIDEO
+    ui.hasFlash = l.flash && (ui.mode == Mode.PHOTO || ui.mode == Mode.PORTRAIT); w.torch = ui.torch && ui.mode == Mode.VIDEO
     w.zoom = (if (onWide) ui.zoom / 0.5f else ui.zoom) / ui.narrow
     w.flash = if (ui.hasFlash) ui.flash else Flash.OFF
     w.ev = if (manual) pick("Terang")?.let { evs.getOrNull(it - 1) } ?: 0f else ui.ev
@@ -416,7 +416,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     order = Order(ui.mode, if (ui.mode == Mode.PORTRAIT) ui.blur else null, ui.stampTime, if (ui.stampPlace) where.said else null)
     if (night && ui.trail > 0) { ui.gathering = 0f; window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); cam.expose(ui.trailTime, ui.trail == 2); if (!cam.busy) quit(); return redraw() }
     ui.total = ui.shots; ui.done = 0
-    cam.shoot(night && ui.ability?.bracket == true, ui.shots > 1)
+    cam.shoot(night, ui.shots > 1)
     if (!cam.busy) ui.total = 0
     redraw()
   }
@@ -498,18 +498,18 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
       val result = runCatching {
         if (mirror) b.frames.forEach { Turn.mirror(it.w, it.h, it.y, it.vu, turn) }
         // Memori habis: fotonya tetap disimpan dari satu jepretan
-        val m = if (b.frames.size == 1) Merged(ref.w, ref.h, ref.y, ref.vu, 1) else try { MERGE.merge(b.frames, o.mode == Mode.NIGHT) { p -> main.post { ui.merging = p * share; redraw() } } } catch (e: OutOfMemoryError) { Merged(ref.w, ref.h, ref.y, ref.vu, 1) }
+        val m = if (b.frames.size == 1) Merged(ref.w, ref.h, ref.y, ref.vu, 1) else try { MERGE.merge(b.frames, o.mode == Mode.NIGHT, b.plain) { p -> main.post { ui.merging = p * share; redraw() } } } catch (e: OutOfMemoryError) { Merged(ref.w, ref.h, ref.y, ref.vu, 1) }
         val lines = listOfNotNull(if (o.time) store.clock(at) else null, o.place)
         var cut: Cut? = null
         if (o.blur != null) {
           main.post { ui.working = "Memisahkan subjek"; redraw() }
-          cut = runCatching { val p = Turn.small(m.w, m.h, m.y, m.vu, turn, 1024); nets("orang") { PORTRAIT.cut(it[0], p) } }.onFailure { failed = true; Crash.note("subjek gagal dipisahkan", it) }.getOrNull(); lost = cut == null
+          cut = runCatching { val p = Turn.small(m.w, m.h, m.y, m.vu, turn, 1024); nets("utama", "orang") { PORTRAIT.cut(it[0], it[1], p) } }.onFailure { failed = true; Crash.note("subjek gagal dipisahkan", it) }.getOrNull(); lost = cut == null
         }
         val c = cut; val redo: ((Bitmap) -> Unit)? = if (c == null && lines.isEmpty()) null else { pic -> if (c != null) PORTRAIT.render(Leaf(pic), c, (o.blur ?: 0) / 100f) { p -> main.post { ui.merging = share + p * (0.95f - share); redraw() } }; if (lines.isNotEmpty()) Guard.stamp(pic, lines) }
         fun put(redo: ((Bitmap) -> Unit)?) = store.save(m.w, m.h, m.y, m.vu, turn, b.meta, Note(m.used, b.frames.size, (System.nanoTime() - began) / 1_000_000, if (redo != null && c != null) o.blur else null, if (redo != null) lines else emptyList()).toString(), at, redo)
         // Memori habis saat mengolah: fotonya tetap disimpan apa adanya
         val uri = if (redo == null) put(null) else try { put(redo) } catch (e: OutOfMemoryError) { lost = c != null; put(null) }
-        if (c != null && !lost) store.keepSharp(uri, m.w, m.h, m.y, m.vu, turn, c) else if (b.frames.size > 1) store.keepSingle(uri, ref, turn)
+        if (c != null && !lost) store.keepSharp(uri, m.w, m.h, m.y, m.vu, turn, c) else if (b.frames.size > 1) store.keepSingle(uri, if (m.used > 1 || m.base > 0) b.frames[m.base] else ref, turn)
         uri to store.small(uri)
       }
       main.post {
@@ -537,7 +537,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   }
   private fun preview(u: Uri, s: Shown) {
     val c = store.cutOf(u); val b = base?.takeIf { it.first == u }?.second ?: runCatching { store.sharpBase(u, 1000) }.getOrNull()?.also { base = u to it }; var at = -1f
-    while (c != null && b != null && at != wanted) { at = wanted; val pic = b.copy(Bitmap.Config.ARGB_8888, true); PORTRAIT.render(Leaf(pic), c, at); main.post { if (ui.shown === s) { s.picture = pic; redraw() } } }
+    while (c != null && b != null && at != wanted) { at = wanted; val pic = runCatching { b.copy(Bitmap.Config.ARGB_8888, true).also { PORTRAIT.render(Leaf(it), c, at) } }.onFailure { Crash.note("buram gagal dihitung", it); main.post { say("Buramnya gagal dihitung, coba lagi") } }.getOrNull() ?: break; main.post { if (ui.shown === s) { s.picture = pic; redraw() } } }
     main.post { drawing = false; if (at != wanted && ui.shown === s) { drawing = true; EDIT.execute { preview(u, s) } } }
   }
 

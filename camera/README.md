@@ -2,22 +2,22 @@
 
 App kamera Android yang berdiri sendiri, terpisah dari app oneLink. Kodenya di repo ini karena satu ekosistem. Tampilannya memakai warna dan ikon yang sama (`shared/`).
 
-## Yang sudah ada (versi 0.6)
+## Yang sudah ada (versi 0.7)
 
-- **Foto:** sekali tekan mengambil lima jepretan dari gelap ke terang, lalu digabung jadi satu. Benda yang bergerak tidak berbayang. Bisa dimatikan di Lainnya.
+- **Foto:** sekali tekan mengambil lima jepretan dari gelap ke terang, lalu digabung jadi satu. Caranya, sumbernya, dan hasil ukurnya ada di `KUALITAS.md`. Benda yang bergerak tidak berbayang. Bisa dimatikan di Lainnya.
 - **Malam:** delapan jepretan yang sama terang, digabung untuk menghapus derau. **Cahaya** menumpuk jepretan selama 5 sampai 30 detik: *Jejak* menyimpan lampu yang lewat sebagai garis, *Air halus* merata-ratakan semuanya.
-- **Potret:** orang atau bendanya dipisahkan dari latar, lalu latarnya diburamkan. Buramnya masih bisa diubah di layar hasil, untuk 30 foto terakhir.
+- **Potret:** orang, hewan, atau bendanya dipisahkan dari latar, lalu latarnya diburamkan. Buramnya masih bisa diubah di layar hasil, untuk 30 foto terakhir.
 - **Video:** 720p, 1080p, dan 4K, 24 sampai 60 fps sesuai yang dibuka HP, dengan jeda, lampu, dan penstabil sampai 1080p 30. Tahan tombol jepret di mode Foto untuk langsung merekam, geser ke gembok supaya terus. **Kunci tegak** menjaga videonya tetap vertikal walau HP diputar sampai satu putaran penuh. Pandangannya dipotong sekitar 1,7 kali, jadi lensa lebar dipakai supaya 1x tetap terasa 1x, dan kualitasnya 1080p 30. Butuh giroskop, hanya kamera belakang.
 - **Manual:** ISO, rana, fokus, warna, dan terang, dengan penggaris yang digeser. Ada histogram.
 - **Pindah mode:** geser kiri atau kanan di gambar kamera atau di bilah mode, atau ketuk namanya.
-- **Membidik:** ketuk untuk fokus, tahan untuk mengunci fokus dan terang, geser naik turun setelah mengetuk untuk mengatur terang, cubit untuk zoom. Ada timer, lampu kilat, garis bantu, dan kamera depan. Tombol volume ikut memotret. Ada pintasan untuk panel atas HP (`CameraTile.kt`).
+- **Membidik:** ketuk untuk fokus, tahan untuk mengunci fokus dan terang, geser naik turun setelah mengetuk untuk mengatur terang, cubit untuk zoom. Ada timer, lampu kilat (menyala sampai terangnya terukur, lalu memotret), garis bantu, dan kamera depan. Tombol volume ikut memotret. Ada pintasan untuk panel atas HP (`CameraTile.kt`).
 - **Telapak tangan** (Lainnya): angkat telapak yang terbuka untuk memulai hitung mundur.
 - **Cap waktu dan lokasi** (Lainnya): ditulis di pojok foto. Mati dari awalnya. Izin lokasi baru diminta saat cap lokasi dinyalakan.
 - **Hasil:** geser untuk melihat foto dan video lain, tarik ke bawah untuk kembali. Video langsung diputar, dengan jeda dan bilah waktu. Ada pembanding satu jepretan dengan gabungannya, dan cubit untuk melihat dari dekat. **Galeri** membuka fotonya di app galeri HP.
 - **Amankan:** membuat salinan untuk dibagikan. Wajah, NIK, nomor kartu, rekening, nomor HP, PIN, email, pelat nomor, dan tanggal lahir dicari dan ditutup, lalu diberi watermark. Yang ditutup diganti beberapa warna rata-rata, jadi tidak bisa ditajamkan lagi. Bagian lain ditutup dengan jari. Salinannya tanpa EXIF, foto aslinya tidak berubah.
 - **Cek kamera HP:** menampilkan yang dibuka HP untuk app lain. **Salin laporan** menyalin semuanya sebagai teks.
 
-Belum ada: scan, gaya warna, ikuti objek, rekam mundur, dan Steady. HP yang tidak membuka ISO dan rana memakai dua jepretan. RAW baru dicek, belum dipakai.
+Belum ada: scan, gaya warna, ikuti objek, rekam mundur, dan Steady. HP yang tidak membuka ISO dan rana memakai empat jepretan. RAW baru dicek, belum dipakai.
 
 Izinnya kamera, mikrofon (hanya saat video pertama), dan lokasi (hanya untuk cap lokasi). App ini tidak punya akses internet: semua pengenalan dihitung di HP. Satu pengecualian yang tidak lewat app ini: nama tempat untuk cap lokasi ditanyakan ke layanan lokasi Android (`Geocoder`). Foto masuk ke `DCIM/Camera`.
 
@@ -65,7 +65,8 @@ Semuanya model terbuka berlisensi Apache 2.0, di `app/src/main/assets/`:
 
 | Berkas | Asalnya |
 | --- | --- |
-| `orang.tflite` | MediaPipe Selfie Segmentation. Satu operasi khususnya diganti `TRANSPOSE_CONV` bawaan oleh `alat/model-potret.py`, hasilnya sama persis |
+| `utama.tflite` | U-2-Net kecil (`u2netp`), pencari benda yang menonjol. Berkas ONNX resminya diubah dengan onnx2tf, hanya keluaran pertamanya yang dipakai, lalu bobotnya dijadikan float16 oleh `alat/model-setengah.py` |
+| `orang.tflite` | Cadangan jika `utama` tidak menemukan subjek. MediaPipe Selfie Segmentation. Satu operasi khususnya diganti `TRANSPOSE_CONV` bawaan oleh `alat/model-potret.py`, hasilnya sama persis |
 | `wajah.tflite`, `telapak.tflite`, `tangan.tflite` | MediaPipe Face Detection, Palm Detection, dan Hand Landmark |
 | `teks.tflite`, `baca.tflite` | PaddleOCR PP-OCRv3, diubah dari ONNX dengan onnx2tf. Model bacanya dipangkas ke huruf Latin dan angka oleh `alat/model-pangkas.py`, dan bobot keduanya dijadikan float16 oleh `alat/model-setengah.py` |
 

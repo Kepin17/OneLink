@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CameraMetadata as M
 import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Size
@@ -19,7 +20,7 @@ data class Film(val size: Size, val fps: Int, val stable: Boolean, val level: Bo
   val name get() = if (size.height >= 2160) "4K" else "${size.height}p"
   /** H.265 untuk 4K: gambarnya sama bagus dengan berkas yang jauh lebih kecil. */
   val hevc get() = size.height >= 2160
-  val bits get() = when { hevc -> 42_000_000; size.height >= 1080 -> if (fps > 30) 24_000_000 else 16_000_000; else -> if (fps > 30) 12_000_000 else 8_000_000 }
+  val bits get() = when { hevc -> 42_000_000; size.height >= 1080 -> if (fps > 30) 28_000_000 else 20_000_000; else -> if (fps > 30) 14_000_000 else 10_000_000 }
   val megaPerMinute get() = (bits + Films.SOUND) / 8 * 60L / 1_000_000
 }
 
@@ -54,13 +55,20 @@ class Films(l: Lens) {
 
 /** Satu perekam: gambar dari kamera lewat surface, suara dari mikrofon. */
 object Tape {
+  /** Profil High memadatkan lebih rapi pada ukuran berkas yang sama. HP yang menolaknya kembali ke pilihan bawaannya. */
+  @Volatile private var high = true
   fun make(c: Context, film: Film, surface: Surface, sound: Boolean, turned: Int, to: (MediaRecorder) -> Unit): MediaRecorder {
+    if (high && !film.hevc) runCatching { return build(c, film, surface, sound, turned, true, to) }.onFailure { Crash.note("profil High ditolak", it); high = false }
+    return build(c, film, surface, sound, turned, false, to)
+  }
+  private fun build(c: Context, film: Film, surface: Surface, sound: Boolean, turned: Int, high: Boolean, to: (MediaRecorder) -> Unit): MediaRecorder {
     @Suppress("DEPRECATION") val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(c) else MediaRecorder()
     try {
       if (sound) r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
       r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); to(r)
       r.setVideoEncodingBitRate(film.bits); r.setVideoFrameRate(film.fps); r.setVideoSize(film.size.width, film.size.height)
       r.setVideoEncoder(if (film.hevc) MediaRecorder.VideoEncoder.HEVC else MediaRecorder.VideoEncoder.H264)
+      if (high) r.setVideoEncodingProfileLevel(MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, if (film.fps > 30 && film.size.height >= 1080) MediaCodecInfo.CodecProfileLevel.AVCLevel42 else MediaCodecInfo.CodecProfileLevel.AVCLevel41)
       if (sound) { r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.setAudioEncodingBitRate(Films.SOUND); r.setAudioSamplingRate(48_000); r.setAudioChannels(2) }
       r.setOrientationHint(turned); r.setInputSurface(surface); r.prepare(); return r
     } catch (e: Exception) { r.release(); throw e }

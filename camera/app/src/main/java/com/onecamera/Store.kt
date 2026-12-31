@@ -72,7 +72,7 @@ class Store(private val context: Context) {
   fun keepSharp(uri: Uri, w: Int, h: Int, y: ByteArray, vu: ByteArray, turned: Int, cut: Cut) = runCatching {
     val id = ContentUris.parseId(uri); val f = singleOf(id); jpeg(w, h, y, vu, 93, f); point(f, turned); File(folder, "$id.cut").writeBytes(ByteArray(cut.v.size) { (cut.v[it] * 255).roundToInt().toByte() }); tidy()
   }
-  fun cutOf(uri: Uri): Cut? = File(folder, "${ContentUris.parseId(uri)}.cut").takeIf { it.isFile && singleOf(ContentUris.parseId(uri)).isFile }?.readBytes()?.takeIf { it.size == Cut.N * Cut.N }?.let { b -> Cut(FloatArray(b.size) { (b[it].toInt() and 255) / 255f }) }
+  fun cutOf(uri: Uri): Cut? = File(folder, "${ContentUris.parseId(uri)}.cut").takeIf { it.isFile && singleOf(ContentUris.parseId(uri)).isFile }?.readBytes()?.let { Cut.of(it) }
   fun sharpBase(uri: Uri, side: Int): Bitmap = whole(ImageDecoder.createSource(singleOf(ContentUris.parseId(uri))), side)
   private fun tidy() { val old = folder.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.lastModified() }?.drop(30) ?: return; for (f in old) { f.delete(); File(folder, f.name.removeSuffix(".jpg") + ".cut").delete() } }
 

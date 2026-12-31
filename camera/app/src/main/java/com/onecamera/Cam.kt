@@ -47,8 +47,8 @@ class Wish {
 /** Data satu foto untuk EXIF dan rincian. */
 class Meta(val iso: Int, val timeNs: Long, val aperture: Float, val focal: Float, val flash: Boolean)
 
-/** Rentetan yang sudah selesai: jepretan urut terang, dan data dari jepretan acuannya. */
-class Burst(val frames: List<Frame>, val meta: Meta, val lens: Lens)
+/** Rentetan yang sudah selesai: jepretan urut terang, dan data dari jepretan acuannya. plain: kameranya tidak ikut mempertajam. */
+class Burst(val frames: List<Frame>, val meta: Meta, val lens: Lens, val plain: Boolean = false)
 
 /**
  * Camera2: pratinjau dan jepretan YUV ukuran penuh dalam satu sesi, jadi tidak ada jeda saat tombol ditekan.
@@ -155,7 +155,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     val size = l.stills[step]; Crash.note("susun, pratinjau $shownSize, foto $size"); wiring = true
     fun smaller(why: String) { wiring = false; if (mine != generation) return; if (shownTurn != turn) return wire(mine); if (step + 1 < l.stills.size) { step++; wire(mine, true) } else lost(mine, why) }
     runCatching {
-      reader?.close(); val r = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, if (l.bracket) 6 else 3).also { reader = it }
+      reader?.close(); val r = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 6).also { reader = it }
       r.setOnImageAvailableListener({ image(it) }, back)
       d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(to), OutputConfiguration(r.surface)), { back.post(it) }, object : CameraCaptureSession.StateCallback() {
         override fun onConfigured(s: CameraCaptureSession) { if (mine != generation || device !== d || shownTurn != turn) { wiring = false; if (device === d) wire(mine); return }; wiring = false; session = s; fresh = true; Crash.note("kamera siap"); send(); tell(mine) { open = true; listener.ready(l) } }
@@ -166,7 +166,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
 
   /** Video: bidikan dan perekam dalam satu sesi, tanpa jepretan ukuran penuh. */
   private fun wireFilm(d: CameraDevice, to: Surface, l: Lens, f: Film, mine: Int, turn: Int) {
-    loose(); val eye = if (f.level) { runCatching { Rig(context, l.films.round!!, l.sensor, ::lag) { e -> work { tilted(mine, e) } } }.onFailure { tilted(mine, it) }.getOrNull()?.also { rig = it } ?: return } else null
+    loose(); val eye = if (f.level) { runCatching { Rig(context, l.films.round!!, l.sensor, ::lag, { metered()?.first ?: 100 }) { e -> work { tilted(mine, e) } } }.onFailure { tilted(mine, it) }.getOrNull()?.also { rig = it } ?: return } else null
     Crash.note("susun video ${f.name} ${f.fps}, stabil ${f.stable}, kunci ${if (f.level) "${l.films.round}" else "mati"}, pratinjau $shownSize"); wiring = true
     runCatching {
       val into = Tape.surface(context, f); filmSurface = into
@@ -296,7 +296,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
 
   // ---------- Memotret ----------
 
-  private inner class Job(val total: Int, val evs: List<Float>) {
+  private inner class Job(val total: Int, val evs: List<Float>, val plain: Boolean) {
     val images = HashMap<Long, Frame>(); val results = ArrayList<Pair<Int, TotalCaptureResult>>(); var lost = 0
     val late = Runnable { finish(true) }
   }
@@ -308,24 +308,29 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   }
 
   private fun shoot(l: Lens, s: CameraCaptureSession, night: Boolean, stack: Boolean) {
-    val dark = seen?.get(CaptureResult.CONTROL_AE_STATE) == M.CONTROL_AE_STATE_FLASH_REQUIRED
-    if (l.flash && now.iso == null && (now.flash == Flash.ON || now.flash == Flash.AUTO && dark)) return withFlash(l, s)
+    // Tidak semua HP melaporkan perlu kilat, jadi terangnya juga dihitung sendiri: setara ISO 800 di 1/30 detik atau lebih gelap
+    val dark = seen?.get(CaptureResult.CONTROL_AE_STATE) == M.CONTROL_AE_STATE_FLASH_REQUIRED || metered()?.let { it.first.toDouble() * it.second > 800.0 * 1e9 / 30 } == true
+    if (l.flash && now.iso == null && (now.flash == Flash.ON || now.flash == Flash.AUTO && dark)) return withFlash(l, s, stack)
     val auto = metered()
     if (now.iso == null && l.bracket && auto != null && (night || stack)) {
       val light = auto.first.toDouble() * auto.second
       val plan = if (night) Bracket.night(light, l.iso!!, l.time!!, l.boost) else Bracket.photo(light, l.iso!!, l.time!!, l.boost)
       burst(s, plan.map { it.ev }, plan.map { shot ->
-        request(STILL).apply {
+        raw(l, request(STILL)).apply {
           set(R.CONTROL_AE_MODE, M.CONTROL_AE_MODE_OFF); set(R.SENSOR_SENSITIVITY, shot.iso); set(R.SENSOR_EXPOSURE_TIME, shot.timeNs); set(R.SENSOR_FRAME_DURATION, shot.timeNs)
           if (l.boost > 100) set(R.CONTROL_POST_RAW_SENSITIVITY_BOOST, shot.boost)
           set(R.CONTROL_AWB_LOCK, true)
         }
       }, night)
-    } else if (now.iso == null && stack && !l.bracket && l.evStep > 0 && l.evRange.first * l.evStep <= -1.5f) pair(s, l)
+    } else if (now.iso == null && night && !l.bracket) burst(s, List(Bracket.NIGHT) { 0f }, List(Bracket.NIGHT) { raw(l, request(STILL)).apply { set(R.CONTROL_AE_LOCK, true); set(R.CONTROL_AWB_LOCK, true) } }, true) // terangnya diatur HP, tetapi tetap bisa dirata-rata
+    else if (now.iso == null && stack && !l.bracket && l.evStep > 0 && l.evRange.first * l.evStep <= -1.5f) pair(s, l)
     else burst(s, listOf(0f), listOf(request(STILL)), false)
   }
 
-  private fun begin(evs: List<Float>, millis: Long): Job { val j = Job(evs.size, evs); job = j; back.postDelayed(j.late, millis); return j }
+  /** Untuk jepretan yang akan digabung: HP tidak perlu menghaluskan dan mempertajam lebih dulu. */
+  private fun raw(l: Lens, b: R.Builder) = b.apply { l.calm?.let { set(R.NOISE_REDUCTION_MODE, it) }; if (l.plain) set(R.EDGE_MODE, M.EDGE_MODE_OFF) }
+
+  private fun begin(evs: List<Float>, millis: Long): Job { val j = Job(evs.size, evs, evs.size > 1 && lens?.plain == true); job = j; back.postDelayed(j.late, millis); return j }
 
   private fun burst(s: CameraCaptureSession, evs: List<Float>, requests: List<R.Builder>, night: Boolean) {
     val long = requests.sumOf { (it.get(R.SENSOR_EXPOSURE_TIME) ?: 100_000_000L) / 1_000_000 }
@@ -335,37 +340,41 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
   private fun ready(b: R.Builder, tag: Int): R = b.apply { addTarget(reader!!.surface); setTag(tag); set(R.JPEG_QUALITY, 95.toByte()) }.build()
   private fun broken(j: Job, e: Throwable? = null) { Crash.note("rentetan gagal", e); if (job === j) { job = null; back.removeCallbacks(j.late); send(); main.post { busy = false; listener.burstFailed("Fotonya gagal diambil, coba lagi.") } } }
 
-  /** HP tanpa kendali ISO dan rana: satu foto biasa, lalu satu yang digelapkan lewat kompensasi setelah terangnya tenang. */
+  /** HP tanpa kendali ISO dan rana: tiga foto biasa, lalu satu yang digelapkan lewat kompensasi setelah terangnya tenang. */
   private fun pair(s: CameraCaptureSession, l: Lens) {
-    val j = begin(listOf(0f, -2f), 6000)
-    runCatching { s.capture(ready(request(STILL), 0), taken(j), back) }.onFailure { return broken(j) }
-    val dark = now.ev - 2f; val want = (dark / l.evStep).roundToInt().coerceIn(l.evRange); var frames = 0; var sent = false
+    val drop = maxOf(-3f, l.evRange.first * l.evStep); val j = begin(listOf(0f, 0f, 0f, drop), 6000)
+    runCatching { s.captureBurst(List(3) { ready(raw(l, request(STILL)), it) }, taken(j), back) }.onFailure { return broken(j) }
+    val dark = now.ev + drop; val want = (dark / l.evStep).roundToInt().coerceIn(l.evRange); var frames = 0; var sent = false
     runCatching {
       s.setRepeatingRequest(request(PREVIEW, dark).build(), object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(cs: CameraCaptureSession, r: R, t: TotalCaptureResult) {
           frames++
           val calm = t.get(CaptureResult.CONTROL_AE_STATE).let { it == M.CONTROL_AE_STATE_CONVERGED || it == M.CONTROL_AE_STATE_FLASH_REQUIRED } && t.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION) == want && frames > 4
-          if (!sent && (calm || frames > 24)) { sent = true; if (job === j && session === s) runCatching { s.capture(ready(request(STILL, dark), 1), taken(j), back) }.onFailure { broken(j) } }
+          if (!sent && (calm || frames > 24)) { sent = true; if (job === j && session === s) runCatching { s.capture(ready(raw(l, request(STILL, dark)), 3), taken(j), back) }.onFailure { broken(j) } }
         }
       }, back)
     }.onFailure { broken(j) }
   }
 
-  /** Lampu kilat: HP mengukur terang dengan kilat awal dulu, baru memotret satu kali. */
-  private fun withFlash(l: Lens, s: CameraCaptureSession) {
-    val j = begin(listOf(0f), 6000); var phase = 0; var frames = 0
-    fun flashing(t: Int) = request(t).apply { set(R.CONTROL_AE_MODE, M.CONTROL_AE_MODE_ON_ALWAYS_FLASH); set(R.CONTROL_AE_LOCK, false) }
-    val look = object : CameraCaptureSession.CaptureCallback() {
-      override fun onCaptureCompleted(cs: CameraCaptureSession, r: R, t: TotalCaptureResult) {
-        frames++; val ae = t.get(CaptureResult.CONTROL_AE_STATE)
-        if (phase == 0 && (ae == M.CONTROL_AE_STATE_PRECAPTURE || frames > 12)) phase = 1
-        else if (phase == 1 && (ae != M.CONTROL_AE_STATE_PRECAPTURE || frames > 90)) { phase = 2; if (job === j && session === s) runCatching { s.capture(ready(flashing(STILL), 0), taken(j), back) }.onFailure { broken(j) } }
-      }
-    }
+  /**
+   * Lampu kilat. Lampunya dinyalakan terus sampai HP selesai mengukur terangnya, baru difoto, lalu dimatikan lagi. Kilat sekejap
+   * dari Camera2 (AE_MODE_ON_ALWAYS_FLASH) tidak bisa diandalkan di sebagian HP, termasuk A56 yang dipakai mencoba.
+   */
+  private fun withFlash(l: Lens, s: CameraCaptureSession, stack: Boolean) {
+    val n = if (stack) 3 else 1; val j = begin(List(n) { 0f }, 7000); var frames = 0; var lit = 0; var sent = false
+    fun shining(b: R.Builder) = b.apply { set(R.CONTROL_AE_MODE, M.CONTROL_AE_MODE_ON); set(R.CONTROL_AE_LOCK, false); set(R.FLASH_MODE, M.FLASH_MODE_TORCH) }
     runCatching {
-      s.setRepeatingRequest(flashing(PREVIEW).build(), look, back)
-      s.capture(flashing(PREVIEW).apply { set(R.CONTROL_AE_PRECAPTURE_TRIGGER, M.CONTROL_AE_PRECAPTURE_TRIGGER_START) }.build(), look, back)
-    }.onFailure { broken(j) }
+      s.setRepeatingRequest(shining(request(PREVIEW)).build(), object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(cs: CameraCaptureSession, r: R, t: TotalCaptureResult) {
+          if (sent) return; frames++; if (t.get(CaptureResult.FLASH_STATE) == M.FLASH_STATE_FIRED) lit++
+          // Lampunya butuh beberapa gambar sampai terangnya terbaca, dan sesudah itu HP masih menyesuaikan
+          val calm = t.get(CaptureResult.CONTROL_AE_STATE).let { it == M.CONTROL_AE_STATE_CONVERGED || it == M.CONTROL_AE_STATE_FLASH_REQUIRED || it == M.CONTROL_AE_STATE_LOCKED }
+          if (!(calm && (lit >= 8 || frames >= 20)) && frames < 45) return
+          sent = true; Crash.note("lampu kilat: menyala di $lit dari $frames gambar, terang ${t.get(CaptureResult.CONTROL_AE_STATE)}")
+          if (job === j && session === s) runCatching { s.captureBurst(List(n) { ready(shining(if (n > 1) raw(l, request(STILL)) else request(STILL)).apply { set(R.CONTROL_AE_LOCK, true); set(R.CONTROL_AWB_LOCK, true) }, it) }, taken(j), back) }.onFailure { broken(j, it) }
+        }
+      }, back)
+    }.onFailure { broken(j, it) }
   }
 
   private fun taken(j: Job) = object : CameraCaptureSession.CaptureCallback() {
@@ -445,7 +454,7 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
     if (got.isEmpty() || l == null) { main.post { busy = false; listener.burstFailed("Fotonya gagal diambil, coba lagi.") }; return }
     val sorted = got.sortedBy { j.evs[it.first] }; val ref = sorted.minBy { kotlin.math.abs(j.evs[it.first]) }.second
     val meta = Meta((ref.get(CaptureResult.SENSOR_SENSITIVITY) ?: 0) * (ref.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST) ?: 100) / 100, ref.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0, ref.get(CaptureResult.LENS_APERTURE) ?: 0f, ref.get(CaptureResult.LENS_FOCAL_LENGTH) ?: 0f, ref.get(CaptureResult.FLASH_STATE) == M.FLASH_STATE_FIRED)
-    val b = Burst(sorted.map { (tag, _, f) -> Frame(f.w, f.h, f.y, f.vu, j.evs[tag]) }, meta, l)
+    val b = Burst(sorted.map { (tag, _, f) -> Frame(f.w, f.h, f.y, f.vu, j.evs[tag]) }, meta, l, j.plain)
     main.post { busy = false; listener.burst(b) }
   }
 

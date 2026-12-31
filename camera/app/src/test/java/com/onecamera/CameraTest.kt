@@ -143,11 +143,25 @@ fun main() {
   check("benda bergerak tidak berbayang (${balls.joinToString { "${red(it.toInt())}" }})", red(300) > 40 && listOf(180, 240, 360, 420).all { red(it) < 14 })
 
   val dark = List(8) { i -> shoot(0f, (i * 7 % 11) - 5, (i * 5 % 9) - 4, 300.0, 0.02, 50 + i).let { f -> Frame(f.w, f.h, f.y, f.vu, 0f) } }
-  val n = merge.merge(dark, night = true); val ref = dark[0]; val still = shoot(0f, -5, -4, 300.0, 1e-9, 1)
+  val n = merge.merge(dark, night = true); val ref = dark[n.base]; val still = shoot(0f, (n.base * 7 % 11) - 5, (n.base * 5 % 9) - 4, 300.0, 1e-9, 1)
   val a = rough(ref.y, still.y, 24..360, 300..500); val b = rough(n.y, still.y, 24..360, 300..500)
   check("malam: derau turun jauh (${"%.0f%%".format(a)} ke ${"%.0f%%".format(b)})", b < a * 0.6)
+  // Satu jepretan tajam di antara yang kabur: itu yang jadi acuannya
+  fun smear(f: Frame, r: Int) = Frame(f.w, f.h, ByteArray(f.y.size) { o -> val x = o % W; var s = 0; for (d in -r..r) s += f.y.u(o - x + (x + d).coerceIn(0, W - 1)); (s / (2 * r + 1)).toByte() }, f.vu, 0f)
+  check("acuan malam dipilih yang paling tajam", merge.merge(List(5) { i -> shoot(0f, i, -i, 300.0, 0.01, 70 + i).let { if (i == 3) it else smear(it, 3) } }, night = true).base == 3)
   check("satu foto disimpan apa adanya", merge.merge(listOf(one)).let { it.y.contentEquals(one.y) && it.used == 1 })
   merge.close()
+
+  // ---------- Potret ----------
+  // Latar terang yang lebar di kiri lalu subjek yang penuh di kanan: di 0.6 pembaginya jadi nol dan app berhenti
+  val pw = 1000; val ph = 700; val cut = Cut(FloatArray(Cut.N * Cut.N) { i -> ((i % Cut.N) / Cut.N.toFloat() * 6 - 2.5f).coerceIn(0f, 1f) }); val portrait = Portrait(4); var broken = 0; var moved = 0
+  for (k in listOf(2, 5, 12, 30, 60, 100)) {
+    val px = IntArray(pw * ph) { i -> val x = i % pw; val v = if (x < 450) 250 - (i * 31 % 6) else (i * 7919L % 256).toInt(); (255 shl 24) or (v shl 16) or (v shl 8) or v }; val before2 = px.clone()
+    runCatching { portrait.render(object : Sheet { override val w = pw; override val h = ph; override fun read(y: Int, rows: Int, into: IntArray) { System.arraycopy(px, y * pw, into, 0, rows * pw) }; override fun write(y: Int, rows: Int, from: IntArray) { System.arraycopy(from, 0, px, y * pw, rows * pw) } }, cut, k / 100f) }.onFailure { broken++ }
+    for (y in 0 until ph step 50) for (x in 750 until pw step 7) if (px[y * pw + x] != before2[y * pw + x]) moved++
+  }
+  portrait.close(); check("buram tidak pernah gagal, dari 2% sampai 100%", broken == 0); check("subjeknya tetap persis sama", moved == 0)
+  check("batas potret dari versi lama tetap terbaca", Cut.of(ByteArray(256 * 256) { if (it % 256 < 128) 0 else 255.toByte() })!!.let { abs(it.share - 0.5f) < 0.01f } && Cut.of(ByteArray(7)) == null)
 
   println(if (failed == 0) "Semua tes lulus" else "$failed tes gagal"); exitProcess(if (failed == 0) 0 else 1)
 }

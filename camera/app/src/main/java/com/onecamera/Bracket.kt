@@ -8,8 +8,8 @@ data class Shot(val ev: Float, val iso: Int, val boost: Int, val timeNs: Long)
 
 /** Menghitung ISO dan rana untuk tiap jepretan. Tanpa kelas Android, jadi bisa dites di laptop. */
 object Bracket {
-  /** Lima terang untuk mode Foto, dari gelap ke terang. */
-  val PHOTO = floatArrayOf(-2f, -1f, 0f, 1f, 2f)
+  /** Lima terang untuk mode Foto, dari gelap ke terang. Yang paling gelap -3, supaya langit mendung masih punya isi. */
+  val PHOTO = floatArrayOf(-3f, -1.5f, 0f, 1f, 2f)
   const val NIGHT = 8
   private const val STEADY = 1e9 / 60 // rana yang masih aman dari goyangan tangan
   private const val KNEE = 400.0      // sampai ISO ini rana tidak perlu diperlambat

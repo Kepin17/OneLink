@@ -72,9 +72,10 @@ class Ui {
   /** Jumlah jepretan sekali tekan, sama dengan jumlah ruas di cincin tombol. */
   val shots: Int get() = when {
     mode == Mode.VIDEO || mode == Mode.NIGHT && trail > 0 -> 1
-    mode == Mode.MANUAL || flash == Flash.ON && hasFlash -> 1
-    ability?.bracket == false -> if (stack && !front) 2 else 1
+    mode == Mode.MANUAL -> 1
+    flash == Flash.ON && hasFlash -> if (stack) 3 else 1
     mode == Mode.NIGHT -> Bracket.NIGHT
+    ability?.bracket == false -> if (stack && !front) 4 else 1
     front || !stack -> 1
     else -> 5
   }

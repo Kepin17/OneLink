@@ -29,6 +29,9 @@ class Lens(val id: String, val c: C, val wide: String?) {
   val sensor: Int = c.get(C.SENSOR_ORIENTATION) ?: 90
   val front get() = c.get(C.LENS_FACING) == M.LENS_FACING_FRONT
   val white: Set<Int> = c.get(C.CONTROL_AWB_AVAILABLE_MODES)?.toSet() ?: emptySet()
+  /** Penghalus derau dan penajam bawaan yang paling ringan. Penggabungnya mengerjakan keduanya sendiri setelah jepretannya jadi satu, dan hasilnya lebih alami. */
+  val calm: Int? = c.get(C.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.let { all -> listOf(M.NOISE_REDUCTION_MODE_MINIMAL, M.NOISE_REDUCTION_MODE_FAST).firstOrNull { it in all } }
+  val plain: Boolean = c.get(C.EDGE_AVAILABLE_EDGE_MODES)?.contains(M.EDGE_MODE_OFF) == true
   val focus: Set<Int> = c.get(C.CONTROL_AF_AVAILABLE_MODES)?.toSet() ?: emptySet()
   // Bukan toFloat(): Rational punya metode tersembunyi dengan nama itu, dan Android melarang app memanggilnya
   val evStep = c.get(C.CONTROL_AE_COMPENSATION_STEP)?.let { if (it.denominator == 0) 0f else it.numerator * 1f / it.denominator } ?: 0f
@@ -106,6 +109,7 @@ object Probe {
       appendLine("  YUV terbesar: ${l.sizes(ImageFormat.YUV_420_888).maxByOrNull { it.width * it.height }}; JPEG terbesar: ${l.sizes(ImageFormat.JPEG).maxByOrNull { it.width * it.height }}; Ultra HDR: ${Build.VERSION.SDK_INT >= 34 && l.sizes(ImageFormat.JPEG_R).isNotEmpty()}")
       appendLine("  terang: ${names("CONTROL_AE_MODE_", c.get(C.CONTROL_AE_AVAILABLE_MODES)?.toList() ?: emptyList())}, ${l.evRange} kali ${l.evStep}")
       appendLine("  fokus: ${names("CONTROL_AF_MODE_", l.focus)}; warna: ${names("CONTROL_AWB_MODE_", l.white)}; tonemap: ${names("TONEMAP_MODE_", c.get(C.TONEMAP_AVAILABLE_TONE_MAP_MODES)?.toList() ?: emptyList())}")
+      appendLine("  derau: ${names("NOISE_REDUCTION_MODE_", c.get(C.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.toList() ?: emptyList())}; penajam: ${names("EDGE_MODE_", c.get(C.EDGE_AVAILABLE_EDGE_MODES)?.toList() ?: emptyList())}")
       appendLine("  fps: ${c.get(C.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.joinToString()}")
       appendLine("  stabil video: ${names("CONTROL_VIDEO_STABILIZATION_MODE_", c.get(C.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)?.toList() ?: emptyList())}; OIS: ${names("LENS_OPTICAL_STABILIZATION_MODE_", c.get(C.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.toList() ?: emptyList())}")
       val map = c.get(C.SCALER_STREAM_CONFIGURATION_MAP)

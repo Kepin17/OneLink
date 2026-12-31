@@ -46,6 +46,10 @@ class Level(private val w: Int, private val h: Int) {
   /** Dari arah kamera bayangan ke arah kamera asli, per baris. */
   val m = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
 
+  /** Dari arah kamera bayangan sekarang ke arah kamera bayangan di gambar sebelumnya, per baris. Dipakai untuk menumpuk gambar yang berurutan. */
+  val drift = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+  private var axes = arrayOf(V(1f, 0f, 0f), V(0f, 1f, 0f), V(0f, 0f, 1f)); private var past = axes
+
   /** Menghitung m untuk gambar yang diambil pada waktu t. */
   @Synchronized fun aim(t: Long) {
     if (n == 0) return
@@ -58,6 +62,7 @@ class Level(private val w: Int, private val h: Int) {
     // Sudah terlalu jauh dari arah aslinya: ditarik secukupnya sampai semua sudutnya masih ada gambarnya
     var f = ahead!!; build(f, a, b, c, dt)
     if (!fits()) { var lo = 0f; var hi = 1f; repeat(7) { val mid = (lo + hi) / 2; build((f * (1 - mid) + now * mid).unit(), a, b, c, 0f); if (fits()) hi = mid else lo = mid }; f = (f * (1 - hi) + now * hi).unit(); build(f, a, b, c, 0f); ahead = f }
+    for (i in 0..2) for (j in 0..2) drift[i * 3 + j] = past[i] dot axes[j]; past = axes
   }
 
   private fun build(f: V, a: V, b: V, c: V, dt: Float) {
@@ -65,8 +70,8 @@ class Level(private val w: Int, private val h: Int) {
     val g = V(0f, 0f, 1f) - f * f.z; val size = g.size; val sure = ((size - 0.15f) / 0.3f).coerceIn(0f, 1f); val held = (up - f * (up dot f)).unit()
     val u = if (sure >= 1f) g * (1 / size) else { val r = 1 - exp(-dt / 0.3f); (held * (1 - sure * r) + g * (sure * r / size.coerceAtLeast(0.01f))).unit() }
     if (dt > 0 || sure >= 1f) up = u
-    val r = f cross u; val back = f * -1f; val axes = arrayOf(a, b, c)
-    for (i in 0..2) { m[i * 3] = axes[i] dot r; m[i * 3 + 1] = axes[i] dot u; m[i * 3 + 2] = axes[i] dot back }
+    val r = f cross u; val back = f * -1f; val real = arrayOf(a, b, c); axes = arrayOf(r, u, back)
+    for (i in 0..2) { m[i * 3] = real[i] dot r; m[i * 3 + 1] = real[i] dot u; m[i * 3 + 2] = real[i] dot back }
   }
   private fun fits(): Boolean { val x = short / 2; val y = long / 2; for (i in 0..3) { val p = seen(if (i % 2 == 0) x else -x, if (i < 2) y else -y) ?: return false; if (abs(p[0]) > w / 2f || abs(p[1]) > h / 2f) return false }; return true }
 
