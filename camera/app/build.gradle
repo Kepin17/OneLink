@@ -1,0 +1,44 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+// One Camera. Tanpa pustaka tambahan: kamera lewat Camera2, layarnya digambar sendiri (Pen.kt), jadi APK-nya kecil.
+android {
+    testBuildType "release" // cekKamera memakai susunan yang sama dengan APK
+
+    namespace "com.onecamera"
+    compileSdk 37
+    buildToolsVersion "37.0.0"
+    defaultConfig {
+        applicationId "com.onecamera"
+        minSdkVersion 30
+        targetSdkVersion 36
+        versionCode 1
+        versionName "0.1"
+    }
+    signingConfigs {
+        // Kunci yang sama dengan app oneLink, supaya nanti kedua app boleh saling mempercayai
+        debug {
+            storeFile file("../../mobile/android/app/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+        release { signingConfig signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+// Tes penggabung foto, hitungan ISO dan rana, dan arah foto, tanpa HP dan tanpa JUnit: ./gradlew :app:cekKamera
+tasks.register("cekKamera", JavaExec) {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass = "com.onecamera.CameraTestKt"
+    classpath = files(layout.buildDirectory.dir("tmp/kotlin-classes/releaseUnitTest"), layout.buildDirectory.dir("tmp/kotlin-classes/release"),
+        provider { configurations.releaseUnitTestRuntimeClasspath.incoming.artifactView { attributes { attribute(Attribute.of("artifactType", String), "jar") }; lenient(true) }.files })
+}

@@ -1,0 +1,104 @@
+package com.onecamera
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+import kotlin.system.exitProcess
+
+// Tes tanpa HP dan tanpa JUnit: ./gradlew :app:cekKamera
+private var failed = 0
+private fun check(what: String, ok: Boolean) { println("${if (ok) "lulus" else "GAGAL"}  $what"); if (!ok) failed++ }
+
+private const val W = 768; private const val H = 576
+
+/** Pemandangan buatan: ruang gelap, jendela terang, dan pola halus. ball: benda merah yang berpindah. */
+private fun scene(x: Double, y: Double, ball: Double?): DoubleArray {
+  val window = x > 470 && y < 260
+  var v = if (window) 1.1 + 0.9 * (1 - y / 260) + 0.25 * sin(x / 9) else 0.05 + 0.12 * (y / H) + 0.05 * sin(x / 5.0) * cos(y / 7.0) * (if (x < 380) 1 else 0) + 0.03 * sin(x / 31 + y / 47)
+  v = v.coerceAtLeast(0.004)
+  if (ball != null && hypot(x - ball, y - 540) < 24) return doubleArrayOf(0.30, 0.03, 0.03)
+  return if (window) doubleArrayOf(v * 0.8, v * 0.95, v * 1.1) else doubleArrayOf(v * 1.05, v, v * 0.85)
+}
+
+private fun shoot(ev: Float, dx: Int, dy: Int, ball: Double?, noise: Double, seed: Int): Frame {
+  val r = Random(seed); val rgb = DoubleArray(3); val y = ByteArray(W * H); val vu = ByteArray(W * H / 2); val cr = DoubleArray(W * H / 4); val cb = DoubleArray(W * H / 4)
+  fun gauss() = (r.nextDouble() + r.nextDouble() + r.nextDouble() + r.nextDouble() - 2) * 1.73
+  for (j in 0 until H) for (i in 0 until W) {
+    val c = scene((i - dx).toDouble(), (j - dy).toDouble(), ball); for (k in 0..2) { val v = c[k] * 2.0.pow(ev.toDouble()); rgb[k] = (v + gauss() * kotlin.math.sqrt(v * noise + noise * noise)).coerceIn(0.0, 1.0).pow(1 / 2.2) * 255 }
+    val l = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]; y[j * W + i] = l.roundToInt().coerceIn(0, 255).toByte()
+    val q = j / 2 * (W / 2) + i / 2; cr[q] += (rgb[0] - l) * 0.713 / 4; cb[q] += (rgb[2] - l) * 0.564 / 4
+  }
+  for (q in cr.indices) { vu[q * 2] = (cr[q] + 128).roundToInt().coerceIn(0, 255).toByte(); vu[q * 2 + 1] = (cb[q] + 128).roundToInt().coerceIn(0, 255).toByte() }
+  return Frame(W, H, y, vu, ev)
+}
+
+private fun ByteArray.u(i: Int) = this[i].toInt() and 255
+/** Derau dibanding pola aslinya, dalam persen. Dihitung per petak dan tidak terpengaruh terang atau kontras, jadi foto yang diangkat terangnya tetap bisa dibandingkan. */
+private fun rough(a: ByteArray, clean: ByteArray, x: IntRange, y: IntRange): Double {
+  var sum = 0.0; var c = 0
+  for (y0 in y step 16) for (x0 in x step 16) {
+    var sa = 0.0; var sb = 0.0; var aa = 0.0; var bb = 0.0; var ab = 0.0; val n = 256.0
+    for (j in y0 until y0 + 16) for (i in x0 until x0 + 16) { val u = a.u(j * W + i).toDouble(); val v = clean.u(j * W + i).toDouble(); sa += u; sb += v; aa += u * u; bb += v * v; ab += u * v }
+    val r = ((ab - sa * sb / n) / kotlin.math.sqrt((aa - sa * sa / n) * (bb - sb * sb / n))).coerceIn(0.05, 0.99999)
+    sum += kotlin.math.sqrt(1 - r * r) / r; c++
+  }
+  return sum / c * 100
+}
+
+fun main() {
+  // ---------- ISO dan rana ----------
+  val iso = 50..3200; val time = 60_000L..500_000_000L
+  val day = Bracket.photo(50.0 * 1e9 / 500, iso, time); val total = { s: Shot -> s.iso.toDouble() * s.timeNs * s.boost / 100 }
+  check("lima jepretan, dari gelap ke terang", day.size == 5 && day.zipWithNext().all { (a, b) -> total(b) > total(a) * 1.8 })
+  check("siang: ISO paling rendah dan rana singkat", day.all { it.iso <= 60 && it.timeNs <= 1e9 / 60 })
+  val dim = Bracket.photo(1600.0 * 1e9 / 30, iso, time)
+  check("ruang gelap: rana tidak lebih lama dari 1/12 detik", dim.all { it.timeNs <= 83_400_000 } && dim.all { it.iso in iso })
+  check("jepretan tengah sama terang dengan ukuran HP", abs(total(dim[2]) / (1600.0 * 1e9 / 30) - 1) < 0.03)
+  val night = Bracket.night(3200.0 * 1e9 / 15, iso, time); check("malam: ${Bracket.NIGHT} jepretan yang sama", night.size == Bracket.NIGHT && night.distinct().size == 1 && night[0].timeNs <= 200_000_000)
+  check("penguat dipakai saat ISO sensor habis", Bracket.shot(800.0 * 1e9 / 12, 2f, 50..800, time, 83_000_000, 400).let { it.boost > 100 && it.iso == 800 })
+
+  // ---------- Arah ----------
+  check("titik ketuk ke sensor, kamera belakang", Turn.toSensor(0.2f, 0.3f, 90, false).let { abs(it.first - 0.3f) < 1e-5 && abs(it.second - 0.8f) < 1e-5 })
+  check("titik ketuk ke sensor, kamera depan", Turn.toSensor(0.2f, 0.3f, 270, true).let { abs(it.first - 0.7f) < 1e-5 && abs(it.second - 0.8f) < 1e-5 })
+  check("foto tegak di semua pegangan", listOf(0 to 90, 90 to 180, 180 to 270, 270 to 0).all { (h, w) -> Turn.upright(90, h, false) == w } && Turn.upright(270, 90, true) == 180)
+  val my = ByteArray(16) { it.toByte() }; val mv = ByteArray(8) { it.toByte() }
+  Turn.mirror(4, 4, my, mv, 0); check("cermin, foto tegak: kolom ditukar, pasangan warna tetap utuh", my.take(4) == listOf<Byte>(3, 2, 1, 0) && mv.take(4) == listOf<Byte>(2, 3, 0, 1))
+  Turn.mirror(4, 4, my, mv, 0); Turn.mirror(4, 4, my, mv, 90); check("cermin, foto miring: baris ditukar", my.take(4) == listOf<Byte>(12, 13, 14, 15) && mv.take(4) == listOf<Byte>(4, 5, 6, 7))
+
+  // ---------- Nilai di penggaris ----------
+  check("rana dari 1/8000 sampai 1/2 detik", Values.time(100_000L..500_000_000L).let { it.first() == 8000 && it.last() == 2 })
+  check("fokus tidak lebih dekat dari kemampuan lensa", Values.far(10f).last() == 10 && Values.far(3f).last() == 50)
+  check("tulisan terang", Values.evLabel(-0.5f) == "-0,5" && Values.evLabel(1f) == "+1" && Values.evLabel(0f) == "0")
+  check("tulisan rana", Values.exposure(16_666_667) == "1/60 dtk" && Values.exposure(500_000_000) == "0,5 dtk")
+  check("catatan foto terbaca lagi", Note.read(Note(4, 5, 1830).toString())!!.let { it.used == 4 && it.total == 5 && it.millis == 1830L } && Note.read("lain") == null)
+
+  // ---------- Penggabung ----------
+  val merge = Merge(4); val clean = shoot(0f, 0, 0, 300.0, 1e-9, 1)
+  val moves = listOf(9 to -6, -7 to 4, 0 to 0, 12 to 8, -10 to -9)
+  val five = Bracket.PHOTO.mapIndexed { i, ev -> shoot(ev, moves[i].first, moves[i].second, 300.0, 0.003, 10 + i) }
+  val m = merge.merge(five); val one = five[2]
+  val room = rough(m.y, clean.y, 24..360, 300..500) ; val before = rough(one.y, clean.y, 24..360, 300..500)
+  check("derau ruang turun, polanya tetap tajam (${"%.0f%%".format(before)} ke ${"%.0f%%".format(room)})", room < before * 0.9)
+  fun spread(b: ByteArray): Double { val v = (480..750).map { x -> (40..200).sumOf { y -> b.u(y * W + x) } / 161.0 }; return v.maxOrNull()!! - v.minOrNull()!! }
+  check("isi jendela kembali terlihat (${"%.1f".format(spread(one.y))} ke ${"%.1f".format(spread(m.y))})", spread(m.y) > spread(one.y) + 6)
+  check("semua jepretan ikut", m.used == 5)
+
+  // Bola merah berpindah di tiap jepretan: hasilnya harus satu bola, di tempat acuannya
+  val balls = listOf(180.0, 240.0, 300.0, 360.0, 420.0)
+  val moving = merge.merge(Bracket.PHOTO.mapIndexed { i, ev -> shoot(ev, moves[i].first, moves[i].second, balls[i], 0.002, 30 + i) })
+  fun red(x: Int) = (535..545).sumOf { y -> moving.vu.u((y / 2 * (W / 2) + x / 2) * 2) } / 11 - 128
+  check("benda bergerak tidak berbayang (${balls.joinToString { "${red(it.toInt())}" }})", red(300) > 40 && listOf(180, 240, 360, 420).all { red(it) < 14 })
+
+  val dark = List(8) { i -> shoot(0f, (i * 7 % 11) - 5, (i * 5 % 9) - 4, 300.0, 0.02, 50 + i).let { f -> Frame(f.w, f.h, f.y, f.vu, 0f) } }
+  val n = merge.merge(dark, night = true); val ref = dark[0]; val still = shoot(0f, -5, -4, 300.0, 1e-9, 1)
+  val a = rough(ref.y, still.y, 24..360, 300..500); val b = rough(n.y, still.y, 24..360, 300..500)
+  check("malam: derau turun jauh (${"%.0f%%".format(a)} ke ${"%.0f%%".format(b)})", b < a * 0.6)
+  check("satu foto disimpan apa adanya", merge.merge(listOf(one)).let { it.y.contentEquals(one.y) && it.used == 1 })
+  merge.close()
+
+  println(if (failed == 0) "Semua tes lulus" else "$failed tes gagal"); exitProcess(if (failed == 0) 0 else 1)
+}

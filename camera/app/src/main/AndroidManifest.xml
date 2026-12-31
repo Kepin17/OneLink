@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- Satu-satunya izin. Foto baru masuk galeri lewat MediaStore, tanpa izin membaca galeri. Tidak ada akses internet. -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera.any" android:required="true" />
+
+  <!-- largeHeap: rentetan delapan foto 12 MP butuh sekitar 250 MB selama digabung -->
+  <application
+    android:label="@string/app_name"
+    android:icon="@mipmap/ic_launcher"
+    android:theme="@style/App"
+    android:allowBackup="false"
+    android:largeHeap="true"
+    android:enableOnBackInvokedCallback="true"
+    android:supportsRtl="false">
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:screenOrientation="portrait"
+      android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <!-- Bisa dipilih sebagai app kamera, misalnya untuk tombol samping yang ditekan dua kali -->
+      <intent-filter>
+        <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
