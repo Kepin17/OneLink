@@ -3,7 +3,7 @@
   "productName": "oneLink",
   "version": "1.0.0",
   "description": "Mirroring dan kontrol HP Android dari desktop",
-  "author": "oneLink",
+  "author": "Olyzano",
   "private": true,
   "type": "module",
   "main": "electron/main.js",
@@ -31,6 +31,7 @@
   },
   "build": {
     "appId": "com.onelink.desktop",
+    "productName": "Olyzano Link",
     "files": [
       "electron/**",
       "!electron/*.test.js",
@@ -41,6 +42,12 @@
     "linux": {
       "target": "AppImage",
       "category": "Utility",
+      "executableName": "onelink-desktop",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "oneLink"
+        }
+      },
       "extraResources": [
         {
           "from": "vendor/scrcpy-linux",
@@ -66,6 +73,7 @@
     },
     "win": {
       "target": "nsis",
+      "executableName": "oneLink",
       "extraResources": [
         {
           "from": "vendor/scrcpy-win",

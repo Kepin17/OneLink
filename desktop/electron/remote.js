@@ -11,7 +11,7 @@ fd = os.open('/dev/uinput', os.O_WRONLY)
 fcntl.ioctl(fd, 0x40045564, 1)        # UI_SET_EVBIT EV_KEY
 for key in (105, 106):
     fcntl.ioctl(fd, 0x40045565, key)  # UI_SET_KEYBIT panah kiri dan kanan
-os.write(fd, struct.pack('80s4HI256i', b'oneLink remote', 3, 1, 1, 1, 0, *[0] * 256))
+os.write(fd, struct.pack('80s4HI256i', b'Olyzano Link remote', 3, 1, 1, 1, 0, *[0] * 256))
 fcntl.ioctl(fd, 0x5501)               # UI_DEV_CREATE
 time.sleep(0.5)                       # tunggu compositor mengenali keyboard baru
 print('siap', flush=True)
@@ -77,7 +77,7 @@ export function hotspotCredentials(random) {
   const bytes = random(18);
   const pass = [...bytes.subarray(0, 16)].map((b) => alphabet[b % alphabet.length]).join('');
   const tag = [...bytes.subarray(16)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return { ssid: `oneLink-${tag}`, pass };
+  return { ssid: `Olyzano-${tag}`, pass };
 }
 
 /** Perintah menyambungkan laptop ke WiFi: nmcli (Linux). Windows memakai profil XML (lihat wlanProfile). */

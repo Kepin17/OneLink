@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import theme from '../../shared/theme.js';
 import ICONS from '../../shared/icons.js';
+import { link } from '../../shared/brand.js';
 
 export const { space, radius, motion } = theme;
 
@@ -116,7 +117,7 @@ export const Tile = ({ icon, title, hint, onPress, disabled }) => (
 export const NeedsDebug = ({ what }) => (
   <View dataSet={{ item: 1 }} style={s.card}>
     <Empty icon="lock" title={`${what} butuh mode Debug aktif`}
-      hint="HP ini tersambung tanpa debug, lewat WiFi biasa. Fitur ini membaca HP lewat USB debugging. Ganti ke Debug aktif di app oneLink HP (Atur, lalu Mode) bila perlu." />
+      hint="HP ini tersambung tanpa debug, lewat WiFi biasa. Fitur ini membaca HP lewat USB debugging. Ganti ke Debug aktif di app Olyzano Link HP (Atur, lalu Mode) bila perlu." />
   </View>
 );
 
@@ -216,11 +217,10 @@ export const Cell = ({ label, icon, style, ...input }) => (
   </View>
 );
 
-/** Logo oneLink: lingkaran yang belum tertutup, titik biru menutup celahnya. */
+/** Logo Olyzano Link: satu lingkaran dengan dua lubang, seperti colokan. */
 export const Logo = ({ size = 26 }) => (
-  <svg width={size} height={size} viewBox="20 20 60 60" aria-hidden="true">
-    <path d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" style={{ fill: 'none', stroke: color.text, strokeWidth: 7.5, strokeLinecap: 'round' }} />
-    <circle cx="50" cy="24" r="5" style={{ fill: color.accent }} />
+  <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+    <path d={link} style={{ fill: color.text }} />
   </svg>
 );
 

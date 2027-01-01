@@ -112,7 +112,7 @@ class CloudCrypt(password: String) {
   /** Membuka isi. limit menghentikannya setelah sekian byte, untuk gambar kecil. Potongan yang berubah di server ditolak. */
   fun open(from: InputStream, to: OutputStream, limit: Long = Long.MAX_VALUE) {
     val head = ByteArray(HEAD)
-    if (fill(from, head) != HEAD || !head.copyOf(8).contentEquals(MAGIC)) throw IOException("Berkas ini bukan dari OneDesk Cloud")
+    if (fill(from, head) != HEAD || !head.copyOf(8).contentEquals(MAGIC)) throw IOException("Berkas ini bukan dari Olyzano Cloud")
     val nonce = head.copyOfRange(8, HEAD)
     val part = ByteArray(PART + TAG)
     var done = 0L

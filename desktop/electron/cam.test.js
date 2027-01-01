@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import * as C from './cam.js';
 
 test('findLoopback memilih kamera virtual, bukan kamera laptop', () => {
-  assert.equal(C.findLoopback([{ path: '/dev/video0', name: 'Integrated Camera' }, { path: '/dev/video4', name: 'oneLink' }]), '/dev/video4');
+  assert.equal(C.findLoopback([{ path: '/dev/video0', name: 'Integrated Camera' }, { path: '/dev/video4', name: 'Olyzano Link' }]), '/dev/video4');
   assert.equal(C.findLoopback([{ path: '/dev/video0', name: 'Integrated Camera' }, { path: '/dev/video2', name: 'Dummy video device (0x0000)' }]), '/dev/video2');
   assert.equal(C.findLoopback([{ path: '/dev/video0', name: 'Integrated Camera' }]), null);
 });
@@ -21,7 +21,7 @@ test('ffmpeg menerima SPS/PPS lalu bingkai kunci, bingkai sebelum kunci dibuang'
     return p;
   };
   const states = [];
-  const cam = C.createLinuxCam({ spawn, devices: () => [{ path: '/dev/video9', name: 'oneLink' }], onState: (s) => states.push(s) });
+  const cam = C.createLinuxCam({ spawn, devices: () => [{ path: '/dev/video9', name: 'Olyzano Link' }], onState: (s) => states.push(s) });
   const pkt = (kind, s) => Buffer.concat([Buffer.from([kind, 0, 0, 0, 0]), Buffer.from(s)]);
   cam.write(pkt(2, 'delta-awal'));
   cam.write(pkt(0, 'SPS'));
@@ -60,7 +60,7 @@ test('putaran HP berubah: ffmpeg dimulai ulang dengan filter baru dan menunggu b
     p.stderr = new EventEmitter();
     return p;
   };
-  const cam = C.createLinuxCam({ spawn, devices: () => [{ path: '/dev/video9', name: 'oneLink' }] });
+  const cam = C.createLinuxCam({ spawn, devices: () => [{ path: '/dev/video9', name: 'Olyzano Link' }] });
   const pkt = (kind, rot, s) => Buffer.concat([Buffer.from([kind | (rot << 4), 0, 0, 0, 0]), Buffer.from(s)]);
   cam.write(pkt(0, 1, 'SPS'));
   cam.write(pkt(1, 1, 'K1'));

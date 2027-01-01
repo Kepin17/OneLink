@@ -71,7 +71,7 @@ class RingService : Service() {
       val alarm = context.getSystemService(AlarmManager::class.java)
       val go = PendingIntent.getBroadcast(context, 1, Intent(context, RingReceiver::class.java).setAction(GO), PendingIntent.FLAG_IMMUTABLE)
       if (runCatching { alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 100, go) }.isFailure)
-        WatchHub.send(context, "ring") { put("on", false); put("why", "Android menolak. Buka oneLink di HP sekali, lalu coba lagi") }
+        WatchHub.send(context, "ring") { put("on", false); put("why", "Android menolak. Buka Olyzano Link di HP sekali, lalu coba lagi") }
     }
 
     fun stop(context: Context) { context.stopService(Intent(context, RingService::class.java)) }
@@ -81,6 +81,6 @@ class RingService : Service() {
 class RingReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == RingService.STOP) RingService.stop(context)
-    else if (runCatching { RingService.begin(context) }.isFailure) WatchHub.send(context, "ring") { put("on", false); put("why", "Android menolak. Buka oneLink di HP sekali, lalu coba lagi") }
+    else if (runCatching { RingService.begin(context) }.isFailure) WatchHub.send(context, "ring") { put("on", false); put("why", "Android menolak. Buka Olyzano Link di HP sekali, lalu coba lagi") }
   }
 }

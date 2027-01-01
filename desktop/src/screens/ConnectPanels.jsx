@@ -58,7 +58,7 @@ function BatteryChart({ history, now }) {
         )}
         {!p && (
           <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}>
-            <T style={tick}>Garis terisi selama oneLink terbuka</T>
+            <T style={tick}>Garis terisi selama Olyzano Link terbuka</T>
           </View>
         )}
       </View>
@@ -346,7 +346,7 @@ export function BluetoothPanel({ serial, act }) {
           )}
         </Row>
       ))}
-      {!data.phonePermission && <T style={{ color: color.muted, fontSize: 12, marginTop: space.s }}>Izinkan Bluetooth di app oneLink HP (tab Atur, Izin) untuk melihat perangkat yang tersambung ke HP.</T>}
+      {!data.phonePermission && <T style={{ color: color.muted, fontSize: 12, marginTop: space.s }}>Izinkan Bluetooth di app Olyzano Link HP (tab Atur, Izin) untuk melihat perangkat yang tersambung ke HP.</T>}
     </Card>
   );
 }

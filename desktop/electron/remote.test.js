@@ -23,7 +23,7 @@ test('firstUrl dan withTimestamp', () => {
 
 test('hotspotCredentials dan profil WiFi', () => {
   const c = r.hotspotCredentials((n) => Buffer.from(Array.from({ length: n }, (_, i) => i * 7)));
-  assert.match(c.ssid, /^oneLink-[0-9A-F]{4}$/);
+  assert.match(c.ssid, /^Olyzano-[0-9A-F]{4}$/);
   assert.equal(c.pass.length, 16);
   assert.match(c.pass, /^[a-zA-Z2-9]+$/);
   assert.match(r.wlanProfile('a&b', 'p<q'), /<name>a&amp;b<\/name>[\s\S]*<keyMaterial>p&lt;q<\/keyMaterial>/);

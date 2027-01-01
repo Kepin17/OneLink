@@ -162,7 +162,7 @@ export default function Apps({ device, sessions, act }) {
           <View style={{ marginLeft: 'auto' }}><TextButton title="Muat ulang" onPress={load} /></View>
         </View>
         {apps?.some((a) => a.fallback) && (
-          <T style={{ color: color.muted, fontSize: 12 }}>Perbarui app oneLink di HP untuk melihat nama dan ikon app. Sekarang hanya nama paket yang tampil.</T>
+          <T style={{ color: color.muted, fontSize: 12 }}>Perbarui app Olyzano Link di HP untuk melihat nama dan ikon app. Sekarang hanya nama paket yang tampil.</T>
         )}
       </Card>
 

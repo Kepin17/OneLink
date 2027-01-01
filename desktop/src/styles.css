@@ -72,10 +72,9 @@ body { font-family: Inter, sans-serif; -webkit-font-smoothing: antialiased; user
   background: var(--c-window); cursor: default; transition: opacity 300ms var(--ease);
 }
 .splash-out { opacity: 0; pointer-events: none; }
-.splash-ring { fill: none; stroke: var(--c-text); stroke-width: 7.5; stroke-linecap: round; stroke-dasharray: 100; animation: draw 700ms var(--ease) both; }
-.splash-dot { fill: var(--c-accent); transform-box: fill-box; transform-origin: center; animation: pop 360ms var(--ease) 560ms both; }
-@keyframes pop { from { transform: scale(0); opacity: 0; } 70% { transform: scale(1.25); } }
-.splash-word { font: 600 26px/1.2 Inter, sans-serif; letter-spacing: -0.4px; color: var(--c-text); animation: in 420ms var(--ease) 300ms both; }
+.splash-logo { fill: var(--c-text); transform-box: fill-box; transform-origin: center; animation: pop 420ms var(--ease) both; }
+@keyframes pop { from { transform: scale(0); opacity: 0; } 70% { transform: scale(1.06); } }
+.splash-word { fill: var(--c-text); animation: in 420ms var(--ease) 260ms both; }
 
 /* Equalizer: penggeser tegak, isian biru dari garis nol ke kenop (--from dan --to dihitung di Shortcuts.jsx) */
 .eq-band { -webkit-appearance: none; writing-mode: vertical-lr; direction: rtl; width: 20px; height: 132px; margin: 0; background: transparent; cursor: pointer; }

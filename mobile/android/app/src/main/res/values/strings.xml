@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">oneLink</string>
+    <string name="app_name">Olyzano Link</string>
     <string name="share_to_pc">Kirim ke PC</string>
     <string name="copy_to_pc">Salin ke laptop</string>
     <string name="open_on_pc">Buka di laptop</string>
@@ -8,6 +8,6 @@
     <string name="tile_lock">Kunci laptop</string>
     <string name="tile_clip">Clipboard ke laptop</string>
     <string name="tile_pad">Touchpad laptop</string>
-    <string name="touch_service">oneLink: kontrol dari laptop dan jam</string>
-    <string name="touch_service_desc">Saat layar HP tampil di laptop (mode Tanpa debug), ketukan dan geseran dari laptop diteruskan ke HP. Saat jam memakai kamera, oneLink mencari tombol rana di app Kamera lalu mengetuknya. Isi layar lain tidak dibaca atau dikirim.</string>
+    <string name="touch_service">Olyzano Link: kontrol dari laptop dan jam</string>
+    <string name="touch_service_desc">Saat layar HP tampil di laptop (mode Tanpa debug), ketukan dan geseran dari laptop diteruskan ke HP. Saat jam memakai kamera, Olyzano Link mencari tombol rana di app Kamera lalu mengetuknya. Isi layar lain tidak dibaca atau dikirim.</string>
 </resources>

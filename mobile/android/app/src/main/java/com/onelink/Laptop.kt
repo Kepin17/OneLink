@@ -24,9 +24,9 @@ object Laptop {
 
   fun explain(result: DesktopLink.Result) = when (result) {
     DesktopLink.Result.SENT -> "Terkirim"
-    DesktopLink.Result.NOT_PAIRED -> if (Store.off) "Sambungan ke laptop sedang diputuskan" else "HP belum dicocokkan dengan oneLink di laptop"
+    DesktopLink.Result.NOT_PAIRED -> if (Store.off) "Sambungan ke laptop sedang diputuskan" else "HP belum dicocokkan dengan Olyzano Link di laptop"
     DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau"
-    DesktopLink.Result.REJECTED -> "Laptop menolak. Cocokkan ulang HP di oneLink."
+    DesktopLink.Result.REJECTED -> "Laptop menolak. Cocokkan ulang HP di Olyzano Link."
   }
 
   fun toast(context: Context, text: String) =

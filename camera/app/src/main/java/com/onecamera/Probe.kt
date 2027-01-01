@@ -99,7 +99,7 @@ object Probe {
 
   /** Semua yang perlu diketahui untuk fitur berikutnya (RAW, Steady, HDR, 24 fps), tanpa data pribadi. */
   fun report(m: CameraManager) = buildString {
-    appendLine("One Camera, laporan kamera"); appendLine("HP: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+    appendLine("Olyzano Cam, laporan kamera"); appendLine("HP: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
     val ids = runCatching { m.cameraIdList.toList() }.getOrElse { appendLine("Daftar kamera tidak terbaca: $it"); emptyList() }; appendLine("Kamera: ${ids.joinToString().ifEmpty { "tidak ada" }}")
     for (id in ids) runCatching {
       val c = m.getCameraCharacteristics(id); val l = Lens(id, c, null)

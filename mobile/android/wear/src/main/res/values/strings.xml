@@ -1,6 +1,6 @@
 <!-- Bahasa Indonesia ada di values-in -->
 <resources>
-    <string name="app_name">oneLink</string>
+    <string name="app_name">Olyzano Link</string>
     <string name="laptop_battery">Laptop battery</string>
     <string name="phone_battery">Phone battery</string>
 </resources>

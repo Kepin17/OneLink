@@ -402,15 +402,15 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
     else rows += Item("stack", if (ui.ability?.bracket == false) "Gabung 2 foto" else "Gabung 5 foto", "Lebih bersih, langit tidak putih polos", ui.stack) { host.toggle("stack") }
     if (ui.mode != Mode.VIDEO) {
       if (!ui.front && (ui.mode == Mode.PHOTO || ui.mode == Mode.PORTRAIT) && ui.canQuick) rows += Item("bolt", "Jepret tanpa jeda", "Momen saat ditekan langsung dipakai", ui.quick) { host.toggle("quick") }
-      if (ui.canMaker) rows += Item("phone", "${if (ui.mode == Mode.PHOTO) "HDR" else ui.mode.title} dari ${Extra.maker}", "Fotonya diolah HP, bukan One Camera", ui.maker) { host.toggle("maker") }
+      if (ui.canMaker) rows += Item("phone", "${if (ui.mode == Mode.PHOTO) "HDR" else ui.mode.title} dari ${Extra.maker}", "Fotonya diolah HP, bukan Olyzano Cam", ui.maker) { host.toggle("maker") }
       if (ui.mode == Mode.PHOTO) rows += Item("scan", "Pindai dokumen", "Tombolnya muncul saat kertas terlihat", ui.seekPaper) { host.toggle("paper") }
       if (ui.mode != Mode.MANUAL) rows += Item("palm", "Telapak tangan", "Angkat telapak, lalu hitung mundur", ui.palm) { host.toggle("palm") }
       rows += Item("clock", "Cap waktu", null, ui.stampTime) { host.toggle("time") }
       rows += Item("pin", "Cap lokasi", "Nama tempatnya dicari layanan lokasi HP", ui.stampPlace) { host.toggle("place") }
     }
-    if (ui.hasLink) rows += Item("watch", "Kendali dari jam", if (ui.wristOn) "Jam tersambung lewat oneLink" else "Buka Kamera di app oneLink di jam", ui.wrist) { host.toggle("wrist") }
+    if (ui.hasLink) rows += Item("watch", "Kendali dari jam", if (ui.wristOn) "Jam tersambung lewat Olyzano Link" else "Buka Kamera di app Olyzano Link di jam", ui.wrist) { host.toggle("wrist") }
     rows += Item("bolt", "Pintasan di panel atas", "Buka kamera sekali ketuk dari app mana pun", null) { host.tile() }
-    rows += Item("phone", "Cek kamera HP", "Yang dibuka HP untuk One Camera", null) { host.open(Page.CHECK) }
+    rows += Item("phone", "Cek kamera HP", "Yang dibuka HP untuk Olyzano Cam", null) { host.open(Page.CHECK) }
     // Barisnya dirapatkan jika semuanya tidak muat di atas tombol
     val sum = rows.sumOf { it.tall.toDouble() }.toFloat(); val k = ((vb - 26 - ui.top - 8) / sum).coerceIn(0.7f, 1f); val h = sum * k + 16; var y = vb - h - 10
     box(20f, y, 372f, h, 28f, SHEET); y += 8
@@ -602,7 +602,7 @@ class Screens(private val ui: Ui, private val host: Host, private val look: ((Pa
     box(16f, y, 380f, hero, 26f, p.wash)
     if (hero > 200) inside(16f, y, 380f, hero - 108, 0f) { back(206f, y + 102, listOf("0,5×" to a.wide, "1×" to true)) }
     text(if (a.full) "Semua kontrol terbuka" else "Kamera utama siap dipakai", 206f, y + hero - 66, 21f, p.text, 600)
-    text(if (a.bracket) "Lima jepretan digabung jadi satu foto" else "One Camera memakai jalur cadangan", 206f, y + hero - 40, 14f, p.muted, 400)
+    text(if (a.bracket) "Lima jepretan digabung jadi satu foto" else "Olyzano Cam memakai jalur cadangan", 206f, y + hero - 40, 14f, p.muted, 400)
     y += hero + 12
     val rows = listOf(
       Line("archive", "Foto mentah (RAW)", if (a.raw) "Dibuka untuk app lain" else "Tidak dibuka untuk app lain", a.raw),

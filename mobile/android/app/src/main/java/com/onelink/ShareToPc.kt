@@ -40,9 +40,9 @@ class ShareToPc : Activity() {
           val body = JSONObject().put("url", text!!.take(2000)).put("position", Media.videoPosition(app)).toString().toByteArray()
           return@runCatching when (DesktopLink.post(app, "/open", body, macPrefix = "open:")) {
             DesktopLink.Result.SENT -> "Dibuka di laptop"
-            DesktopLink.Result.NOT_PAIRED -> "HP belum dicocokkan dengan oneLink di komputer"
-            DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan oneLink terbuka dan HP tersambung."
-            DesktopLink.Result.REJECTED -> "Laptop menolak. Cocokkan ulang HP di oneLink."
+            DesktopLink.Result.NOT_PAIRED -> "HP belum dicocokkan dengan Olyzano Link di komputer"
+            DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan Olyzano Link terbuka dan HP tersambung."
+            DesktopLink.Result.REJECTED -> "Laptop menolak. Cocokkan ulang HP di Olyzano Link."
           }
         }
         val result = if (stream != null) {
@@ -54,9 +54,9 @@ class ShareToPc : Activity() {
         }
         when (result) {
           DesktopLink.Result.SENT -> if (stream != null) "Gambar ada di clipboard komputer" else "Teks ada di clipboard komputer"
-          DesktopLink.Result.NOT_PAIRED -> "HP belum dicocokkan dengan oneLink di komputer"
-          DesktopLink.Result.UNREACHABLE -> "Komputer tidak terjangkau. Pastikan oneLink terbuka dan HP tersambung."
-          DesktopLink.Result.REJECTED -> "Komputer menolak. Cocokkan ulang HP di oneLink."
+          DesktopLink.Result.NOT_PAIRED -> "HP belum dicocokkan dengan Olyzano Link di komputer"
+          DesktopLink.Result.UNREACHABLE -> "Komputer tidak terjangkau. Pastikan Olyzano Link terbuka dan HP tersambung."
+          DesktopLink.Result.REJECTED -> "Komputer menolak. Cocokkan ulang HP di Olyzano Link."
         }
       }.getOrDefault("Gagal mengirim ke komputer")
       runOnUiThread {

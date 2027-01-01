@@ -1,3 +1,3 @@
-# App Android oneLink
+# App Android Olyzano Link
 
 Lihat [README utama](../README.md).

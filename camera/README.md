@@ -1,6 +1,6 @@
-# One Camera
+# Olyzano Cam
 
-App kamera Android yang berdiri sendiri, terpisah dari app oneLink. Kodenya di repo ini karena satu ekosistem. Tampilannya memakai warna dan ikon yang sama (`shared/`).
+App kamera Android yang berdiri sendiri, terpisah dari app Olyzano Link. Kodenya di repo ini karena satu ekosistem. Tampilannya memakai warna dan ikon yang sama (`shared/`).
 
 ## Yang sudah ada (versi 0.8)
 
@@ -10,9 +10,9 @@ App kamera Android yang berdiri sendiri, terpisah dari app oneLink. Kodenya di r
 - **Video:** 720p, 1080p, dan 4K, 24 sampai 60 fps sesuai yang dibuka HP, dengan jeda, lampu, dan penstabil sampai 1080p 30. Tahan tombol jepret di mode Foto untuk langsung merekam, geser ke gembok supaya terus. **Kunci tegak** menjaga videonya tetap vertikal walau HP diputar sampai satu putaran penuh. Pandangannya dipotong sekitar 1,7 kali, jadi lensa lebar dipakai supaya 1x tetap terasa 1x, dan kualitasnya 1080p 30. Butuh giroskop, hanya kamera belakang.
 - **Mode bawaan HP** (Lainnya, "dari Samsung" di HP Samsung): Malam, HDR, dan Bokeh dari pabrikan, jika HP membukanya untuk app lain. Untuk Malam menyala dari awal. Jika HP menolak, app kembali ke caranya sendiri.
 - **Gimbal:** pilihan penstabil video yang menghapus goyangan jalan memakai giroskop, tanpa menegakkan arahnya. 1080p 30, kamera belakang.
-- **Pindai dokumen:** saat kertas terlihat di mode Foto, tepinya ditandai dan muncul **Pindai kertas ini**. Foto lama juga bisa dijadikan dokumen dari halaman hasil. Kertasnya diluruskan, bayangannya dihapus, tepinya bisa digeser, dan beberapa halaman jadi satu PDF di `Unduhan/One Camera`.
-- **Ke laptop:** mengirim foto, video, atau PDF lewat app oneLink di HP.
-- **Kendali dari jam** (Lainnya): layar Kamera di app jam oneLink menampilkan bidikan One Camera, dan bisa memotret, merekam, zoom, membalik kamera, dan mengganti mode. Jam hanya bisa bicara dengan app oneLink, jadi One Camera lewat pintu `CameraDoor` di sana. Butuh oneLink HP dan jam dari cabang `claude/onelink-wear-camera`.
+- **Pindai dokumen:** saat kertas terlihat di mode Foto, tepinya ditandai dan muncul **Pindai kertas ini**. Foto lama juga bisa dijadikan dokumen dari halaman hasil. Kertasnya diluruskan, bayangannya dihapus, tepinya bisa digeser, dan beberapa halaman jadi satu PDF di `Unduhan/Olyzano Cam`.
+- **Ke laptop:** mengirim foto, video, atau PDF lewat app Olyzano Link di HP.
+- **Kendali dari jam** (Lainnya): layar Kamera di app jam Olyzano Link menampilkan bidikan Olyzano Cam, dan bisa memotret, merekam, zoom, membalik kamera, dan mengganti mode. Jam hanya bisa bicara dengan app Olyzano Link, jadi Olyzano Cam lewat pintu `CameraDoor` di sana. Butuh Olyzano Link HP dan jam dari cabang `claude/onelink-wear-camera`.
 - **Manual:** ISO, rana, fokus, warna, dan terang, dengan penggaris yang digeser. Ada histogram.
 - **Pindah mode:** geser kiri atau kanan di gambar kamera atau di bilah mode, atau ketuk namanya.
 - **Membidik:** ketuk untuk fokus, tahan untuk mengunci fokus dan terang, geser naik turun setelah mengetuk untuk mengatur terang, cubit untuk zoom. Ada timer, lampu kilat (menyala sampai terangnya terukur, lalu memotret), garis bantu, dan kamera depan. Tombol volume ikut memotret. Ada pintasan untuk panel atas HP (`CameraTile.kt`).
@@ -54,7 +54,7 @@ Jika APK dirakit tanpa Gradle, kode Kotlin dan pustakanya harus melewati D8 atau
 | `Extra.kt` | Mode Malam, HDR, dan Bokeh dari pabrikan (Camera2 Extensions) |
 | `Hdr.kt` | Menyusun berkas Ultra HDR dari foto dan peta terangnya |
 | `Scan.kt`, `Papers.kt` | Mencari tepi kertas, meluruskan, menghapus bayangan, dan menulis PDF. `Scan.kt` tanpa kelas Android |
-| `Wrist.kt` | Sambungan ke jam lewat app oneLink |
+| `Wrist.kt` | Sambungan ke jam lewat app Olyzano Link |
 | `Reel.kt` | Memutar video di halaman hasil |
 | `Portrait.kt` | Memisahkan subjek dan memburamkan latar, tanpa kelas Android |
 | `Trail.kt` | Menumpuk cahaya panjang, tanpa kelas Android |

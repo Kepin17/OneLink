@@ -65,7 +65,7 @@ export default function Stats({ device, act }) {
           <Card>
             <T style={{ fontWeight: '600' }}>App terlama dipakai</T>
             {u.granted === false && (
-              <T style={{ color: color.muted }}>Waktu layar dan daftar app butuh izin Akses penggunaan di HP: buka app oneLink, beranda, kartu Hari ini, ketuk Izinkan.</T>
+              <T style={{ color: color.muted }}>Waktu layar dan daftar app butuh izin Akses penggunaan di HP: buka app Olyzano Link, beranda, kartu Hari ini, ketuk Izinkan.</T>
             )}
             {u.granted !== false && top.length === 0 && <T style={{ color: color.muted }}>Belum ada app yang dipakai lebih dari 30 detik hari ini.</T>}
             {top.map((a) => (

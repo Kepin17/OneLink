@@ -169,7 +169,7 @@ export function SshPage({ onClose }) {
       ) : null}
       {ask?.fields ? <FormSheet key={`${ask.title}${ask.error}${ask.fields.length}`} title={ask.title} fields={ask.fields} error={ask.error} submit="Lanjutkan" onSubmit={ask.done} onCancel={() => ask.done(null)} /> : null}
       {ask?.host ? <HostKey host={ask.host} onDone={ask.done} /> : null}
-      {removing ? <ConfirmSheet title={`Hapus ${removing.name}?`} message="Data server ini dihapus dari oneLink. File di server tidak disentuh." confirm="Hapus"
+      {removing ? <ConfirmSheet title={`Hapus ${removing.name}?`} message="Data server ini dihapus dari Olyzano Link. File di server tidak disentuh." confirm="Hapus"
         onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} /> : null}
     </KeyboardAvoidingView>
   );

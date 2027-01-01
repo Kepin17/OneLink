@@ -28,7 +28,7 @@ object InputLink {
     if (active) return null
     error = null
     LinkStream.check(context, "input")?.let { return it }
-    val s = LinkStream.open(context, "input") ?: return "Laptop tidak terjangkau. Pastikan oneLink terbuka."
+    val s = LinkStream.open(context, "input") ?: return "Laptop tidak terjangkau. Pastikan Olyzano Link terbuka."
     stream = s
     queue.clear()
     Thread({ pump(s) }, "oneLink-input").start()

@@ -81,7 +81,7 @@ class HomeScreen(host: WatchActivity) : Screen(host) {
       return
     }
     // Jam kotak: jam di pojok, dan susunan kartu
-    p.text("oneLink", 50f, 48f, 26f, weight = 600, align = android.graphics.Paint.Align.LEFT)
+    p.text("Olyzano Link", 50f, 48f, 26f, weight = 600, align = android.graphics.Paint.Align.LEFT)
     p.text(DateFormat.getTimeFormat(host).format(Date()), 430f, 48f, 26f, Look.MUTED, 600, 160f, android.graphics.Paint.Align.RIGHT)
     if (ask != null) p.pill(240f, 90f, 300f, 48f, "Agent menunggu", Look.WASH, Look.LINK, "spark", 22f) { host.go("agent", ask.id) }
     else { p.status(98f, state(), if (Phone.linked) Look.GOOD else Look.CAUTION, more = true); p.tap(60f, 62f, 360f, 52f, tr("Perangkat, %s", tr(state()))) { host.go("devices") } }
@@ -119,7 +119,7 @@ class HomeScreen(host: WatchActivity) : Screen(host) {
     p.box(309f, 152f, 22f, 6f, 3f, ACCENT); p.box(309f, 166f, 40f, 6f, 3f, Look.OBJECT)
     p.text("Hubungkan ke HP", 240f, 288f, 29f, weight = 600)
     val problem = Phone.problem
-    if (problem == null) p.text("Buka oneLink di HP dulu", 240f, 324f, 23f, Look.MUTED)
+    if (problem == null) p.text("Buka Olyzano Link di HP dulu", 240f, 324f, 23f, Look.MUTED)
     else tr(problem).split(". ", limit = 2).forEachIndexed { i, line -> p.text(line, 240f, 318f + i * 26, 20f, Look.CAUTION, max = 380f - i * 20) }
     p.pill(240f, 392f, 190f, 62f, "Mulai", ACCENT, Pen.WHITE) { Phone.startPairing(host) }
   }

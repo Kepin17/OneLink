@@ -85,7 +85,7 @@ function LanScreen({ device, act }) {
       </Card>
       <Card style={[right, { gap: 0, paddingVertical: 4 }]}>
         <SettingRow first title="Izin" hint="Android selalu meminta izin rekam layar di HP tiap mulai mirroring. Izin ini tidak bisa diberikan dari laptop." />
-        <SettingRow title="Kontrol" hint="Klik untuk mengetuk, seret untuk menggeser, klik kanan untuk Kembali. Nyalakan oneLink di Setelan HP, Aksesibilitas, supaya kontrol dari laptop bekerja. Mengetik di HP belum bisa." />
+        <SettingRow title="Kontrol" hint="Klik untuk mengetuk, seret untuk menggeser, klik kanan untuk Kembali. Nyalakan Olyzano Link di Setelan HP, Aksesibilitas, supaya kontrol dari laptop bekerja. Mengetik di HP belum bisa." />
         <SettingRow title="Gambar" hint="Sisi panjang paling besar 1280 px, 30 fps, lewat WiFi. Suara HP, screenshot dan rekam layar butuh mode Debug aktif." />
       </Card>
     </View>
@@ -157,7 +157,7 @@ export default function Screen({ device, sessions, act, settings = {}, setSettin
               <SettingRow title="Clipboard otomatis"
                 hint={settings.seamlessClipboard
                   ? 'Teks dan gambar yang disalin di komputer langsung ada di HP, jadi Ctrl+V di jendela mirror menempelkannya. Teks yang disalin di HP langsung ada di komputer. Gambar dari HP: Bagikan, lalu Kirim ke PC.'
-                  : 'Kirim sendiri saat perlu. Dari HP ke komputer: Bagikan, lalu Kirim ke PC, atau tombol Kirim clipboard di app oneLink.'}>
+                  : 'Kirim sendiri saat perlu. Dari HP ke komputer: Bagikan, lalu Kirim ke PC, atau tombol Kirim clipboard di app Olyzano Link.'}>
                 <Switch label="Clipboard otomatis dua arah" value={settings.seamlessClipboard} onChange={(v) => setSetting('seamlessClipboard', v)} />
               </SettingRow>
               {!settings.seamlessClipboard && (

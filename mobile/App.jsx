@@ -206,16 +206,14 @@ function Stat({ value, label, bad }) {
   );
 }
 
-/** Logo oneLink tanpa SVG: lingkaran dengan celah di atas, titik biru menutup celahnya. */
+/** Logo Olyzano Link tanpa SVG: satu lingkaran dengan dua lubang, seperti colokan. Ukurannya sama dengan shared/brand.js. */
 function Logo({ size = 24 }) {
   const { c } = useUi();
-  const stroke = size * 0.13;
-  const d = size * 0.2;
+  const hole = { position: 'absolute', top: size * 0.375, width: size * 0.25, height: size * 0.25, borderRadius: size * 0.125, backgroundColor: c.window };
   return (
-    <View style={{ width: size, height: size }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: size / 2, borderWidth: stroke, borderColor: c.text }} />
-      <View style={{ position: 'absolute', top: -d, left: size / 2 - d, width: d * 2, height: d * 1.7, backgroundColor: c.window }} />
-      <View style={{ position: 'absolute', top: -d / 2 + stroke / 2, left: size / 2 - d / 2, width: d, height: d, borderRadius: d / 2, backgroundColor: c.accent }} />
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.text }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[hole, { left: size * 0.185 }]} />
+      <View style={[hole, { right: size * 0.185 }]} />
     </View>
   );
 }
@@ -279,7 +277,7 @@ const CLIP_RESULT = {
   sent: 'Terkirim. Tempel di komputer.',
   empty: 'Clipboard HP kosong. Salin teks dulu.',
   not_paired: 'Cocokkan dulu dengan komputer.',
-  unreachable: 'Komputer tidak terjangkau. Pastikan oneLink terbuka di komputer.',
+  unreachable: 'Komputer tidak terjangkau. Pastikan Olyzano Link terbuka di komputer.',
   rejected: 'Komputer menolak. Coba cocokkan ulang.',
 };
 
@@ -323,7 +321,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const clock = (sec) => `${pad2(Math.floor(sec / 60))}:${pad2(sec % 60)}`;
 const REMOTE_RESULT = {
   not_paired: 'Cocokkan dulu dengan komputer.',
-  unreachable: 'Laptop tidak terjangkau. Pastikan oneLink terbuka.',
+  unreachable: 'Laptop tidak terjangkau. Pastikan Olyzano Link terbuka.',
   rejected: 'Laptop menolak. Coba cocokkan ulang.',
 };
 
@@ -620,7 +618,7 @@ function MicCam({ state, online }) {
   return (
     <Card style={s.list}>
       <Row first icon="mic" title="Mikrofon HP" bad={micError}
-        hint={micError || (state.mic ? `${state.micMuted ? 'Dibisukan. ' : ''}Pilih mikrofon oneLink di Zoom atau Meet.` : 'Pakai HP sebagai mikrofon laptop.')}
+        hint={micError || (state.mic ? `${state.micMuted ? 'Dibisukan. ' : ''}Pilih mikrofon Olyzano Link di Zoom atau Meet.` : 'Pakai HP sebagai mikrofon laptop.')}
         right={<Switch label="Mikrofon HP" value={state.mic || busy === 'mic'} disabled={busy === 'mic' || (!state.mic && !online)} onChange={(v) => (v ? startMic() : OneLink.micStop())} />}>
         {state.mic ? <View style={s.acts}><Act title={state.micMuted ? 'Suarakan' : 'Bisukan'} onPress={() => OneLink.micMute(!state.micMuted)} /></View> : null}
       </Row>
@@ -1061,7 +1059,7 @@ function CloudTab({ online, paired, mode, notifications, links, onBar, onTop }) 
     if (on) {
       const P = PermissionsAndroid.PERMISSIONS;
       if (await PermissionsAndroid.request(Platform.Version >= 33 ? P.READ_MEDIA_IMAGES : P.READ_EXTERNAL_STORAGE) !== 'granted') {
-        return setMsg('Izinkan oneLink membaca semua foto di Setelan HP, supaya foto baru bisa ikut naik.');
+        return setMsg('Izinkan Olyzano Link membaca semua foto di Setelan HP, supaya foto baru bisa ikut naik.');
       }
     }
     OneLink.cloudCamera(on);
@@ -1158,7 +1156,7 @@ function CloudTab({ online, paired, mode, notifications, links, onBar, onTop }) 
         ) : null}
         {notices}
         <FileList key={`${laptop ? 'laptop' : view.kind ?? ''}/${folder}`} items={items} sort={sort} onSort={setSort} grid={grid} onGrid={() => setGrid(!grid)} thumbs={thumbs} load={load} online={laptop ? online : live}
-          picked={picked} onPick={pick} onOpen={open} empty={laptop ? (lap?.folder === folder ? (folder ? 'Folder ini kosong.' : 'Belum ada folder yang dibuka. Pilih di laptop: Pengaturan OneDesk, Cloud, Choose folders.') : 'Membaca folder…') : kind ? `Belum ada ${kind[1].toLowerCase()} di cloud.` : 'Belum ada file di sini. Tekan tanda tambah di atas untuk mengunggah.'} />
+          picked={picked} onPick={pick} onOpen={open} empty={laptop ? (lap?.folder === folder ? (folder ? 'Folder ini kosong.' : 'Belum ada folder yang dibuka. Pilih di laptop: Pengaturan Olyzano Desk, Cloud, Choose folders.') : 'Membaca folder…') : kind ? `Belum ada ${kind[1].toLowerCase()} di cloud.` : 'Belum ada file di sini. Tekan tanda tambah di atas untuk mengunggah.'} />
         {sheet}
       </>
     );
@@ -1188,7 +1186,7 @@ function CloudTab({ online, paired, mode, notifications, links, onBar, onTop }) 
         <Card>
           <Head title="Buka cloud tanpa laptop" />
           <Text style={s.note}>{direct === 'ready' && list?.direct !== 'offer'
-            ? 'Tinggal satu langkah. Di laptop buka Pengaturan OneDesk, Cloud, tekan Copy command, lalu jalankan di servermu. HP mencobanya sendiri.'
+            ? 'Tinggal satu langkah. Di laptop buka Pengaturan Olyzano Desk, Cloud, tekan Copy command, lalu jalankan di servermu. HP mencobanya sendiri.'
             : 'Kunci cloud akan disimpan terkunci di HP ini, supaya isinya bisa dibuka langsung dari server. Pasang hanya di HP milikmu.'}</Text>
           {list?.direct === 'offer' ? <Button title={installing ? 'Memasang…' : 'Pasang'} onPress={async () => {
             if (installing) return;
@@ -1229,7 +1227,7 @@ function CloudTab({ online, paired, mode, notifications, links, onBar, onTop }) 
       <Card style={s.list}>
         <Row first icon="cloud" title="Cloud" onPress={() => go({ folder: '' })}
           hint={!list ? (online ? 'Membaca daftar…' : 'Hubungkan laptop untuk melihat isinya') : list.on ? `${(list.used / 1e9).toFixed(1).replace('.', ',')} dari ${list.gb} GB, ${online ? cloudPhase(list) : far ? 'langsung dari server' : 'terakhir dilihat'}`
-            : 'Sambungkan server di laptop: Pengaturan OneDesk, Cloud. Pencarian sudah bisa dipakai.'}>
+            : 'Sambungkan server di laptop: Pengaturan Olyzano Desk, Cloud. Pencarian sudah bisa dipakai.'}>
           {list?.on ? <View style={s.meter}><View style={[s.meterFill, { width: `${Math.max(1, share)}%` }]} /></View> : null}
         </Row>
         <Row icon="monitor" title="Laptop" onPress={() => go({ laptop: true, folder: '' })} disabled={!online}
@@ -1269,7 +1267,7 @@ function ago(at) {
 const HEALTH = { good: 'Baik', overheat: 'Terlalu panas', dead: 'Rusak', overvoltage: 'Tegangan berlebih', cold: 'Terlalu dingin', failure: 'Gagal' };
 const EQ_RESULT = {
   not_paired: 'Cocokkan dulu dengan laptop.',
-  unreachable: 'Laptop tidak terjangkau, atau oneLink di laptop perlu diperbarui.',
+  unreachable: 'Laptop tidak terjangkau, atau Olyzano Link di laptop perlu diperbarui.',
   rejected: 'Laptop menolak. Coba cocokkan ulang.',
 };
 const hz = (f) => (f >= 1000 ? `${f / 1000}k` : String(f));
@@ -1676,7 +1674,7 @@ export default function App() {
   // Pembaruan dari laptop (Update.kt). Android hanya meminta izin pemasangan sekali.
   const runUpdate = async () => {
     if (await OneLink.updateApp() !== 'permission') return;
-    Alert.alert('Izinkan oneLink memasang pembaruan', 'Di halaman yang terbuka, nyalakan "Izinkan dari sumber ini", lalu kembali dan tekan Perbarui lagi.',
+    Alert.alert('Izinkan Olyzano Link memasang pembaruan', 'Di halaman yang terbuka, nyalakan "Izinkan dari sumber ini", lalu kembali dan tekan Perbarui lagi.',
       [{ text: 'Nanti', style: 'cancel' }, { text: 'Buka pengaturan', onPress: () => OneLink.allowInstall() }]);
   };
   const [updateNote, setUpdateNote] = useState('');
@@ -1720,7 +1718,7 @@ export default function App() {
     setLanMsg(null);
     // Android 17 ke atas: tanpa izin jaringan lokal, HP tidak bisa melihat laptop di WiFi
     if (Platform.Version >= 37 && await PermissionsAndroid.request('android.permission.ACCESS_LOCAL_NETWORK') !== 'granted') {
-      return setLanMsg('Izin jaringan lokal dibutuhkan untuk mencari laptop. Izinkan saat diminta, atau buka Setelan app oneLink, Izin, Perangkat sekitar.');
+      return setLanMsg('Izin jaringan lokal dibutuhkan untuk mencari laptop. Izinkan saat diminta, atau buka Setelan app Olyzano Link, Izin, Perangkat sekitar.');
     }
     setSearching(true);
     setLaptops(await OneLink.discover());
@@ -1781,7 +1779,7 @@ export default function App() {
     paired && { icon: 'bluetooth', title: 'Bluetooth', on: state.bluetooth, action: 'Izinkan', onAction: allowBluetooth,
       hint: mode === 'lan' ? 'Agar tetap tersambung ke laptop tanpa WiFi, dan headset tampil di kedua perangkat.' : 'Agar headset HP dan baterainya tampil di laptop.' },
     paired && { icon: 'download', title: 'Kabar file dari laptop', hint: 'Notifikasi saat laptop mengirim file ke HP ini.', on: state.postNotifications, action: 'Izinkan', onAction: allowPost },
-    paired && mode === 'lan' && { icon: 'touch', title: 'Kontrol dari laptop dan jam', hint: 'Nyalakan oneLink di Setelan, Aksesibilitas. Untuk ketukan saat mirroring, dan agar jam bisa memakai kamera bawaan HP.', on: state.touch, action: 'Buka', onAction: () => OneLink.openAccessibility?.() },
+    paired && mode === 'lan' && { icon: 'touch', title: 'Kontrol dari laptop dan jam', hint: 'Nyalakan Olyzano Link di Setelan, Aksesibilitas. Untuk ketukan saat mirroring, dan agar jam bisa memakai kamera bawaan HP.', on: state.touch, action: 'Buka', onAction: () => OneLink.openAccessibility?.() },
   ].filter(Boolean);
   const ready = perms.filter((p) => p.on).length;
   const shown = allPerms ? perms : perms.filter((p) => !p.on);
@@ -1790,7 +1788,7 @@ export default function App() {
   const laptop = (mode === 'lan' && state.lanName) || 'Laptop';
   const LINK_TEXT = {
     connected: `Tersambung${state.viaBluetooth ? ' lewat Bluetooth' : mode === 'lan' ? ' lewat WiFi' : ''}`,
-    offline: 'Mati, oneLink tertutup, atau jaringannya terputus. Status berubah sendiri begitu laptop terjangkau lagi.',
+    offline: 'Mati, Olyzano Link tertutup, atau jaringannya terputus. Status berubah sendiri begitu laptop terjangkau lagi.',
     rejected: 'Laptop menjawab, tapi tidak mengenali HP ini. Cocokkan ulang dari laptop: Sambung, lalu Cocokkan kode.',
     unknown: 'Memeriksa sambungan…',
     paused: 'Pencocokannya tetap tersimpan. Tidak ada yang dikirim ke laptop sampai kamu menyambungkannya lagi.',
@@ -1831,7 +1829,7 @@ export default function App() {
               <Rise style={s.header}>
                 <View style={s.brand}>
                   <Logo />
-                  <Text style={s.wordmark}>oneLink</Text>
+                  <Text style={s.wordmark}>Olyzano Link</Text>
                 </View>
                 <View style={s.status} accessibilityLiveRegion="polite">
                   <View style={[s.statusDot, { backgroundColor: statusColor }]} />
@@ -1839,7 +1837,7 @@ export default function App() {
                 </View>
               </Rise>
 
-              {/* Versi oneLink yang lebih baru ada di laptop (Update.kt) */}
+              {/* Versi Olyzano Link yang lebih baru ada di laptop (Update.kt) */}
               {update ? (
                 <Rise delay={20}>
                   <Card>
@@ -1887,7 +1885,7 @@ export default function App() {
               ) : mode === 'lan' ? (
                 <Rise delay={80}>
                   <Card style={s.list}>
-                    <View style={s.row}>{step(1)}<Text style={[s.note, s.flex]}>Di laptop, buka oneLink dan pilih Tanpa debug di halaman Sambung.</Text></View>
+                    <View style={s.row}>{step(1)}<Text style={[s.note, s.flex]}>Di laptop, buka Olyzano Link dan pilih Tanpa debug di halaman Sambung.</Text></View>
                     <View style={[s.row, s.rowRule]}>
                       {step(2)}
                       <Text style={[s.note, s.flex]}>{searching ? 'Mencari laptop di WiFi yang sama…' : 'Cari laptop di WiFi yang sama.'}</Text>
@@ -1904,7 +1902,7 @@ export default function App() {
               ) : (
                 <Rise delay={80}>
                   <Card style={s.list}>
-                    {['Buka oneLink di laptop.', 'Sambungkan HP lewat kabel USB, atau nyalakan Proses debug nirkabel.', 'Tekan Cocokkan kode di laptop. Kodenya muncul di sini.'].map((t, i) => (
+                    {['Buka Olyzano Link di laptop.', 'Sambungkan HP lewat kabel USB, atau nyalakan Proses debug nirkabel.', 'Tekan Cocokkan kode di laptop. Kodenya muncul di sini.'].map((t, i) => (
                       <View key={t} style={[s.row, i > 0 && s.rowRule]}>{step(i + 1)}<Text style={[s.note, s.flex]}>{t}</Text></View>
                     ))}
                   </Card>
@@ -1944,7 +1942,7 @@ export default function App() {
                   {incoming.length ? incoming.slice(0, 8).map((f, i) => (
                     <Row key={`${f.name}-${f.at}-${i}`} first={i === 0} icon={fileIcon(f.name)} title={f.name} hint={ago(f.at)} />
                   )) : (
-                    <Text style={[s.hintSmall, s.listNote]}>Belum ada. Di laptop, seret file ke jendela oneLink; file masuk ke folder Download HP.</Text>
+                    <Text style={[s.hintSmall, s.listNote]}>Belum ada. Di laptop, seret file ke jendela Olyzano Link; file masuk ke folder Download HP.</Text>
                   )}
                 </Card>
               </Rise>
@@ -2029,7 +2027,7 @@ export default function App() {
               <Rise delay={100}>
                 <Card style={s.list}>
                   <Row first icon="camera" title="Kamera Pro" hint="Zoom, preset, dan kendali manual." onPress={() => OneLink.openProCamera?.()} />
-                  <Row icon="camera" title="Jam memakai kamera Pro" hint={state.watchPro ? 'Tombol kamera di jam membuka kamera oneLink.' : 'Tombol kamera di jam membuka app Kamera bawaan HP, jika aksesibilitas oneLink menyala.'}
+                  <Row icon="camera" title="Jam memakai kamera Pro" hint={state.watchPro ? 'Tombol kamera di jam membuka kamera Olyzano Link.' : 'Tombol kamera di jam membuka app Kamera bawaan HP, jika aksesibilitas Olyzano Link menyala.'}
                     right={<Switch label="Jam memakai kamera Pro" value={Boolean(state.watchPro)} onChange={(v) => OneLink.setWatchCameraPro?.(v)} />} />
                 </Card>
               </Rise>
@@ -2052,7 +2050,7 @@ export default function App() {
           )}
         </ScrollView>
 
-        {/* Bilah tab mengambang, seperti dock OneDesk. Titik di Atur: masih ada izin yang belum aktif */}
+        {/* Bilah tab mengambang, seperti dock Olyzano Desk. Titik di Atur: masih ada izin yang belum aktif */}
         <SafeAreaView edges={['bottom']} style={s.navWrap} pointerEvents="box-none">
           {/* Selama memilih file di Cloud, tempat ini berisi aksinya */}
           {tab === 'cloud' && bar ? (

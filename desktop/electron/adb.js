@@ -158,7 +158,7 @@ const AUDIO_PROBLEMS = [
   [/No known display id to start app|Unknown display id/i,
     'HP tidak bisa membuka app di jendela ini. Tekan Salin log dan kirim lognya.'],
   [/Failed to start audio capture(?!, retrying)|Audio capture error|Cannot create AudioRecord|Could not capture audio playback|Could not read audio|Audio stream error|Audio disabled/i,
-    'Suara HP gagal direkam di HP. Tutup rekaman layar atau jendela app oneLink lain yang memakai suara, lalu mulai mirroring lagi. Jika tetap, tekan Salin log.'],
+    'Suara HP gagal direkam di HP. Tutup rekaman layar atau jendela app Olyzano Link lain yang memakai suara, lalu mulai mirroring lagi. Jika tetap, tekan Salin log.'],
 ];
 
 /** Apakah server scrcpy melaporkan layar HP sudah dimatikan? */

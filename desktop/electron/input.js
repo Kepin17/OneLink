@@ -114,7 +114,7 @@ for key in list(range(1, 249)) + [272, 273, 274]:
     io(0x40045565, key)                # UI_SET_KEYBIT: semua tombol keyboard dan tiga tombol mouse
 for rel in (0, 1, 6, 8):
     io(0x40045566, rel)                # UI_SET_RELBIT: x, y, roda horizontal, roda vertikal
-os.write(fd, struct.pack('80s4HI256i', b'oneLink touchpad', 3, 1, 1, 1, 0, *[0] * 256))
+os.write(fd, struct.pack('80s4HI256i', b'Olyzano Link touchpad', 3, 1, 1, 1, 0, *[0] * 256))
 io(0x5501, 0)                          # UI_DEV_CREATE
 time.sleep(0.5)                        # tunggu compositor mengenali perangkat baru
 print('siap', flush=True)

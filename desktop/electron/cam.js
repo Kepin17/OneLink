@@ -7,11 +7,11 @@
 // Tidak mengimpor electron supaya bagian murninya bisa diuji (lihat cam.test.js).
 import { readdirSync, readFileSync } from 'node:fs';
 
-export const LOOPBACK_SETUP = 'sudo apt install v4l2loopback-dkms ffmpeg && sudo modprobe v4l2loopback exclusive_caps=1 card_label=oneLink';
+export const LOOPBACK_SETUP = 'sudo apt install v4l2loopback-dkms ffmpeg && sudo modprobe v4l2loopback exclusive_caps=1 card_label="Olyzano Link"';
 
 /** Pilih perangkat v4l2loopback dari [{path, name}]: yang bernama oneLink dulu, lalu loopback lain. */
 export function findLoopback(devices) {
-  return devices.find((d) => /onelink/i.test(d.name))?.path
+  return devices.find((d) => /onelink|olyzano/i.test(d.name))?.path
     ?? devices.find((d) => /loopback|dummy video device/i.test(d.name))?.path
     ?? null;
 }

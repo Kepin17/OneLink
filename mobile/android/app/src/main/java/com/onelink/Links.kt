@@ -107,7 +107,7 @@ object Links {
         }
         if (!answers("https://$host/i/${made.link}")) {
           runCatching { server.dropLink(made.link) }
-          throw CloudServer.Problem("Isinya terkirim, tetapi halamannya tidak bisa dibuka. Tekan Check di laptop: Pengaturan OneDesk, Share links")
+          throw CloudServer.Problem("Isinya terkirim, tetapi halamannya tidak bisa dibuka. Tekan Check di laptop: Pengaturan Olyzano Desk, Share links")
         }
         val url = "https://$host/${made.link}#${made.secret}"
         val seconds = System.currentTimeMillis() / 1000.0
@@ -131,7 +131,7 @@ object Links {
 
   private fun domain(server: CloudServer): String {
     val host = server.cards()["domain"]?.let { runCatching { JSONObject(it).getString("host") }.getOrNull() }
-    if (host == null || !Regex("[a-z0-9.-]{4,200}").matches(host)) throw CloudServer.Problem("Domainnya belum siap. Di laptop buka Pengaturan OneDesk, Cloud, lalu siapkan Share links sampai tertulis Ready.")
+    if (host == null || !Regex("[a-z0-9.-]{4,200}").matches(host)) throw CloudServer.Problem("Domainnya belum siap. Di laptop buka Pengaturan Olyzano Desk, Cloud, lalu siapkan Share links sampai tertulis Ready.")
     return host
   }
 
@@ -145,7 +145,7 @@ object Links {
 
   /** Ditandai rahasia, jadi Android 13 ke atas tidak menampilkan isinya di pratinjau salinan. */
   fun copy(context: Context, text: String) {
-    val clip = ClipData.newPlainText("Tautan OneDesk", text)
+    val clip = ClipData.newPlainText("Tautan Olyzano Desk", text)
     if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }
   }

@@ -48,7 +48,7 @@ export const english = {
   Izinkan: 'Allow',
   'Lupakan jam': 'Forget watch',
   'Sambungkan jam ke HP ini lewat app bawaannya, misalnya Galaxy Wearable.': 'Pair the watch with this phone in its own app, such as Galaxy Wearable.',
-  'Pasang oneLink di jam, buka, lalu tekan Mulai.': 'Install oneLink on the watch, open it, and tap Start.',
+  'Pasang Olyzano Link di jam, buka, lalu tekan Mulai.': 'Install Olyzano Link on the watch, open it, and tap Start.',
   'Cocokkan kode yang tampil di jam dan HP.': 'Match the code shown on the watch and the phone.',
   'Sama dengan angka\ndi %s?': 'Same as the code\non %s?',
   jam: 'the watch',

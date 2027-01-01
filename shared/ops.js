@@ -27,7 +27,7 @@ const TARGET = {
 export function agentScript({ channel, chat = '', disk = 90, watch = [] }) {
   const hosts = watch.map((w) => `check_host ${q(String(w.name).replace(/[\r\n\t]/g, ' '))} ${q(w.host)} ${port(w.port)}`).join('\n');
   return `#!/usr/bin/env bash
-# Dibuat oleh oneLink. Jangan disunting; atur dari aplikasinya.
+# Dibuat oleh Olyzano Link. Jangan disunting; atur dari aplikasinya.
 export LC_ALL=C.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 D=${AGENT_DIR}
 STATE="$D/agent.state"; touch "$STATE"
@@ -85,10 +85,10 @@ done < "$STATE"
 [ "\${1:-}" != uji ] || MSG="
 - Pesan uji: notifikasi server ini sudah jalan."
 if [ -n "$MSG" ]; then
-  MSG="[oneLink] $(hostname)$MSG"
+  MSG="[Olyzano Link] $(hostname)$MSG"
   SECRET="$(cat "$D/agent.secret")"
   J="$(printf '%s' "$MSG" | sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g' | awk 'NR>1{printf "\\\\n"} {printf "%s", $0}')"
-${channel === 'discord' ? `  printf 'url = "%s"\\n' "$SECRET" | curl -fsS -m 20 -K - -H 'Content-Type: application/json' -d "{\\"content\\":\\"$J\\"}" >/dev/null` : channel === 'telegram' ? `  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\\n' "$SECRET" | curl -fsS -m 20 -K - --data-urlencode ${q(`chat_id=${chat}`)} --data-urlencode "text=$MSG" >/dev/null` : `  printf 'url = "%s"\\n' "$SECRET" | curl -fsS -m 20 -K - -H 'Title: oneLink' --data-binary "$MSG" >/dev/null`}
+${channel === 'discord' ? `  printf 'url = "%s"\\n' "$SECRET" | curl -fsS -m 20 -K - -H 'Content-Type: application/json' -d "{\\"content\\":\\"$J\\"}" >/dev/null` : channel === 'telegram' ? `  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\\n' "$SECRET" | curl -fsS -m 20 -K - --data-urlencode ${q(`chat_id=${chat}`)} --data-urlencode "text=$MSG" >/dev/null` : `  printf 'url = "%s"\\n' "$SECRET" | curl -fsS -m 20 -K - -H 'Title: Olyzano Link' --data-binary "$MSG" >/dev/null`}
   if [ $? -ne 0 ]; then echo 'Pesan tidak terkirim.'; rm -f "$NEXT"; exit 1; fi
 fi
 [ "\${1:-}" = uji ] && { rm -f "$NEXT"; exit 0; }
@@ -120,7 +120,7 @@ const LOGS = {
   firewall: ['Firewall (yang diblokir)', `if [ -f /var/log/ufw.log ]; then tail -n 2000 /var/log/ufw.log; else dmesg 2>/dev/null | grep 'UFW ' | tail -n 2000; fi`],
   fail2ban: ['fail2ban', 'tail -n 2000 /var/log/fail2ban.log'],
   kernel: ['Kernel', 'dmesg 2>/dev/null | tail -n 2000'],
-  activity: ['Aktivitas dari oneLink', 'tail -n 2000 "$OL_HOME"/.onelink/aktivitas.log'],
+  activity: ['Aktivitas dari Olyzano Link', 'tail -n 2000 "$OL_HOME"/.onelink/aktivitas.log'],
 };
 const logScript = (id, search) => `{ ${LOGS[id][1]}; } 2>&1 ${search ? `| grep -iF -- ${q(search)} ` : ''}| tail -n 200 || true`;
 
@@ -285,7 +285,7 @@ crontab -l 2>/dev/null | while IFS= read -r l; do printf 'line\\t%s\\n' "$(print
       const ours = rest.match(/ # onelink:[\w-]+$/);
       const command = ours ? rest.slice(0, ours.index) : rest;
       return {
-        key: `${i}`, icon: 'clock', title: cronText(spec.replace(/\s+/g, ' ')), badge: off ? 'mati' : ours ? 'oneLink' : '', hint: command,
+        key: `${i}`, icon: 'clock', title: cronText(spec.replace(/\s+/g, ' ')), badge: off ? 'mati' : ours ? 'Olyzano Link' : '', hint: command,
         actions: ours ? [] : [
           { label: 'Jalankan sekarang', confirm: `Perintah ini dijalankan sekarang: ${command}`, run: () => ({ root: false, show: true, done: 'Jadwal dijalankan', timeout: 600_000, script: `cd "$OL_HOME"\nbash -c ${q(command)} 2>&1 | tail -n 200` }) },
           off ? { label: 'Nyalakan', run: () => ({ script: editCron(line, body), done: 'Jadwal dinyalakan' }) }

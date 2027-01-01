@@ -140,7 +140,7 @@ function Automatic({ settings, setSetting, input }) {
         {group('Keamanan', <>
       {row('lock', 'Kunci otomatis', linux ? 'Laptop terkunci 30 detik setelah HP menjauh, kecuali laptopnya masih dipakai.' : 'Hanya tersedia di Linux.', 'autolock', linux && settings.autolock, { first: true, disabled: !linux })}
       {linux && settings.autolock && row('user', 'Buka kunci saat HP kembali',
-        'Hanya kunci yang dibuat oneLink. Jika wajahmu terdaftar di OneDesk, laptop baru terbuka setelah wajahmu juga terlihat. Tanpa itu, siapa pun yang membawa HP ini bisa membukanya.', 'autounlock', settings.autounlock)}
+        'Hanya kunci yang dibuat Olyzano Link. Jika wajahmu terdaftar di Olyzano Desk, laptop baru terbuka setelah wajahmu juga terlihat. Tanpa itu, siapa pun yang membawa HP ini bisa membukanya.', 'autounlock', settings.autounlock)}
       {row('text', 'Salin kode OTP', 'Dari notifikasi HP ke clipboard, lalu dihapus setelah 30 detik. Tidak berjalan saat laptop terkunci.', 'otpAuto', settings.otpAuto)}
       {row('power', 'Tidurkan dan matikan dari HP', 'HP selalu meminta konfirmasi dulu. Musik, volume dan kunci layar tetap bisa tanpa izin ini.', 'phonePower', settings.phonePower)}
         </>)}
@@ -184,11 +184,11 @@ function PhoneTools({ f, act }) {
           {mic.error ? mic.error
             : mic.phone ? (mic.ready ? `Pilih "${mic.device}" sebagai mikrofon di Zoom atau Meet.` : 'Menyiapkan mikrofon virtual…')
               : win ? 'Butuh VB-Audio Virtual Cable. Di Zoom atau Meet pilih mikrofon "CABLE Output".'
-                : linux ? 'Muncul sebagai mikrofon "oneLink-Mikrofon-HP".' : 'Baru untuk Linux dan Windows.'}
+                : linux ? 'Muncul sebagai mikrofon "Olyzano-Link-Mikrofon-HP".' : 'Baru untuk Linux dan Windows.'}
         </Fact>
         <Fact k="Webcam">
           {cam.error ? cam.error
-            : cam.virtual ? `Kamera virtual ${cam.virtual} aktif. Pilih "oneLink" di Zoom atau Meet.`
+            : cam.virtual ? `Kamera virtual ${cam.virtual} aktif. Pilih "Olyzano Link" di Zoom atau Meet.`
               : linux ? 'Tampil di jendela Kamera HP. Supaya muncul di Zoom atau Meet, pasang v4l2loopback dan ffmpeg sekali:'
                 : 'Tampil di jendela Kamera HP. Untuk Zoom atau Meet, tangkap jendela itu dengan OBS lalu Start Virtual Camera.'}
         </Fact>
@@ -259,7 +259,7 @@ export default function Shortcuts({ device, act, settings = {}, setSetting }) {
             )}>
               <Hint>Laptop memakai internet HP. Lewat kabel, USB tethering paling cepat dan tidak memutus WiFi HP.</Hint>
               {hot?.mode === 'manual' && <Hint>Nyalakan hotspot di HP dengan nama {hot.ssid} dan sandi {hot.pass}, supaya laptop bisa tersambung otomatis berikutnya.</Hint>}
-              {!usb && <Hint>Sekarang tersambung lewat {linksLabel(device.links ?? [])}. Hotspot bisa memutus WiFi HP, jadi colok kabel supaya oneLink tetap tersambung.</Hint>}
+              {!usb && <Hint>Sekarang tersambung lewat {linksLabel(device.links ?? [])}. Hotspot bisa memutus WiFi HP, jadi colok kabel supaya Olyzano Link tetap tersambung.</Hint>}
             </Tool>
             <PhoneTools f={f} act={act} />
             <Tool title="Lanjut di laptop">

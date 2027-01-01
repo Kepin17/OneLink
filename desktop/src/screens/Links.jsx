@@ -100,7 +100,7 @@ export function ShareDialog({ start, act, onClose, onSettings }) {
           </>
         ) : info && !info.ready ? (
           <>
-            <T style={{ color: color.muted }}>Siapkan domainmu sekali di Pengaturan OneDesk, bagian Share links. Sesudah itu file bisa dibagikan ke siapa saja.</T>
+            <T style={{ color: color.muted }}>Siapkan domainmu sekali di Pengaturan Olyzano Desk, bagian Share links. Sesudah itu file bisa dibagikan ke siapa saja.</T>
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}><Button kind="ghost" title="Tutup" onPress={() => onClose()} /><Button title="Buka Pengaturan" onPress={() => { onSettings(); onClose(); }} /></View>
           </>
         ) : (
@@ -284,7 +284,7 @@ export default function Links({ act, setCatcher, onBack, onSettings }) {
       {info && !info.online ? <T style={{ ...muted, marginBottom: space.m }}>Server tidak terjangkau. Jumlah unduhannya dari pembaruan terakhir.</T> : null}
       {!info ? <Card>{problem ? <Empty icon="share" title={problem} /> : <T style={{ color: color.muted }}>Memuat…</T>}</Card>
         : !info.ready && !info.links.length ? (
-          <Card><Empty icon="share" title="Domain belum disiapkan" hint="Siapkan sekali di Pengaturan OneDesk, bagian Share links. Sesudah itu file bisa dibagikan ke siapa saja, terenkripsi sejak dari laptop ini.">
+          <Card><Empty icon="share" title="Domain belum disiapkan" hint="Siapkan sekali di Pengaturan Olyzano Desk, bagian Share links. Sesudah itu file bisa dibagikan ke siapa saja, terenkripsi sejak dari laptop ini.">
             <View style={{ marginTop: 12 }}><Button title="Buka Pengaturan" onPress={onSettings} /></View>
           </Empty></Card>
         ) : shown.length ? shown.map((row) => <LinkCard key={row.id} row={row} act={act} reload={read} />) : (

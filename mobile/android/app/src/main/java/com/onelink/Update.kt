@@ -80,14 +80,14 @@ object Update {
     if (seen.getLong("told", 0) == info.optLong("code")) return
     if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL, "Pembaruan oneLink", NotificationManager.IMPORTANCE_LOW))
+    if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL, "Pembaruan Olyzano Link", NotificationManager.IMPORTANCE_LOW))
     val open = PendingIntent.getActivity(context, NOTE_ID,
       Intent(context, MainActivity::class.java).putExtra("open", "update").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     @Suppress("DEPRECATION")
     val note = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context).setPriority(Notification.PRIORITY_LOW))
       .setSmallIcon(android.R.drawable.stat_sys_download_done)
-      .setContentTitle("Versi baru oneLink")
+      .setContentTitle("Versi baru Olyzano Link")
       .setContentText("Dari laptop, ${(info.optLong("size") + 500_000) / 1_000_000} MB")
       .setContentIntent(open)
       .setAutoCancel(true)
@@ -154,7 +154,7 @@ object Update {
 
   /** Tanda tangan diperiksa Android sendiri: APK dengan kunci lain ditolak pemasang. */
   private fun install(context: Context, file: File): String? {
-    if (context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName != context.packageName) return "Berkas itu bukan oneLink"
+    if (context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName != context.packageName) return "Berkas itu bukan Olyzano Link"
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.cloud", file)
     context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))

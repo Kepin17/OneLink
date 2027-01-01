@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Watch face OneDesk, Watch Face Format versi 2. Dua gaya (Tumpuk dan Cincin baterai) dan lima warna, dipilih dengan menekan lama watch face.
      Tiap gaya punya versi redup sendiri untuk always-on (Variant mode="AMBIENT"): tanpa warna, garis tipis, dan sedikit piksel menyala.
-     Baterai laptop dan HP datang dari app oneLink di jam (BatteryFace.kt); baterai jam langsung dari sistem. -->
+     Baterai laptop dan HP datang dari app Olyzano Link di jam (BatteryFace.kt); baterai jam langsung dari sistem. -->
 <WatchFace width="450" height="450">
   <Metadata key="CLOCK_TYPE" value="DIGITAL"/>
   <Metadata key="PREVIEW_TIME" value="10:09:00"/>

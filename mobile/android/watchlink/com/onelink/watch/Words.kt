@@ -32,14 +32,14 @@ object Words {
     Pencocokannya tetap tersimpan = Still paired
     Sambungkan = Connect
     Hubungkan ke HP = Connect to phone
-    Buka oneLink di HP dulu = Open oneLink on the phone first
+    Buka Olyzano Link di HP dulu = Open Olyzano Link on the phone first
     Mulai = Start
     Sama dengan di HP? = Same as on the phone?
     Berlaku %s = Valid for %s
     Tekan Cocok di HP juga = Tap Match on the phone too
     Tidak cocok = No match
     Cocok = Match
-    HP tidak ditemukan. Pasang oneLink terbaru di HP, lalu coba lagi. = Phone not found. Update oneLink on the phone and try again.
+    HP tidak ditemukan. Pasang Olyzano Link terbaru di HP, lalu coba lagi. = Phone not found. Update Olyzano Link on the phone and try again.
     Kode tidak cocok. Coba lagi. = Codes didn't match. Try again.
     HP mengirim kunci yang salah. Coba lagi. = The phone sent a bad key. Try again.
     Dibatalkan di HP = Cancelled on the phone
@@ -133,7 +133,7 @@ object Words {
     Rekaman terlalu pendek = Recording was too short
     Merekam, hentikan dari jam = Recording, stop it from the watch
     %s, dikendalikan dari jam = %s, controlled from the watch
-    Buka One Camera untuk jam = Open One Camera for your watch
+    Buka Olyzano Cam untuk jam = Open Olyzano Cam for your watch
     Tersimpan di HP = Saved on the phone
     Mode %s, ganti = %s mode, change
     Potret = Portrait
@@ -205,7 +205,7 @@ object Words {
     HP dicari dari jam = Your watch is looking for this phone
     Ketuk Hentikan jika sudah ketemu = Tap Stop once you find it
     Nada alarm HP tidak bisa diputar = Couldn't play the phone alarm
-    Android menolak. Buka oneLink di HP sekali, lalu coba lagi = Open oneLink on the phone once, then try again
+    Android menolak. Buka Olyzano Link di HP sekali, lalu coba lagi = Open Olyzano Link on the phone once, then try again
 
     # Agent
     Agent ingin menjalankan perintah = Agent wants to run a command
@@ -251,9 +251,9 @@ object Words {
     Putar = Play
     Kunci laptop = Lock laptop
     Sambungan ke laptop sedang diputuskan = The laptop is disconnected
-    HP belum dicocokkan dengan oneLink di laptop = The phone isn't paired with a laptop
+    HP belum dicocokkan dengan Olyzano Link di laptop = The phone isn't paired with a laptop
     Laptop tidak terjangkau = Laptop out of reach
-    Laptop menolak. Cocokkan ulang HP di oneLink. = The laptop refused. Pair the phone again.
+    Laptop menolak. Cocokkan ulang HP di Olyzano Link. = The laptop refused. Pair the phone again.
     Perintah kedaluwarsa. Pastikan jam HP dan laptop sama, lalu coba lagi. = Expired. Check the phone and laptop clocks.
     Baterai laptop %s persen = Laptop battery %s percent
     Baterai HP %s persen = Phone battery %s percent

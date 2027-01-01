@@ -1,6 +1,7 @@
 // Gambar HP, laptop dan baterai bergaya OneDesk, serta layar pembuka.
 import { useEffect, useState } from 'react';
 import { color, Icon } from './ui.jsx';
+import { link, linkWord } from '../../shared/brand.js';
 
 const outline = { fill: color.card, stroke: color.object, strokeWidth: 3 };
 
@@ -42,7 +43,7 @@ export function BatteryArt({ level = 0, charging }) {
 
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** Layar pembuka: logo tergambar, lalu namanya. Hilang sendiri sekitar 1,2 detik, atau langsung saat diklik. */
+/** Layar pembuka: logonya muncul sebagai huruf O, lalu sisa namanya. Hilang sendiri sekitar 1,2 detik, atau langsung saat diklik. */
 export function Splash() {
   const [phase, setPhase] = useState('in'); // in, out, gone
   useEffect(() => {
@@ -54,11 +55,10 @@ export function Splash() {
   if (phase === 'gone') return null;
   return (
     <div className={`splash${phase === 'out' ? ' splash-out' : ''}`} aria-hidden="true" onClick={() => setPhase('gone')}>
-      <svg width="84" height="84" viewBox="20 20 60 60">
-        <path className="splash-ring" pathLength="100" d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" />
-        <circle className="splash-dot" cx="50" cy="24" r="5" />
+      <svg width="300" viewBox={`0 0 ${linkWord.width} ${linkWord.height}`}>
+        <g transform={`translate(${linkWord.o.x} ${linkWord.o.y}) scale(${linkWord.o.scale})`}><path className="splash-logo" d={link} /></g>
+        <path className="splash-word" d={linkWord.letters} />
       </svg>
-      <div className="splash-word">oneLink</div>
     </div>
   );
 }

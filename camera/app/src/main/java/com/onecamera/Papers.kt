@@ -53,7 +53,7 @@ object Pdf {
     put("%PDF-1.4\n"); put(byteArrayOf(37, -30, -29, -49, -45, 10))
     begin(1); put("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
     begin(2); put("<< /Type /Pages /Count $count /Kids [${(0 until count).joinToString(" ") { "${4 + it * 3} 0 R" }}] >>\nendobj\n")
-    begin(3); put("<< /Producer (One Camera) /Title (${title.filter { it.code in 32..126 && it !in "()\\" }}) >>\nendobj\n")
+    begin(3); put("<< /Producer (Olyzano Cam) /Title (${title.filter { it.code in 32..126 && it !in "()\\" }}) >>\nendobj\n")
     for (i in 0 until count) { val p = page(i); val n = 4 + i * 3; val k = 841.89f / maxOf(p.w, p.h); val w = f(p.w * k); val h = f(p.h * k); val draw = "q $w 0 0 $h 0 0 cm /G Do Q\n" // sisi panjangnya sepanjang A4
       begin(n); put("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $w $h] /Contents ${n + 1} 0 R /Resources << /XObject << /G ${n + 2} 0 R >> >> >>\nendobj\n")
       begin(n + 1); put("<< /Length ${draw.length} >>\nstream\n${draw}endstream\nendobj\n")

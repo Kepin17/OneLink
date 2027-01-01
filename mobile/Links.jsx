@@ -396,7 +396,7 @@ export function LinksPage({ direct, onBack, onTop }) {
           {job.busy ? <Card style={s.list}><Row first icon="send" title={`Mengunggah ${Math.round((job.share ?? 0) * 100)}%`} hint={job.name} onPress={() => setMaking('jalan')} /></Card> : null}
           {!direct ? <Card><Text style={s.note}>Pasang dulu akses cloud di halaman Cloud, saat HP tersambung ke laptop. Sesudah itu tautan bisa dibuat tanpa laptop.</Text></Card>
             : !got ? (msg ? null : <Text style={[s.hint, s.center]}>Membaca daftar…</Text>)
-              : !got.ready ? <Card><Text style={s.note}>Domainnya belum siap. Di laptop buka Pengaturan OneDesk, Cloud, lalu siapkan Share links sampai tertulis Ready.</Text></Card>
+              : !got.ready ? <Card><Text style={s.note}>Domainnya belum siap. Di laptop buka Pengaturan Olyzano Desk, Cloud, lalu siapkan Share links sampai tertulis Ready.</Text></Card>
                 : !rows.length ? <Card><Text style={s.note}>Belum ada tautan. Tahan lama file di Cloud lalu tekan Buat tautan, atau pilih Buat tautan di menu Bagikan app mana pun.</Text></Card> : null}
           {[...live, ...rows.filter((r) => r.ended)].map((r) => <LinkCard key={r.id} row={r} onOpen={() => { setOpen(r.id); setMsg(null); onTop(); }} />)}
           {rows.length ? <Text style={[s.hintSmall, s.center]}>Satu daftar dengan laptop. Yang berakhir hilang setelah 30 hari.</Text> : null}

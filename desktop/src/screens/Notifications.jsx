@@ -52,7 +52,7 @@ function History({ history }) {
       <Card>
         <SearchBar value={query} onChange={setQuery} placeholder="Cari di riwayat: app, pengirim, isi, atau tanggal" />
         {apps.length > 1 && <Chips options={[['all', 'Semua app'], ...apps]} value={app} onChange={setApp} />}
-        <T style={{ color: color.muted, fontSize: 12 }}>Riwayat hanya disimpan selama oneLink terbuka, paling banyak 500 notifikasi.</T>
+        <T style={{ color: color.muted, fontSize: 12 }}>Riwayat hanya disimpan selama Olyzano Link terbuka, paling banyak 500 notifikasi.</T>
       </Card>
       {results.length === 0 && <Card><T style={{ color: color.muted }}>{history.length ? 'Tidak ada yang cocok.' : 'Riwayat masih kosong.'}</T></Card>}
       {results.length > 0 && <Card style={{ gap: 0, paddingVertical: 4 }}>{results.slice(0, 200).map((n, i) => (
@@ -108,7 +108,7 @@ export default function Notifications({ device, devices = [], multi, notes, clea
 
   return (
     <View>
-      <Title hint="Aktifkan akses notifikasi di app oneLink pada HP.">Notifikasi</Title>
+      <Title hint="Aktifkan akses notifikasi di app Olyzano Link pada HP.">Notifikasi</Title>
       {!device ? <Locked /> : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>

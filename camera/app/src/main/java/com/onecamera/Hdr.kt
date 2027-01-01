@@ -10,7 +10,7 @@ import java.util.Locale
  */
 object Hdr {
   private const val NS = "http://ns.adobe.com/xap/1.0/\u0000"
-  private const val HEAD = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"One Camera\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+  private const val HEAD = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Olyzano Cam\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
   private const val TAIL = "</rdf:RDF></x:xmpmeta>"
 
   /** photo: JPEG yang sudah jadi, termasuk EXIF-nya. map: peta terang sebagai JPEG abu-abu. null jika fotonya bukan JPEG yang dikenal. */

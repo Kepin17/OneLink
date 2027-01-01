@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Tes silang tautan berbagi: ShareLinks.kt mengirim ke server buatan, lalu isinya dibuka seperti penerima dan dibaca OneDesk di laptop.
+"""Tes silang tautan berbagi: ShareLinks.kt mengirim ke server buatan, lalu isinya dibuka seperti penerima dan dibaca Olyzano Desk di laptop.
 
     python3 mobile/android/tes/tautan_hp.py [FOLDER APP ONEDESK]    bawaannya ~/.local/share/onedesk/app
 
-Semuanya di folder sementara dan 127.0.0.1. Butuh rclone, OneDesk, dan Gradle yang sudah pernah membangun app.
+Semuanya di folder sementara dan 127.0.0.1. Butuh rclone, Olyzano Desk, dan Gradle yang sudah pernah membangun app.
 """
 import base64, json, os, pathlib, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request
 

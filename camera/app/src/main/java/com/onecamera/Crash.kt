@@ -33,7 +33,7 @@ object Crash {
     Thread.setDefaultUncaughtExceptionHandler { thread, e ->
       Log.e("OneCamera", "Berhenti di thread ${thread.name}", e)
       runCatching {
-        val text = "One Camera ${version(c)}, ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}, thread ${thread.name}\n${Log.getStackTraceString(e)}".take(8000)
+        val text = "Olyzano Cam ${version(c)}, ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}, thread ${thread.name}\n${Log.getStackTraceString(e)}".take(8000)
         file(c).writeText(text)
         c.startActivity(Intent(c, CrashActivity::class.java).putExtra("text", text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
       }
@@ -46,7 +46,7 @@ object Crash {
     Log.i("OneCamera", what, e)
     notes.addLast(SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()) + " " + what + if (e == null) "" else "\n" + Log.getStackTraceString(e).take(1500)); while (notes.size > 40) notes.removeFirst()
   }
-  fun head(c: Context) = "One Camera ${version(c)}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n"
+  fun head(c: Context) = "Olyzano Cam ${version(c)}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n"
   fun story() = synchronized(notes) { "\nKejadian\n" + notes.joinToString("\n") }
   private fun version(c: Context) = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull()
 
@@ -59,11 +59,11 @@ class CrashActivity : Activity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     val text = intent.getStringExtra("text") ?: ""; val edge = (20 * resources.displayMetrics.density).toInt()
-    title = "One Camera berhenti"
+    title = "Olyzano Cam berhenti"
     val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(edge, edge, edge, edge) }
-    box.addView(TextView(this).apply { textSize = 17f; this.text = "One Camera berhenti karena error. Salin laporannya, lalu kirim supaya bisa diperbaiki." })
-    box.addView(Button(this).apply { this.text = "Salin laporan"; setOnClickListener { this@CrashActivity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Error One Camera", text)); this.text = "Laporan disalin" } })
-    box.addView(Button(this).apply { this.text = "Buka One Camera lagi"; setOnClickListener { startActivity(Intent(this@CrashActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() } })
+    box.addView(TextView(this).apply { textSize = 17f; this.text = "Olyzano Cam berhenti karena error. Salin laporannya, lalu kirim supaya bisa diperbaiki." })
+    box.addView(Button(this).apply { this.text = "Salin laporan"; setOnClickListener { this@CrashActivity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Error Olyzano Cam", text)); this.text = "Laporan disalin" } })
+    box.addView(Button(this).apply { this.text = "Buka Olyzano Cam lagi"; setOnClickListener { startActivity(Intent(this@CrashActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() } })
     box.addView(TextView(this).apply { textSize = 12f; setTextIsSelectable(true); this.text = text })
     val scroll = ScrollView(this).apply { addView(box); clipToPadding = false }
     scroll.setOnApplyWindowInsetsListener { v, i -> val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); v.setPadding(0, bars.top, 0, bars.bottom); i }

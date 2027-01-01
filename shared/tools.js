@@ -189,7 +189,7 @@ grep -qiE '^\\s*Include\\s+/etc/ssh/sshd_config\\.d/' /etc/ssh/sshd_config && pr
     const root = now.permitrootlogin === 'without-password' ? 'prohibit-password' : now.permitrootlogin;
     const editable = rows(text, 'include').length > 0;
     return {
-      note: editable ? 'Setelah diubah, oneLink mencoba login lagi. Kalau gagal, pengaturan lama kembali sendiri dalam 90 detik.' : 'Server ini tidak memakai folder sshd_config.d, jadi ubah lewat File Manager atau Terminal.',
+      note: editable ? 'Setelah diubah, Olyzano Link mencoba login lagi. Kalau gagal, pengaturan lama kembali sendiri dalam 90 detik.' : 'Server ini tidak memakai folder sshd_config.d, jadi ubah lewat File Manager atau Terminal.',
       sections: [{
         rows: [['Port', now.port], ['Login root', { yes: 'Boleh', no: 'Dilarang', 'prohibit-password': 'Hanya dengan kunci' }[root] ?? root], ['Login dengan kata sandi', now.passwordauthentication === 'yes' ? 'Boleh' : 'Dilarang'], ['Login dengan kunci', now.pubkeyauthentication === 'yes' ? 'Boleh' : 'Dilarang']]
           .map(([title, hint]) => ({ key: title, icon: 'lock', title, hint: String(hint ?? '-') })),
@@ -205,7 +205,7 @@ grep -qiE '^\\s*Include\\s+/etc/ssh/sshd_config\\.d/' /etc/ssh/sshd_config && pr
             const next = port(v.port);
             must(['yes', 'no', 'prohibit-password'].includes(v.root), 'Pilih aturan login root.');
             must(v.password || v.pubkey, 'Minimal satu cara masuk harus boleh.');
-            const conf = `# Ditulis oleh oneLink\nPort ${next}\nPermitRootLogin ${v.root}\nPasswordAuthentication ${v.password ? 'yes' : 'no'}\nKbdInteractiveAuthentication ${v.password ? 'yes' : 'no'}\nPubkeyAuthentication ${v.pubkey ? 'yes' : 'no'}`;
+            const conf = `# Ditulis oleh Olyzano Link\nPort ${next}\nPermitRootLogin ${v.root}\nPasswordAuthentication ${v.password ? 'yes' : 'no'}\nKbdInteractiveAuthentication ${v.password ? 'yes' : 'no'}\nPubkeyAuthentication ${v.pubkey ? 'yes' : 'no'}`;
             const revert = `if [ -f /var/lib/onelink/sshd.old ]; then cp -a /var/lib/onelink/sshd.old ${CONF}; else rm -f ${CONF}; fi\n${RELOAD_SSHD}`;
             const apply = `rm -f "$B/sshd.old"; [ -f ${CONF} ] && cp -a ${CONF} "$B/sshd.old" || true
 # Port baru dibuka dulu di firewall yang menyala, supaya tidak terkunci
@@ -242,7 +242,7 @@ printf 'port\\t%s\\n' ${q(profile.port)}
     const list = rows(text, 'rule').map((r) => r[0]).filter((r) => RULE.test(r));
     const allowSsh = ports.map((p) => `ufw allow ${p}/tcp`).join('\n');
     return {
-      note: `Port SSH ${ssh} selalu dibiarkan terbuka. Saat dinyalakan atau diberi aturan tolak, oneLink mencoba login lagi; kalau gagal, firewall mati lagi sendiri dalam 90 detik.`,
+      note: `Port SSH ${ssh} selalu dibiarkan terbuka. Saat dinyalakan atau diberi aturan tolak, Olyzano Link mencoba login lagi; kalau gagal, firewall mati lagi sendiri dalam 90 detik.`,
       sections: [{
         title: on ? 'Menyala' : 'Mati',
         rows: list.map((rule) => ({

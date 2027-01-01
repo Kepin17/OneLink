@@ -147,8 +147,8 @@ class Cam(private val context: Context, private val manager: CameraManager, priv
       @SuppressLint("MissingPermission")
       manager.openCamera(id, object : CameraDevice.StateCallback() {
         override fun onOpened(d: CameraDevice) { if (mine != generation) return d.close(); device = d; wire(mine); work(900) { if (mine == generation && session == null) wire(mine, true) } }
-        override fun onDisconnected(d: CameraDevice) { d.close(); Crash.note("kamera $id diputus"); lost(mine, "Kamera sedang dipakai app lain. Buka One Camera lagi setelah app itu ditutup.", true) }
-        override fun onError(d: CameraDevice, code: Int) { d.close(); Crash.note("kamera $id error $code"); lost(mine, if (code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) "Kamera sedang dipakai app lain." else "Kamera HP sedang bermasalah. Tutup One Camera, lalu buka lagi.", code != ERROR_CAMERA_DISABLED) }
+        override fun onDisconnected(d: CameraDevice) { d.close(); Crash.note("kamera $id diputus"); lost(mine, "Kamera sedang dipakai app lain. Buka Olyzano Cam lagi setelah app itu ditutup.", true) }
+        override fun onError(d: CameraDevice, code: Int) { d.close(); Crash.note("kamera $id error $code"); lost(mine, if (code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) "Kamera sedang dipakai app lain." else "Kamera HP sedang bermasalah. Tutup Olyzano Cam, lalu buka lagi.", code != ERROR_CAMERA_DISABLED) }
       }, back)
     }.onFailure { Crash.note("kamera $id tidak terbuka", it); val off = (it as? CameraAccessException)?.reason == CameraAccessException.CAMERA_DISABLED; lost(mine, if (off) "Kamera dimatikan di setelan HP." else "Kamera HP tidak bisa dibuka.", !off) }
   }

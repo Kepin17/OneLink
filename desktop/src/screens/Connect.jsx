@@ -17,7 +17,7 @@ const STATUS = {
 };
 const MODES = [['turbo', 'Turbo'], ['kabel', 'Kabel'], ['wifi', 'WiFi']];
 const MODE_HINT = {
-  turbo: 'Kabel dan WiFi sekaligus. Mirroring dan kirim file lewat kabel yang lebih cepat; kalau kabel dicabut, oneLink tetap tersambung lewat WiFi.',
+  turbo: 'Kabel dan WiFi sekaligus. Mirroring dan kirim file lewat kabel yang lebih cepat; kalau kabel dicabut, Olyzano Link tetap tersambung lewat WiFi.',
   kabel: 'Hanya lewat kabel. WiFi HP tidak dipakai dan tidak disambung ulang otomatis.',
   wifi: 'Tanpa kabel. Kalau kabel tetap tercolok, kabel hanya mengecas.',
 };
@@ -161,10 +161,10 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
           <Card style={{ gap: 0, paddingVertical: 4, marginBottom: 0 }}>
             <Row first icon="link" title="Cara tersambung" hint={LAN_HINT[lanOn]}
               below={<Segmented fill label="Cara tersambung" options={[['debug', 'Debug aktif'], ['lan', 'Tanpa debug']]} value={lanOn ? 'lan' : 'debug'}
-                onChange={(v) => setSetting('lanEnabled', v === 'lan', v === 'lan' ? 'Tanpa debug menyala: buka oneLink di HP, Atur, lalu Tanpa debug' : 'Debug aktif')} />} />
+                onChange={(v) => setSetting('lanEnabled', v === 'lan', v === 'lan' ? 'Tanpa debug menyala: buka Olyzano Link di HP, Atur, lalu Tanpa debug' : 'Debug aktif')} />} />
             {list.map((d) => (
               <Row key={d.id ?? d.serial} icon="phone" title={d.model}
-                hint={`${linksLabel(d.links)}, ${isLanDevice(d) && d.status === 'offline' ? 'tidak terhubung, buka oneLink di HP' : (STATUS[d.status] ?? '').toLowerCase()}`}>
+                hint={`${linksLabel(d.links)}, ${isLanDevice(d) && d.status === 'offline' ? 'tidak terhubung, buka Olyzano Link di HP' : (STATUS[d.status] ?? '').toLowerCase()}`}>
                 {d.status === 'new' && <Button title="Cocokkan kode" disabled={busy} onPress={() => run(() => pair(d.serial))} />}
                 {d.status === 'paused' && <TextButton title="Lupakan" disabled={busy} onPress={() => run(() => link.forget(d.serial), 'Perangkat dilupakan')} />}
                 {d.status === 'ready' && (
@@ -219,7 +219,7 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
             <Card style={{ gap: 0, paddingVertical: 4, marginBottom: 0 }}>
               <Row first icon="bolt" title="Lewat kabel" hint="Aktifkan Opsi Pengembang di HP, nyalakan USB debugging, colok kabel, lalu izinkan di layar HP." />
               <Row icon="wifi" title="Lewat WiFi (Android 11 ke atas)" hint="Buka Proses debug nirkabel di HP pada WiFi yang sama, lalu tekan Cari perangkat." />
-              <Row icon="phone" title="Tanpa debug" hint="Pilih Tanpa debug di atas, lalu cari laptop dari app oneLink di HP." />
+              <Row icon="phone" title="Tanpa debug" hint="Pilih Tanpa debug di atas, lalu cari laptop dari app Olyzano Link di HP." />
             </Card>
           )}
         </div>

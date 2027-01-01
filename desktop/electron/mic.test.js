@@ -5,7 +5,7 @@ import * as M from './mic.js';
 
 test('argumen pactl dan nomor modul', () => {
   assert.deepEqual(M.pipeSourceArgs('/tmp/f'), ['load-module', 'module-pipe-source', 'source_name=onelink_mic', 'file=/tmp/f',
-    'format=s16le', 'rate=48000', 'channels=1', 'source_properties=device.description=oneLink-Mikrofon-HP']);
+    'format=s16le', 'rate=48000', 'channels=1', 'source_properties=device.description=Olyzano-Link-Mikrofon-HP']);
   assert.equal(M.parseModuleIndex('536870913\n'), 536870913);
   assert.equal(M.parseModuleIndex('Failure: Module initialization failed'), null);
   assert.deepEqual(M.staleModules('12\tmodule-null-sink\tsink_name=x\n31\tmodule-pipe-source\tsource_name=onelink_mic file=/tmp/a\n'), [31]);

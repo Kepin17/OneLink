@@ -165,7 +165,7 @@ export default function Ssh({ act, setCatcher }) {
       {ask?.fields && <FormDialog key={`${ask.title}${ask.error}${ask.fields.length}`} title={ask.title} fields={ask.fields} error={ask.error} submit="Lanjutkan" onSubmit={ask.done} onCancel={() => ask.done(null)} />}
       {ask?.host && <HostKey host={ask.host} onDone={ask.done} />}
       {removing && (
-        <ConfirmDialog title={`Hapus ${removing.name}?`} message="Data server ini dihapus dari oneLink. File di server dan berkas kuncimu tidak disentuh."
+        <ConfirmDialog title={`Hapus ${removing.name}?`} message="Data server ini dihapus dari Olyzano Link. File di server dan berkas kuncimu tidak disentuh."
           onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} />
       )}
     </View>

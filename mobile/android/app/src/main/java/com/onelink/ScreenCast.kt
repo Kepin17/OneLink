@@ -147,7 +147,7 @@ class CastService : Service() {
     val surface = c.createInputSurface()
     c.start()
     codec = c
-    display = p.createVirtualDisplay("oneLink", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+    display = p.createVirtualDisplay("Olyzano Link", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
     active = true
     Thread({ stream(c, w, h) }, "oneLink-cast").start()
   }

@@ -141,7 +141,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       promise.resolve(when (r) {
         DesktopLink.Result.SENT -> "$name ($pages halaman) terkirim ke Unduhan/oneLink di laptop."
         DesktopLink.Result.NOT_PAIRED -> "Cocokkan dulu dengan laptop."
-        DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan oneLink terbuka."
+        DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan Olyzano Link terbuka."
         DesktopLink.Result.REJECTED -> "Laptop menolak file. Coba cocokkan ulang."
       })
     }.start()
@@ -190,7 +190,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   @ReactMethod
   fun micStart(promise: Promise) {
     if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-      return promise.resolve("Izinkan mikrofon untuk oneLink dulu.")
+      return promise.resolve("Izinkan mikrofon untuk Olyzano Link dulu.")
     Thread {
       val why = LinkStream.check(context, "mic")
       if (why == null) MicService.start(context)
@@ -205,7 +205,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
   @ReactMethod
   fun camStart(front: Boolean, promise: Promise) {
     if (context.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-      return promise.resolve("Izinkan kamera untuk oneLink dulu.")
+      return promise.resolve("Izinkan kamera untuk Olyzano Link dulu.")
     Thread {
       val why = LinkStream.check(context, "cam")
       if (why == null) {

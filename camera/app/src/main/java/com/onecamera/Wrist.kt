@@ -36,13 +36,13 @@ class Wrist(private val context: Context, private val command: (JSONObject) -> U
   private val wire = object : ServiceConnection {
     override fun onServiceConnected(n: ComponentName, b: IBinder) { link = Messenger(b); last = ""; tell(HELLO) }
     override fun onServiceDisconnected(n: ComponentName) { link = null; hungry = false; changed(false) }
-    override fun onNullBinding(n: ComponentName) { Crash.note("oneLink menolak kendali jam"); changed(false) }
+    override fun onNullBinding(n: ComponentName) { Crash.note("Olyzano Link menolak kendali jam"); changed(false) }
   }
 
   /** false jika oneLink yang mengerti kendali kamera belum terpasang. */
   fun open(): Boolean {
     if (bound) return true; if (!installed(context)) return false
-    bound = runCatching { context.bindService(Intent().setComponent(ComponentName(ONELINK, "$ONELINK.CameraDoor")), wire, Context.BIND_AUTO_CREATE) }.onFailure { Crash.note("oneLink tidak bisa dihubungi", it) }.getOrDefault(false)
+    bound = runCatching { context.bindService(Intent().setComponent(ComponentName(ONELINK, "$ONELINK.CameraDoor")), wire, Context.BIND_AUTO_CREATE) }.onFailure { Crash.note("Olyzano Link tidak bisa dihubungi", it) }.getOrDefault(false)
     if (!bound) runCatching { context.unbindService(wire) }
     return bound
   }

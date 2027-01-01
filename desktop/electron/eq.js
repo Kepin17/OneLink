@@ -44,7 +44,7 @@ export const preamp = (gains) => 0 - Math.max(0, ...gains) || 0;
 
 /** Isi file Equalizer APO (oneLink.txt). Mati: tanpa filter, suara tetap seperti aslinya. */
 export function apoConfig(gains, enabled) {
-  const head = '# Dibuat oleh oneLink. Diubah dari halaman Pintasan atau app oneLink di HP.';
+  const head = '# Dibuat oleh Olyzano Link. Diubah dari halaman Pintasan atau app Olyzano Link di HP.';
   if (!enabled) return `${head}\n# Equalizer mati.\n`;
   return `${head}\nPreamp: ${preamp(gains).toFixed(1)} dB\nGraphicEQ: ${BANDS.map((f, i) => `${f} ${gains[i].toFixed(1)}`).join('; ')}\n`;
 }

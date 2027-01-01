@@ -52,7 +52,7 @@ class LinkStream private constructor(
       return when (result) {
         DesktopLink.Result.SENT -> null
         DesktopLink.Result.NOT_PAIRED -> "Cocokkan dulu dengan laptop."
-        DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan oneLink terbuka."
+        DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan Olyzano Link terbuka."
         DesktopLink.Result.REJECTED -> DesktopLink.lastError ?: "Laptop menolak."
       }
     }

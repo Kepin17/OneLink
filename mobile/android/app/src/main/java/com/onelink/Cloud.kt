@@ -145,7 +145,7 @@ object Cloud {
     // Foto menunggu WiFi. File yang dipilih sendiri tetap dikirim lewat data seluler
     val photosToo = if (direct) !Direct.metered(context) else !BtLink.active
     if (direct) Unit else if (hello.bytes == null || !JSONObject(String(hello.bytes)).optBoolean("on")) {
-      error = if (hello.bytes == null) reason(hello) else "OneDesk Cloud belum tersambung di laptop"
+      error = if (hello.bytes == null) reason(hello) else "Olyzano Cloud belum tersambung di laptop"
       rest = REFUSED_MS
       return
     }
@@ -322,7 +322,7 @@ object Cloud {
   fun reason(r: DesktopLink.Reply): String = when (r.result) {
     DesktopLink.Result.NOT_PAIRED -> "Cocokkan dulu dengan laptop."
     DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau."
-    else -> r.why ?: "Laptop menolak, atau oneLink di laptop perlu diperbarui."
+    else -> r.why ?: "Laptop menolak, atau Olyzano Link di laptop perlu diperbarui."
   }
 
   /** what: open, share, atau save. Hasil: kalimat untuk ditampilkan, atau null jika app lain sudah terbuka. */

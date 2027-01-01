@@ -290,7 +290,7 @@ object WatchHub {
     if (CameraDoor.installed(app)) {
       val to = Intent("com.onecamera.JAM").setClassName(CameraDoor.CAMERA, CameraDoor.CAMERA + ".MainActivity").putExtra("video", j.optBoolean("video")).putExtra("delay", j.optInt("delay")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       if (AppState.visible && runCatching { app.startActivity(to) }.isSuccess) return
-      tapNote(app, CAM_ID, tr("Buka One Camera untuk jam"), tr("Ketuk, lalu ambil foto dari jam"), to)
+      tapNote(app, CAM_ID, tr("Buka Olyzano Cam untuk jam"), tr("Ketuk, lalu ambil foto dari jam"), to)
       return send(app, "cam") { put("state", "asked") }
     }
     if (Build.VERSION.SDK_INT < 29) return send(app, "cam") { put("state", "closed"); put("why", "Butuh Android 10 ke atas di HP") }

@@ -60,11 +60,11 @@ keep = []
 for i, uuid in enumerate(sys.argv[2:]):
     path = '/com/onelink/bt%d' % i
     keep.append(Profile(bus, path))
-    manager.RegisterProfile(path, uuid, {'Name': 'oneLink', 'Role': 'server', 'Channel': dbus.UInt16(21 + i),
+    manager.RegisterProfile(path, uuid, {'Name': 'Olyzano Link', 'Role': 'server', 'Channel': dbus.UInt16(21 + i),
         'RequireAuthentication': True, 'RequireAuthorization': False, 'AutoConnect': False})
 print('ready', flush=True)
 bus.watch_name_owner('org.bluez', lambda owner: None if owner else loop.quit())  # bluetoothd mati: keluar, nanti dicoba lagi
-GLib.io_add_watch(0, GLib.IO_HUP | GLib.IO_IN, lambda *a: loop.quit())           # oneLink ditutup
+GLib.io_add_watch(0, GLib.IO_HUP | GLib.IO_IN, lambda *a: loop.quit())           # Olyzano Link ditutup
 loop.run()
 `;
 

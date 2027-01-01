@@ -63,7 +63,7 @@ export function createDoor(act, dir = process.env.XDG_RUNTIME_DIR && path.join(p
       writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
       renameSync(`${file}.tmp`, file); // pembaca tidak pernah melihat berkas setengah jadi
       last = text;
-    } catch { /* status hanya pelengkap, oneLink tetap jalan */ }
+    } catch { /* status hanya pelengkap, Olyzano Link tetap jalan */ }
   }
   async function run(request) {
     try {
@@ -76,7 +76,7 @@ export function createDoor(act, dir = process.env.XDG_RUNTIME_DIR && path.join(p
         await new Promise((r) => setTimeout(r, Math.min(500, wait)));
         phone = pickPhone(act.devices(), request.phone);
       }
-      if (!phone) throw new Error('HP belum tersambung. Buka oneLink di HP, lalu coba lagi.');
+      if (!phone) throw new Error('HP belum tersambung. Buka Olyzano Link di HP, lalu coba lagi.');
       if (request.action === 'mirror') return await act.mirror(phone.serial);
       await act.push(phone.serial, request.files);
       const [first, ...more] = request.files.map((f) => path.basename(f));
@@ -107,7 +107,7 @@ export function soundState(s, error = null) {
   const [name, gains] = enabled ? [s.preset, s.gains] : s.last;
   const presets = s.presets.filter(([id]) => id !== 'Off').map(([id]) => ({ id, label: LABELS[id] ?? id }));
   return {
-    backend: 'OneDesk', ready: true, enabled, gains, error, bands: s.bands, limit: s.limit, presets,
+    backend: 'Olyzano Desk', ready: true, enabled, gains, error, bands: s.bands, limit: s.limit, presets,
     preset: presets.some((p) => p.id === name) ? name : 'custom',
   };
 }
@@ -172,13 +172,13 @@ const askCloud = (request, timeout) => askDesk(CLOUD, request, timeout);
 const askShare = (request) => askDesk(path.join(path.dirname(CLOUD), 'tautan.py'), request, request.do === 'buat' ? 12 * 60 * 60_000 : 180_000);
 
 async function askDesk(program, request, timeout = 60_000) {
-  if (process.platform !== 'linux' || !existsSync(program)) throw new Error('OneDesk belum terpasang di laptop ini');
+  if (process.platform !== 'linux' || !existsSync(program)) throw new Error('Olyzano Desk belum terpasang di laptop ini');
   const job = promisify(execFile)('python3', [program, 'minta'], { timeout, maxBuffer: 64 * 1024 * 1024 });
   job.child.stdin.on('error', () => {}); // programnya mati lebih dulu; galatnya datang dari job
   job.child.stdin.end(JSON.stringify(request));
   const { stdout } = await job.catch((e) => {
-    console.error(`OneDesk ${path.basename(program)}:`, e.stderr?.toString().trim().split('\n').pop() || e.message);
-    throw new Error(program === CLOUD ? 'Laptop gagal membaca OneDesk Cloud' : 'Laptop gagal menjalankan OneDesk');
+    console.error(`Olyzano Desk ${path.basename(program)}:`, e.stderr?.toString().trim().split('\n').pop() || e.message);
+    throw new Error(program === CLOUD ? 'Laptop gagal membaca Olyzano Cloud' : 'Laptop gagal menjalankan Olyzano Desk');
   });
   const out = JSON.parse(stdout);
   if (out.problem) throw new Error(out.problem);
@@ -251,7 +251,7 @@ export async function cloudHere(request, act, ask = askCloud, run = cloudProgram
 /** Perintah pendek milik OneDesk. Pengaturan dibiarkan terbuka sendiri. */
 async function cloudProgram(file, ...args) {
   const script = path.join(path.dirname(CLOUD), file);
-  if (!existsSync(script)) throw new Error('OneDesk belum terpasang di laptop ini');
+  if (!existsSync(script)) throw new Error('Olyzano Desk belum terpasang di laptop ini');
   if (file === 'pengaturan.py') return void spawn('python3', [script, ...args], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
   await promisify(execFile)('python3', [script, ...args], { timeout: 30_000 });
   return undefined;
@@ -264,7 +264,7 @@ async function cloudProgram(file, ...args) {
 const AGENT = path.join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'onedesk-agen/hp');
 const AGENT_ASKS = ['list', 'chat', 'send', 'stop', 'answer', 'pick', 'plan'];
 const AGENT_ERRORS = {
-  off: 'Nyalakan dulu di laptop: Pengaturan OneDesk, AI search, Agent on your phone.',
+  off: 'Nyalakan dulu di laptop: Pengaturan Olyzano Desk, AI search, Agent on your phone.',
   gone: 'Sudah dijawab, atau obrolannya sudah tidak ada.',
   busy: 'Agent masih bersiap. Coba lagi sebentar.',
   laptop: 'Yang ini hanya bisa dijawab di laptop.',

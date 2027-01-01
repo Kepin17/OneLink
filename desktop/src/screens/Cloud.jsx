@@ -175,7 +175,7 @@ export default function Cloud({ device, act, setCatcher }) {
         <Title hint="File di server milikmu sendiri.">Cloud</Title>
         <Card>
           {problem ? <Empty icon="cloud" title={problem} /> : !state ? <T style={{ color: color.muted }}>Memuat…</T> : (
-            <Empty icon="cloud" title="Cloud belum tersambung" hint="Sambungkan servermu sekali di Pengaturan OneDesk. Sesudah itu isinya tampil di sini.">
+            <Empty icon="cloud" title="Cloud belum tersambung" hint="Sambungkan servermu sekali di Pengaturan Olyzano Desk. Sesudah itu isinya tampil di sini.">
               <View style={{ marginTop: 12 }}><Button title="Buka Pengaturan" onPress={settings} /></View>
             </Empty>
           )}

@@ -95,7 +95,7 @@ object Commands {
       "com.onelink.CLIP" -> {
         val (text) = verified(store, intent, "clip", "text") ?: return "denied"
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("oneLink", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Olyzano Link", text))
         return "ok"
       }
     }

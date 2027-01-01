@@ -266,7 +266,7 @@ export default function App() {
     <View dataSet={{ frame: !ownFrame ? 'native' : full ? 'full' : 'own' }} style={{ flex: 1, flexDirection: 'row', height: '100%' }}>
       <View dataSet={{ drag: 1 }} style={{ width: compact ? 72 : 212, paddingHorizontal: 10, paddingTop: ownFrame ? 17 : 12, paddingBottom: space.m }}>
         <View style={{ flexDirection: compact ? 'column' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 28, paddingHorizontal: compact ? 0 : 8, marginBottom: 12 }}>
-          {ownFrame ? <Lights gap={compact ? 5 : 8} /> : <T style={{ fontWeight: '600', fontSize: 16 }}>{compact ? '' : 'oneLink'}</T>}
+          {ownFrame ? <Lights gap={compact ? 5 : 8} /> : <T style={{ fontWeight: '600', fontSize: 16 }}>{compact ? '' : 'Olyzano Link'}</T>}
           <ThemeToggle onChange={(t) => setToast(`Tampilan: ${THEME_LABEL[t]}`)} />
         </View>
         <View role="navigation" aria-label="Menu">

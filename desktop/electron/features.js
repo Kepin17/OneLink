@@ -125,7 +125,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
       micDsp = createMicDsp();
       if (linux) {
         linuxMic ??= createLinuxMic({ run });
-        linuxMic.start().then(() => { state.mic.ready = true; state.mic.device = 'oneLink-Mikrofon-HP'; emit(); },
+        linuxMic.start().then(() => { state.mic.ready = true; state.mic.device = 'Olyzano-Link-Mikrofon-HP'; emit(); },
           (e) => { state.mic.ready = false; state.mic.error = e.message; emit(); });
       } else if (win) micOutWindow();
       else { state.mic.ready = false; state.mic.error = 'Mikrofon HP baru mendukung Linux dan Windows.'; }
@@ -142,7 +142,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
   function cameraWindow(model) {
     if (camWindow && !camWindow.isDestroyed()) return camWindow;
     camWindow = new BrowserWindow({
-      width: 800, height: 470, minWidth: 320, minHeight: 200, title: `Kamera ${model} · oneLink`, backgroundColor: '#1B1C1F', autoHideMenuBar: true,
+      width: 800, height: 470, minWidth: 320, minHeight: 200, title: `Kamera ${model} · Olyzano Link`, backgroundColor: '#1B1C1F', autoHideMenuBar: true,
       webPreferences: { preload: path.join(here, 'lan-mirror-preload.cjs'), contextIsolation: true, sandbox: true },
     });
     camWindow.loadFile(path.join(here, 'lan-mirror.html'), { hash: 'cam' });
@@ -180,7 +180,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
   function acceptStream(id, kind) {
     if (!STREAM_KINDS.includes(kind)) return 'Jenis aliran tidak dikenal';
     if (kind === 'input') {
-      if (!loadSettings().phoneInput) return 'Nyalakan dulu di laptop: oneLink, Pintasan, Touchpad dari HP.';
+      if (!loadSettings().phoneInput) return 'Nyalakan dulu di laptop: Olyzano Link, Pintasan, Touchpad dari HP.';
       if (!state.input.tool) return missingToolMessage(null);
     }
     const busy = state[kind === 'input' ? 'input' : kind].phone;

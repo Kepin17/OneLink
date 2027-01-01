@@ -177,7 +177,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private var inUse: Extra? = null
   /** Mode pabrikan dipakai sendiri di Malam jika HP membukanya, karena sensornya bisa dibaca lebih dalam daripada yang boleh app lain. Di mode lain hanya jika dinyalakan. */
   private fun makerOf(l: Lens, m: Mode) = if (m == Mode.NIGHT && ui.trail > 0 || ui.adding || !prefs.getBoolean("pabrikan.${m.name}", m == Mode.NIGHT)) null else Extra.of(l, m)
-  override fun refused(extra: Extra) { lens?.let { Extra.refuse(if (onWide) Probe.wide ?: it else it, extra) }; say("Mode dari ${Extra.maker} ditolak HP, memakai cara One Camera"); start() }
+  override fun refused(extra: Extra) { lens?.let { Extra.refuse(if (onWide) Probe.wide ?: it else it, extra) }; say("Mode dari ${Extra.maker} ditolak HP, memakai cara Olyzano Cam"); start() }
   override fun made(jpeg: ByteArray, meta: Meta, lens: Lens) {
     ui.total = 0; ui.merging = 0.5f; ui.working = ""; redraw(); val o = order; val at = System.currentTimeMillis(); val turn = Turn.upright(lens.sensor, turned, lens.front)
     if (o.sheet) return enter(Scan.LENS * ui.zoom, null) { store.paper(jpeg, turn, it) }
@@ -672,7 +672,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     }
   }
   override fun sharePdf() = bind(store::leaflet, ::hand)
-  override fun savePdf() = bind(store::document) { say("Tersimpan di Unduhan, folder One Camera") }
+  override fun savePdf() = bind(store::document) { say("Tersimpan di Unduhan, folder Olyzano Cam") }
 
   /** oneLink di HP yang sama mengirimkannya ke laptop, dan memberi tahu sendiri hasilnya. One Camera tetap tanpa akses internet. */
   override fun laptop() {
@@ -681,7 +681,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   }
   private fun toLaptop(u: Uri) {
     val i = Intent(Intent.ACTION_SEND).setComponent(ComponentName("com.onelink", "com.onelink.FileToPc")).setType(type(u)).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, u) }
-    runCatching { startActivity(i) }.onFailure { Crash.note("oneLink tidak terbuka", it); say(if (runCatching { packageManager.getPackageInfo("com.onelink", 0) }.isSuccess) "Perbarui oneLink dulu di HP ini" else "Pasang oneLink dulu di HP ini") }
+    runCatching { startActivity(i) }.onFailure { Crash.note("Olyzano Link tidak terbuka", it); say(if (runCatching { packageManager.getPackageInfo("com.onelink", 0) }.isSuccess) "Perbarui Olyzano Link dulu di HP ini" else "Pasang Olyzano Link dulu di HP ini") }
   }
 
   // ---------- Kendali dari jam ----------
@@ -690,7 +690,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
   private var watched = false; private var taken = 0; private var filming = false
   /** Dibuka lewat notifikasi oneLink, karena jamnya meminta kamera. */
   private fun called(i: Intent?) { if (i?.action != "com.onecamera.JAM") return; i.action = null; ui.wrist = true; watched = true; prefs.edit().putBoolean("jam", true).apply(); if (ui.page != Page.PERMISSION) ui.page = Page.CAMERA; ui.mode = if (i.getBooleanExtra("video", false)) Mode.VIDEO else if (ui.mode == Mode.VIDEO) Mode.PHOTO else ui.mode; ui.timer = i.getIntExtra("delay", ui.timer).coerceIn(0, 30) }
-  private fun join() { if (!wrist.open()) { ui.wrist = false; say("Pasang oneLink terbaru dulu di HP ini") } else { main.removeCallbacks(reporting); main.post(reporting) } }
+  private fun join() { if (!wrist.open()) { ui.wrist = false; say("Pasang Olyzano Link terbaru dulu di HP ini") } else { main.removeCallbacks(reporting); main.post(reporting) } }
 
   /** Perintah dari jam. Sama dengan menekan tombolnya di layar. */
   private fun ordered(j: org.json.JSONObject) {
@@ -714,7 +714,7 @@ class MainActivity : Activity(), Host, Cam.Listener, SurfaceHolder.Callback {
     override fun run() {
       main.removeCallbacks(this); if (!awake || !ui.wrist) return; main.postDelayed(this, if (ui.wristOn && watched) 120 else 700)
       if (ui.rolling != filming) { filming = ui.rolling; if (!filming) taken++ }
-      wrist.state(org.json.JSONObject().put("app", "One Camera").put("state", if (cam.open && ui.problem == null) "open" else "opening").put("side", if (ui.front) "front" else "back").put("video", ui.mode == Mode.VIDEO).put("mode", ui.mode.name).put("title", ui.mode.title).put("delay", ui.timer).put("count", ui.count)
+      wrist.state(org.json.JSONObject().put("app", "Olyzano Cam").put("state", if (cam.open && ui.problem == null) "open" else "opening").put("side", if (ui.front) "front" else "back").put("video", ui.mode == Mode.VIDEO).put("mode", ui.mode.name).put("title", ui.mode.title).put("delay", ui.timer).put("count", ui.count)
         .put("recording", ui.rolling).put("secs", ui.seconds).put("shots", taken).put("flip", ui.canFlip).put("zoom", (ui.zoom * 10).toInt() / 10.0).put("busy", ui.merging >= 0 || ui.total > 0).put("why", ui.problem ?: org.json.JSONObject.NULL))
       if (!wrist.hungry || !watched || copying || !ui.live || ui.page != Page.CAMERA || (finder.holder.surface as android.view.Surface?)?.isValid != true) return
       val w = 240; val h = if (tall) 426 else 320; val b = tiny?.takeIf { it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { tiny = it }; val lean = if (ui.film?.level == true) 0 else held; copying = true

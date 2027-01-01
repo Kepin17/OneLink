@@ -1,6 +1,6 @@
 <resources>
-  <string name="app_name">One Camera</string>
-  <color name="icon">#17181B</color>
+  <string name="app_name">Olyzano Cam</string>
+  <color name="icon">#FFFFFF</color>
   <!-- Layar kamera hitam sejak app dibuka, jadi tidak ada kilatan putih -->
   <style name="App" parent="@android:style/Theme.Material.NoActionBar">
     <item name="android:windowBackground">@android:color/black</item>

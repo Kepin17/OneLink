@@ -354,7 +354,7 @@ async function mediaCommand(d, command, key, trace) {
   const changed = () => waitMedia(d, done, trace);
   const skip = command === 'next' || command === 'previous';
   const ways = [
-    ['app oneLink (MediaSession)', async () => {
+    ['app Olyzano Link (MediaSession)', async () => {
       const r = await sendText(d, 'MEDIA', 'media', { pkg: d.media?.app || 'none', command });
       if (r !== 'ok') throw new Error(r || 'tidak menjawab');
     }],
@@ -453,7 +453,7 @@ export async function callAction(serial, action) {
     await on(serial, ['shell', 'input', 'keyevent', String(A.KEY.call)]);
     await sleep(800);
     if ((await callState(serial)) === 1) {
-      throw new Error('HP tidak mau mengangkat dari komputer. Buka app oneLink di HP dan izinkan Angkat panggilan.');
+      throw new Error('HP tidak mau mengangkat dari komputer. Buka app Olyzano Link di HP dan izinkan Angkat panggilan.');
     }
     return { via: 'key' };
   }
@@ -566,7 +566,7 @@ export async function pair(serial, show) {
   try {
     const installed = A.hasPackage(await on(serial, ['shell', 'pm', 'list', 'packages', PKG]), PKG);
     if (!installed) {
-      if (!existsSync(apkPath())) throw new Error('APK oneLink belum dibangun (lihat README)');
+      if (!existsSync(apkPath())) throw new Error('APK Olyzano Link belum dibangun (lihat README)');
       await on(serial, ['install', apkPath()], { timeout: 120_000 });
     }
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -735,7 +735,7 @@ function start(kind, key, args, serial = key, meta = {}) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let tail = '';
-  let all = `oneLink ${app.getVersion?.() ?? ''} · ${process.platform} ${os.release()} · ${new Date().toISOString()}\n`
+  let all = `Olyzano Link ${app.getVersion?.() ?? ''} · ${process.platform} ${os.release()} · ${new Date().toISOString()}\n`
     + `HP: ${meta.model ?? '?'} · Android SDK ${meta.sdk ?? '?'}\n`
     + `scrcpy ${full.join(' ')}\n\n`;
   let warned = false;
@@ -782,7 +782,7 @@ function start(kind, key, args, serial = key, meta = {}) {
   if (meta.screenOff) {
     setTimeout(() => {
       if (running[kind].get(key) !== child || A.screenTurnedOff(all)) return;
-      all += '\n[oneLink] Layar HP tidak dilaporkan mati 8 detik setelah mirroring mulai.\n';
+      all += '\n[Olyzano Link] Layar HP tidak dilaporkan mati 8 detik setelah mirroring mulai.\n';
       save();
       onSession(sessions(), 'HP menolak mematikan layarnya, jadi mirroring jalan dengan layar HP menyala. Tekan Salin log di halaman Layar dan kirim lognya.');
     }, 8000);
@@ -831,7 +831,7 @@ export async function mirror(serial, audio = 'desktop', screenOff = false, quali
   if (audio !== 'off' && d.sdk === 30) await on(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']).catch(() => {});
   // Suara HP hanya bisa direkam satu sesi; jika rekaman atau jendela app sedang memakainya, beri tahu.
   const busy = audio !== 'off' && audioBusy(serial, 'mirror');
-  start('mirror', serial, ['--window-title', `${d.model} · oneLink`, ...A.qualityArgs(quality), ...A.transportArgs(serial), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true), ...A.clipboardArgs(seamless)],
+  start('mirror', serial, ['--window-title', `${d.model} · Olyzano Link`, ...A.qualityArgs(quality), ...A.transportArgs(serial), ...A.audioArgs(audio, d.sdk), ...A.screenArgs(screenOff === true), ...A.clipboardArgs(seamless)],
     serial, { model: d.model, sdk: d.sdk, audio, screenOff: screenOff === true, tries,
       retry: (n) => mirror(serial, audio, screenOff, quality, seamless, n).catch((e) => onSession(sessions(), e.message)) });
   if (busy) onSession(sessions(), 'Suara HP sedang dipakai rekaman layar atau jendela app, jadi mirroring ini bisa tanpa suara. Tutup yang lain, lalu mulai mirroring lagi.');
@@ -943,7 +943,7 @@ export const agentNews = (serial, news) => sendText(trusted(serial), 'AGENT', 'a
 const REPLY_ERRORS = {
   gone: 'Notifikasi sudah tidak ada atau tidak bisa dibalas lagi',
   denied: 'HP menolak: perangkat perlu dicocokkan ulang',
-  '': 'App oneLink di HP tidak menjawab',
+  '': 'App Olyzano Link di HP tidak menjawab',
 };
 
 export async function replyNotification(id, key, text) {
@@ -982,8 +982,8 @@ export async function sendImageToPhone(serial, png) {
   if (r !== 'ok') {
     pendingImages.delete(id);
     throw new Error(r === 'denied' ? REPLY_ERRORS.denied
-      : r === 'failed' ? 'App oneLink di HP gagal mengambil gambarnya'
-        : 'App oneLink di HP belum mendukung gambar. Pasang versi terbaru app oneLink di HP.');
+      : r === 'failed' ? 'App Olyzano Link di HP gagal mengambil gambarnya'
+        : 'App Olyzano Link di HP belum mendukung gambar. Pasang versi terbaru app Olyzano Link di HP.');
   }
 }
 
@@ -994,7 +994,7 @@ export async function sendClipboard(serial, given) {
   if (!text) throw new Error('Clipboard komputer kosong');
   if (text.length > A.MAX_SHARED_TEXT) throw new Error(`Clipboard terlalu panjang (maks ${A.MAX_SHARED_TEXT} karakter)`);
   const r = await sendText(d, 'CLIP', 'clip', { text });
-  if (r !== 'ok') throw new Error(r === 'denied' ? REPLY_ERRORS.denied : 'App oneLink di HP tidak menjawab');
+  if (r !== 'ok') throw new Error(r === 'denied' ? REPLY_ERRORS.denied : 'App Olyzano Link di HP tidak menjawab');
 }
 
 // ---------- Galeri ----------
@@ -1137,10 +1137,10 @@ export async function saveMedia(serial, album, name) {
 // ---------- SMS ----------
 
 const SMS_ERRORS = {
-  noperm: 'Izinkan akses SMS di app oneLink pada HP (tombol Izinkan SMS)',
+  noperm: 'Izinkan akses SMS di app Olyzano Link pada HP (tombol Izinkan SMS)',
   denied: 'HP menolak: perangkat perlu dicocokkan ulang',
   invalid: 'Nomor atau pesan tidak valid',
-  '': 'App oneLink di HP tidak menjawab',
+  '': 'App Olyzano Link di HP tidak menjawab',
 };
 
 const SMS_PAGE = 200; // sama dengan LIMIT di Sms.kt
@@ -1190,7 +1190,7 @@ export async function smsSend(serial, to, text) {
 export async function ring(serial, start) {
   const d = trusted(serial);
   const r = await sendText(d, start ? 'RING' : 'RING_STOP', start ? 'ring' : 'ring-stop', { nonce: randomBytes(8).toString('hex') });
-  if (r !== 'ok') throw new Error(r === 'denied' ? SMS_ERRORS.denied : 'App oneLink di HP tidak menjawab');
+  if (r !== 'ok') throw new Error(r === 'denied' ? SMS_ERRORS.denied : 'App Olyzano Link di HP tidak menjawab');
 }
 
 // ---------- Cari perangkat ----------
@@ -1223,7 +1223,7 @@ export async function scan() {
 export async function usage(serial) {
   const d = trusted(serial);
   const r = await sendText(d, 'USAGE', 'usage', { nonce: randomBytes(8).toString('hex') }).catch(() => '');
-  if (!r.startsWith('ok:')) throw new Error(r === 'denied' ? 'HP menolak: perangkat perlu dicocokkan ulang' : 'HP tidak menjawab. Pastikan app oneLink di HP sudah versi terbaru dan terbuka.');
+  if (!r.startsWith('ok:')) throw new Error(r === 'denied' ? 'HP menolak: perangkat perlu dicocokkan ulang' : 'HP tidak menjawab. Pastikan app Olyzano Link di HP sudah versi terbaru dan terbuka.');
   return JSON.parse(Buffer.from(r.slice(3), 'base64').toString('utf8'));
 }
 
@@ -1319,7 +1319,7 @@ export async function openApp(serial, pkg, label = pkg, audio = 'desktop', seaml
   if (!A.AUDIO_MODES.includes(audio)) throw new Error('Mode suara tidak dikenal');
   if (running.apps.has(`${serial}|${pkg}`)) return { restarted: false };
   const busy = running.mirror.has(serial) || [...running.apps.keys()].some((k) => k.startsWith(`${serial}|`));
-  const title = `${String(label).slice(0, 60)} · oneLink`;
+  const title = `${String(label).slice(0, 60)} · Olyzano Link`;
   // App yang sudah jalan dihentikan dulu oleh scrcpy (awalan '+'), supaya terbuka di jendela baru.
   const wasRunning = d.sdk == null || d.sdk >= 29
     ? Boolean((await on(serial, ['shell', 'pidof', pkg], { timeout: 4000 }).catch(() => '')).trim())
@@ -1336,7 +1336,7 @@ export const closeApp = (serial, pkg) => stop('apps', `${serial}|${pkg}`);
 export async function appAction(serial, pkg, action) {
   trusted(serial);
   if (!A.isPackageName(pkg)) throw new Error('Nama paket tidak valid');
-  if (pkg === 'com.onelink') throw new Error('App oneLink tidak bisa diubah dari sini');
+  if (pkg === 'com.onelink') throw new Error('App Olyzano Link tidak bisa diubah dari sini');
   if (action === 'stop') return void (await on(serial, ['shell', 'am', 'force-stop', pkg]));
   if (action === 'info') {
     return void (await on(serial, ['shell', 'am', 'start', '-a', 'android.settings.APPLICATION_DETAILS_SETTINGS', '-d', `package:${pkg}`]));

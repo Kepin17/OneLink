@@ -56,7 +56,7 @@ test('pintu: menulis status, menunggu HP, mengirim, dan melaporkan kegagalan', a
   rmSync(dir, { recursive: true });
 });
 
-test('equalizer: oneLink membaca dan mengubah setelan OneDesk', async () => {
+test('equalizer: Olyzano Link membaca dan mengubah setelan Olyzano Desk', async () => {
   let s = { preset: 'Bass', gains: [7, 3, 0, 0, 1], last: ['Bass', [7, 3, 0, 0, 1]], bands: [80, 250, 1000, 3500, 9000], limit: 12, presets: [['Off', [0, 0, 0, 0, 0]], ['Music', [4, 1, -1, 1, 3]], ['Bass', [7, 3, 0, 0, 1]]] };
   const calls = [];
   const run = async (action, name, ...g) => {
@@ -78,7 +78,7 @@ test('equalizer: oneLink membaca dan mengubah setelan OneDesk', async () => {
   assert.equal(calls.length, 4);
 });
 
-test('equalizer: perubahan dari OneDesk terdengar sekali', async () => {
+test('equalizer: perubahan dari Olyzano Desk terdengar sekali', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'onedesk-'));
   const file = path.join(dir, 'suara.json');
   let heard = 0;
@@ -125,7 +125,7 @@ test('cloud: HP tidak bisa meminta alamat atau menaruh berkas langsung, dan berk
   }
 });
 
-test('halaman Cloud: berkas dibuka lewat alamat dari OneDesk, dan menambah dari laptop tidak bisa diminta HP', async () => {
+test('halaman Cloud: berkas dibuka lewat alamat dari Olyzano Desk, dan menambah dari laptop tidak bisa diminta HP', async () => {
   const log = [];
   const ask = async (r) => { log.push(r); return r.do === 'path' ? { path: '/awan/a.pdf' } : { count: 1 }; };
   const act = { open: (p) => log.push(['open', p]), send: (p, serial) => log.push(['send', p, serial]), pick: async () => [] };

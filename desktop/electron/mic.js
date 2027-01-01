@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 
 export const MIC_RATE = 48_000;
 export const MIC_SOURCE = 'onelink_mic';
-export const MIC_LABEL = 'oneLink-Mikrofon-HP';
+export const MIC_LABEL = 'Olyzano-Link-Mikrofon-HP';
 
 /** Argumen pactl untuk membuat mikrofon virtual dari FIFO. */
 export function pipeSourceArgs(fifo) {

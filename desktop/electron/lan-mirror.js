@@ -6,11 +6,11 @@ const wait = document.getElementById('wait');
 // Jendela yang sama dipakai untuk kamera HP (#cam): tanpa bilah tombol dan tanpa sentuhan
 const CAM = location.hash === '#cam';
 if (CAM) {
-  document.title = 'Kamera HP · oneLink';
+  document.title = 'Kamera HP · Olyzano Link';
   document.getElementById('bar').remove();
   document.getElementById('stage').style.bottom = '0';
   canvas.style.cursor = 'default';
-  wait.innerHTML = '<b>Menunggu kamera HP</b>Di app oneLink HP, buka Remote lalu Webcam.';
+  wait.innerHTML = '<b>Menunggu kamera HP</b>Di app Olyzano Link HP, buka Remote lalu Webcam.';
 }
 let decoder = null;
 let config = null; // SPS/PPS terakhir, ditempel di depan bingkai kunci
@@ -86,7 +86,7 @@ window.mirror.onStatus((s) => {
     wait.style.display = 'block';
     wait.innerHTML = CAM
       ? '<b>Kamera berhenti</b>Webcam dimatikan di HP atau sambungan putus. Jendela ini menunggu kamera dinyalakan lagi.'
-      : '<b>Mirroring berhenti</b>HP berhenti merekam layar atau sambungan WiFi putus. Tutup jendela ini lalu mulai lagi dari oneLink.';
+      : '<b>Mirroring berhenti</b>HP berhenti merekam layar atau sambungan WiFi putus. Tutup jendela ini lalu mulai lagi dari Olyzano Link.';
   } else if (s.text) {
     wait.lastChild.textContent = s.text;
   }

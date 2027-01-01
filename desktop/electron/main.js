@@ -146,7 +146,7 @@ function lanMirrorWindow(phoneId, model) {
   let w = lanMirrors.get(phoneId);
   if (w && !w.isDestroyed()) return w;
   w = new BrowserWindow({
-    width: 440, height: 880, minWidth: 300, minHeight: 500, title: `${model ?? 'HP'} · oneLink`, backgroundColor: '#1B1C1F', autoHideMenuBar: true,
+    width: 440, height: 880, minWidth: 300, minHeight: 500, title: `${model ?? 'HP'} · Olyzano Link`, backgroundColor: '#1B1C1F', autoHideMenuBar: true,
     webPreferences: { preload: path.join(here, 'lan-mirror-preload.cjs'), contextIsolation: true, sandbox: true },
   });
   w.loadFile(path.join(here, 'lan-mirror.html'));
@@ -166,8 +166,8 @@ async function lanMirror(serial) {
   if (d?.status !== 'ready') throw new Error('HP belum tersambung');
   const w = lanMirrorWindow(phoneId, d.model);
   const r = await lanServer.command(phoneId, 'MIRROR_START', { name: hostname() }, 20_000);
-  const text = { asked: 'Di HP, tekan Mulai lalu izinkan rekam layar.', notified: 'Ketuk notifikasi oneLink di HP, tekan Mulai, lalu izinkan rekam layar.', running: 'Layar HP sudah dikirim, tunggu sebentar.' }[r];
-  if (!text) throw new Error('HP tidak menjawab. Pastikan app oneLink di HP tersambung.');
+  const text = { asked: 'Di HP, tekan Mulai lalu izinkan rekam layar.', notified: 'Ketuk notifikasi Olyzano Link di HP, tekan Mulai, lalu izinkan rekam layar.', running: 'Layar HP sudah dikirim, tunggu sebentar.' }[r];
+  if (!text) throw new Error('HP tidak menjawab. Pastikan app Olyzano Link di HP tersambung.');
   if (!w.isDestroyed()) w.webContents.send('status', { text });
   return r;
 }
@@ -476,7 +476,7 @@ function createWindow() {
     minHeight: 480,
     // Linux: tanpa bingkai dan tembus pandang, supaya tombol dan sudut bulatnya sama dengan aplikasi OneDesk
     ...(process.platform === 'linux' ? { frame: false, transparent: true } : { backgroundColor: nativeTheme.shouldUseDarkColors ? '#1B1C1F' : '#EEF0F4' }),
-    title: 'oneLink',
+    title: 'Olyzano Link',
     icon: path.join(here, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
@@ -511,9 +511,9 @@ const showWindow = () => {
 /** Ikon tray: klik membuka jendela, menu punya Buka dan Keluar. */
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(path.join(here, '..', 'build', 'icon.png')).resize({ width: 22, height: 22 }));
-  tray.setToolTip('oneLink');
+  tray.setToolTip('Olyzano Link');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Buka oneLink', click: showWindow },
+    { label: 'Buka Olyzano Link', click: showWindow },
     { label: 'Keluar', click: () => { quitting = true; app.quit(); } },
   ]));
   tray.on('click', showWindow);
@@ -574,7 +574,7 @@ async function handleCall(n) {
     }
   }, 1500));
   send('call', { key: n.key, serial, title: n.title, text: n.text, app: n.app });
-  new Notification({ title: `Panggilan masuk: ${n.title || 'Tidak dikenal'}`, body: 'Buka oneLink untuk mengangkat, menolak atau membisukan' }).show();
+  new Notification({ title: `Panggilan masuk: ${n.title || 'Tidak dikenal'}`, body: 'Buka Olyzano Link untuk mengangkat, menolak atau membisukan' }).show();
 }
 
 if (!app.requestSingleInstanceLock({ request })) app.quit();
@@ -593,6 +593,10 @@ else {
     createWindow();
     if (request) window.hide(); // dibuka untuk satu perintah: cukup di tray
     if (!process.env.ONELINK_SMOKE) createTray();
+    // Nama yang tampil di notifikasi. productName di package.json sengaja tetap oneLink, karena folder data dan kunci
+    // safeStorage (kode pencocokan HP, sandi SSH) memakai nama itu, dan keduanya sudah terbaca sebelum baris ini.
+    app.setPath('userData', app.getPath('userData'));
+    app.setName('Olyzano Link');
     features = createFeatures({
       electron: { app, BrowserWindow, Notification, clipboard, nativeImage, shell, ipcMain, session },
       here, send, loadSettings,
@@ -691,7 +695,7 @@ else {
     }
     setLanEnabled(loadSettings().lanEnabled);
     if (request) door.run(request);
-    if (!process.env.ONELINK_SMOKE) joinOneDeskSound().catch((e) => console.error('Equalizer OneDesk:', e.message));
+    if (!process.env.ONELINK_SMOKE) joinOneDeskSound().catch((e) => console.error('Equalizer Olyzano Desk:', e.message));
   });
   // Membuka oneLink lagi saat tersembunyi: tampilkan jendelanya, kecuali yang datang adalah perintah
   app.on('second-instance', (_e, _argv, _cwd, data) => (data?.request ? door.run(data.request) : showWindow()));
@@ -840,7 +844,7 @@ const buds = createMove({
   },
   options: () => ({ meeting: loadSettings().budsMeeting, back: loadSettings().budsBack }),
   // Notifikasi Electron di Linux tidak punya tombol, jadi memakai notify-send, yang menunggu sampai tombolnya ditekan atau notifikasinya hilang
-  told: (name, back) => exec('notify-send', ['-a', 'oneLink', '-A', 'stay=Tetap di laptop', `${name} pindah ke HP`, 'Ada telepon di HP.'], { timeout: 60_000 })
+  told: (name, back) => exec('notify-send', ['-a', 'Olyzano Link', '-A', 'stay=Tetap di laptop', `${name} pindah ke HP`, 'Ada telepon di HP.'], { timeout: 60_000 })
     .then(({ stdout }) => (stdout.trim() === 'stay' ? back() : undefined)).catch(() => {}),
 });
 // Musik dijeda sebelum headsetnya dilepas dan dilanjutkan setelah headsetnya kembali, supaya tidak tiba tiba berbunyi dari speaker laptop

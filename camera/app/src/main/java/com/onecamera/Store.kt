@@ -104,7 +104,7 @@ class Store(private val context: Context) {
   }
   /** Menyimpan PDF di folder Unduhan, One Camera. */
   fun document(name: String, write: (java.io.OutputStream) -> Unit): Uri {
-    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "application/pdf"); put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/One Camera"); put(MediaStore.Downloads.IS_PENDING, 1) }) ?: throw IOException("Folder Unduhan menolak berkas baru")
+    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "application/pdf"); put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Olyzano Cam"); put(MediaStore.Downloads.IS_PENDING, 1) }) ?: throw IOException("Folder Unduhan menolak berkas baru")
     try { (resolver.openOutputStream(uri) ?: throw IOException("Unduhan tidak bisa ditulis")).use { it.buffered(1 shl 16).run { write(this); flush() } }; resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) } catch (e: Exception) { runCatching { resolver.delete(uri, null, null) }; throw e }
     return uri
   }
@@ -124,7 +124,7 @@ class Store(private val context: Context) {
       val stamp = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date(at)); val zone = SimpleDateFormat("XXX", Locale.US).format(Date(at)).let { if (it == "Z") "+00:00" else it }
       set(ExifInterface.TAG_ORIENTATION, orientation(turned)); set(ExifInterface.TAG_DATETIME, stamp); set(ExifInterface.TAG_DATETIME_ORIGINAL, stamp); set(ExifInterface.TAG_DATETIME_DIGITIZED, stamp)
       set(ExifInterface.TAG_OFFSET_TIME, zone); set(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, zone)
-      set(ExifInterface.TAG_MAKE, Build.MANUFACTURER); set(ExifInterface.TAG_MODEL, Build.MODEL); set(ExifInterface.TAG_SOFTWARE, "One Camera")
+      set(ExifInterface.TAG_MAKE, Build.MANUFACTURER); set(ExifInterface.TAG_MODEL, Build.MODEL); set(ExifInterface.TAG_SOFTWARE, "Olyzano Cam")
       if (meta.iso > 0) set(ExifInterface.TAG_ISO_SPEED_RATINGS, "${meta.iso}")
       if (meta.timeNs > 0) set(ExifInterface.TAG_EXPOSURE_TIME, String.format(Locale.US, "%.6f", meta.timeNs / 1e9))
       if (meta.aperture > 0) set(ExifInterface.TAG_F_NUMBER, String.format(Locale.US, "%.2f", meta.aperture))
@@ -219,7 +219,7 @@ class Store(private val context: Context) {
 
 /** Catatan kecil di EXIF: berapa jepretan yang digabung, berapa lama prosesnya, buram Potret dalam persen, dan cap yang ikut ditulis. */
 class Note(val used: Int, val total: Int, val millis: Long, val blur: Int? = null, val lines: List<String> = emptyList()) {
-  override fun toString() = "One Camera $used/$total ${millis}ms" + (if (blur != null) " b$blur" else "") + if (lines.isNotEmpty()) " cap:" + lines.joinToString("|") { java.net.URLEncoder.encode(it, "UTF-8") } else ""
-  companion object { private val FORM = Regex("One Camera (\\d+)/(\\d+) (\\d+)ms(?: b(\\d+))?(?: cap:(\\S+))?")
+  override fun toString() = "Olyzano Cam $used/$total ${millis}ms" + (if (blur != null) " b$blur" else "") + if (lines.isNotEmpty()) " cap:" + lines.joinToString("|") { java.net.URLEncoder.encode(it, "UTF-8") } else ""
+  companion object { private val FORM = Regex("(?:Olyzano Cam|One Camera) (\\d+)/(\\d+) (\\d+)ms(?: b(\\d+))?(?: cap:(\\S+))?")
     fun read(s: String) = FORM.find(s)?.destructured?.let { (a, b, c, d, e) -> Note(a.toInt(), b.toInt(), c.toLong(), d.toIntOrNull(), if (e.isEmpty()) emptyList() else e.split("|").map { java.net.URLDecoder.decode(it, "UTF-8") }) } }
 }

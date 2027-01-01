@@ -217,8 +217,8 @@ test('cleanApps menyaring data dari HP', () => {
 });
 
 test('appWindowArgs dan screenArgs', () => {
-  assert.deepEqual(a.appWindowArgs('com.whatsapp', 'WhatsApp · oneLink', 34),
-    ['--new-display', '--no-vd-destroy-content', '--no-vd-system-decorations', '--start-app=+com.whatsapp', '--window-title', 'WhatsApp · oneLink']);
+  assert.deepEqual(a.appWindowArgs('com.whatsapp', 'WhatsApp · Olyzano Link', 34),
+    ['--new-display', '--no-vd-destroy-content', '--no-vd-system-decorations', '--start-app=+com.whatsapp', '--window-title', 'WhatsApp · Olyzano Link']);
   assert.deepEqual(a.appWindowArgs('com.whatsapp', 'W', 28, 'off'), ['--start-app=com.whatsapp', '--window-title', 'W', '--no-audio']);
   assert.deepEqual(a.screenArgs(true), ['--turn-screen-off', '--stay-awake']);
   assert.deepEqual(a.screenArgs(false), []);
@@ -251,7 +251,7 @@ test('audioArgs: Android 17 (SDK 37) tetap meneruskan suara', () => {
 });
 
 test('appWindowArgs membuka app di layar virtual tanpa launcher Samsung', () => {
-  const args = a.appWindowArgs('com.apple.android.music', 'Apple Music · oneLink', 37);
+  const args = a.appWindowArgs('com.apple.android.music', 'Apple Music · Olyzano Link', 37);
   assert.ok(args.includes('--new-display'));
   assert.ok(args.includes('--no-vd-system-decorations'));
   assert.ok(args.includes('--start-app=+com.apple.android.music'));
@@ -261,7 +261,7 @@ test('appWindowArgs membuka app di layar virtual tanpa launcher Samsung', () => 
   assert.equal(a.screenTurnedOff('INFO: Texture: 1080x2400'), false);
 });
 
-test('clipboardArgs mematikan sinkron scrcpy saat oneLink yang menyamakan', () => {
+test('clipboardArgs mematikan sinkron scrcpy saat Olyzano Link yang menyamakan', () => {
   assert.deepEqual(a.clipboardArgs(true), ['--no-clipboard-autosync']);
   assert.deepEqual(a.clipboardArgs(false), []);
 });
@@ -278,7 +278,7 @@ test('parseLaunchComponent', () => {
   assert.equal(a.parseLaunchComponent('com.whatsapp/.Main; rm -rf /', 'com.whatsapp'), null);
 });
 
-test('parseMediaState membaca jawaban app oneLink dan menolak isi rusak', () => {
+test('parseMediaState membaca jawaban app Olyzano Link dan menolak isi rusak', () => {
   const enc = (o) => `ok:${Buffer.from(JSON.stringify(o)).toString('base64')}`;
   const m = a.parseMediaState(enc({ app: 'com.spotify.music', title: 'Bengawan Solo', artist: 'Gesang', album: '', playing: true, position: 61234, duration: 185000, canSeek: true, canNext: true, canPrevious: false }), 5);
   assert.deepEqual(m, { app: 'com.spotify.music', title: 'Bengawan Solo', artist: 'Gesang', album: '', playing: true, position: 61234, duration: 185000, at: 5, canSeek: true, canNext: true, canPrevious: false });

@@ -1,23 +1,22 @@
-// Membuat semua gambar ikon dari satu sumber: ikon garis app HP (dari shared/icons.js) dan logo oneLink.
-// Jalankan `npm run icons` di folder desktop setelah mengubah shared/icons.js atau warna logo.
+// Membuat semua gambar ikon dari satu sumber: ikon garis app HP (dari shared/icons.js) dan logo Olyzano Link.
+// Jalankan `npm run icons` di folder desktop setelah mengubah shared/icons.js atau logo di shared/brand.js.
 // Electron dipakai sebagai penggambar SVG supaya tidak perlu paket tambahan.
 import { app, BrowserWindow } from 'electron';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import icons from '../../shared/icons.js';
-import theme from '../../shared/theme.js';
+import * as brand from '../../shared/brand.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { text, card, accent } = theme.light;
 const line = (d) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${d}" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-// Logo: lingkaran yang belum tertutup, titik biru menutup celahnya. rx = kelengkungan latar.
-const logo = (rx) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="${rx}" fill="${card}"/><path d="M59.74 25.9 A26 26 0 1 1 40.26 25.9" fill="none" stroke="${text}" stroke-width="7.5" stroke-linecap="round"/><circle cx="50" cy="24" r="5" fill="${accent}"/></svg>`;
+// Logo hitam di kotak putih, lingkarannya 66% lebar kotak. rx = kelengkungan kotak, garis tipisnya supaya tepinya terlihat di latar putih.
+const logo = (rx) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0.4" y="0.4" width="99.2" height="99.2" rx="${rx}" fill="${brand.paper}" stroke="#808080" stroke-opacity="0.3" stroke-width="0.8"/><path transform="translate(17 17) scale(0.66)" d="${brand.link}" fill="${brand.ink}"/></svg>`;
 
 const jobs = Object.entries(icons).map(([name, d]) => [`mobile/icons/${name}.png`, line(d), 96]);
-jobs.push(['desktop/build/icon.png', logo(22), 1024]);
+jobs.push(['desktop/build/icon.png', logo(26), 1024]);
 for (const [dpi, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi', 144], ['xxxhdpi', 192]]) {
-  jobs.push([`mobile/android/app/src/main/res/mipmap-${dpi}/ic_launcher.png`, logo(22), size]);
+  jobs.push([`mobile/android/app/src/main/res/mipmap-${dpi}/ic_launcher.png`, logo(26), size]);
   jobs.push([`mobile/android/app/src/main/res/mipmap-${dpi}/ic_launcher_round.png`, logo(50), size]);
 }
 

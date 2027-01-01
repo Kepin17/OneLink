@@ -140,7 +140,7 @@ export function WatchPage({ onClose, link }) {
         ) : (
           <Rise delay={40}>
             <Card style={s.list}>
-              {['Sambungkan jam ke HP ini lewat app bawaannya, misalnya Galaxy Wearable.', 'Pasang oneLink di jam, buka, lalu tekan Mulai.', 'Cocokkan kode yang tampil di jam dan HP.'].map((t, i) => (
+              {['Sambungkan jam ke HP ini lewat app bawaannya, misalnya Galaxy Wearable.', 'Pasang Olyzano Link di jam, buka, lalu tekan Mulai.', 'Cocokkan kode yang tampil di jam dan HP.'].map((t, i) => (
                 <View key={t} style={[s.row, i > 0 && s.rowRule]}><View style={s.step}><Text style={s.stepText}>{i + 1}</Text></View><Text style={[s.note, s.flex]}>{tr(t)}</Text></View>
               ))}
             </Card>

@@ -172,7 +172,7 @@ object Phone {
       node = null
       val k = WatchCrypto.newKeys().also { keys = it }
       val body = about(app).put("do", "hello").put("pub", b64(WatchCrypto.publicBytes(k)))
-      if (!post(app, Path.PAIR, body.toString().toByteArray())) problem = "HP tidak ditemukan. Pasang oneLink terbaru di HP, lalu coba lagi."
+      if (!post(app, Path.PAIR, body.toString().toByteArray())) problem = "HP tidak ditemukan. Pasang Olyzano Link terbaru di HP, lalu coba lagi."
       changed()
     }
   }

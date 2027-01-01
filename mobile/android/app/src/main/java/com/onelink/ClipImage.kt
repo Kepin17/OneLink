@@ -54,7 +54,7 @@ object ClipImage {
     // Nama URI berganti tiap kali, supaya app tujuan tidak memakai salinan lama
     val uri = Uri.parse("content://${context.packageName}.clip/${System.currentTimeMillis()}/$NAME")
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "oneLink", uri))
+    clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "Olyzano Link", uri))
     return true
   }
 }
