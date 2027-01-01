@@ -196,7 +196,7 @@ function PhoneTools({ f, act }) {
       </Tool>
       <Tool title="Screenshot dari HP" actions={<Button kind="ghost" title="Buka folder" onPress={() => act(() => link.openShots())} />}>
         <Hint>Screenshot di HP langsung masuk ke clipboard laptop. Nyalakan di app HP: Atur, Screenshot otomatis.</Hint>
-        <Fact k="Folder">{f?.shots?.dir ?? 'Gambar/oneLink Screenshot'}, terhapus otomatis setelah 24 jam</Fact>
+        <Fact k="Folder">{f?.shots?.dir ?? 'Gambar/Olyzano Link Screenshot'}, terhapus otomatis setelah 24 jam</Fact>
         {shot && <Fact k="Terakhir">{shot.name}, dari {shot.from}</Fact>}
       </Tool>
     </>

@@ -4,7 +4,6 @@
 import { lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
-export const SHOTS_FOLDER = 'oneLink Screenshot';
 export const SHOT_MAX_AGE = 24 * 3600_000;
 
 /** Nama file screenshot yang unik: "Screenshot HP 2026-12-21 10.15.03.png". */

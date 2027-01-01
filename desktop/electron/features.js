@@ -5,6 +5,7 @@ import { readFileSync, renameSync, copyFileSync, rmSync, readdirSync } from 'nod
 import path from 'node:path';
 import { promisify } from 'node:util';
 import * as H from './health.js';
+import { appFolder } from './folder.js';
 import * as S from './shots.js';
 import { createInputDriver, inputTool, missingToolMessage, parseInput } from './input.js';
 import { createLinuxMic } from './mic.js';
@@ -48,7 +49,7 @@ export function createFeatures({ electron, here, send, loadSettings, modelOf, fo
   }
 
   // ---------- Screenshot otomatis ----------
-  const shotsDir = () => path.join(app.getPath('pictures'), S.SHOTS_FOLDER);
+  const shotsDir = () => appFolder(app.getPath('pictures'), ' Screenshot');
   state.shots.dir = shotsDir();
   const cleanup = () => S.cleanShots(shotsDir());
   cleanup();

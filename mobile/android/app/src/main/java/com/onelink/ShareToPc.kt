@@ -25,7 +25,7 @@ class ShareToPc : Activity() {
     // ACTION_PROCESS_TEXT: "Salin ke laptop" di menu yang muncul saat teks dipilih di app mana pun
     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
 
-    // Alias "File ke laptop": satu atau beberapa file apa pun, disimpan di Unduhan/oneLink laptop
+    // Alias "File ke laptop": satu atau beberapa file apa pun, disimpan di folder Unduhan laptop
     if (intent.component?.className?.endsWith("FileToPc") == true) return sendFiles()
 
     if (intent.action !in listOf(Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT) || (stream == null && text.isNullOrEmpty())) return finish()

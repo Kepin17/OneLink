@@ -151,7 +151,7 @@ export default function Connect({ devices, device, sessions, adbError, act, pair
             onPress={() => act(() => link.pickAndPush(serial), (k) => (k ? `${k} file terkirim ke folder Download HP` : null))} />
           <Tile icon="monitor" title={mirroring ? 'Layar sedang tampil' : 'Tampilkan layar'} hint={mirroring ? 'Tutup jendelanya' : 'Kendalikan dari laptop'} disabled={mirroring} onPress={mirror} />
           <Tile icon="bell" title={ringing === serial ? 'Hentikan bunyi' : 'Cari HP'} hint="Bunyi walau senyap" onPress={() => ring(device)} />
-          <Tile icon="folder" title="File dari HP" hint="Unduhan/oneLink" onPress={() => act(() => link.openFolder('downloads'))} />
+          <Tile icon="folder" title="File dari HP" hint="Di folder Unduhan" onPress={() => act(() => link.openFolder('downloads'))} />
         </div>
       )}
 

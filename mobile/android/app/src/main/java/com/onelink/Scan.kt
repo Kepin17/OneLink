@@ -14,7 +14,7 @@ import java.util.Locale
  * Scan dokumen ke PDF dengan pemindai dokumen ML Kit (bagian dari Layanan Google Play):
  * mendeteksi tepi kertas, memotong dan meluruskan otomatis, bisa beberapa halaman, lalu menghasilkan PDF.
  * App tidak butuh izin kamera untuk ini; kamera dibuka oleh Layanan Google Play.
- * PDF-nya lalu dikirim ke laptop seperti file biasa (Unduhan/oneLink).
+ * PDF-nya lalu dikirim ke laptop seperti file biasa (folder Unduhan).
  */
 object Scan {
   const val REQ = 4730

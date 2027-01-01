@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { hostname, tmpdir } from 'node:os';
 import { idleWatch } from './idle.js';
+import { appFolder } from './folder.js';
 import * as R from './remote.js';
 import { extractOtp, maskCode } from './otp.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,10 +73,10 @@ function cleanBatteryAlerts(b = {}) {
 const saveSettings = () => writeFileSync(settingsFile(), JSON.stringify(settings), { mode: 0o600 });
 
 // ---------- File dari HP ----------
-// Bagikan > File ke laptop (atau Kirim file di app HP): disimpan di Unduhan/oneLink, lalu dikabari.
+// Bagikan > File ke laptop (atau Kirim file di app HP): disimpan di Unduhan (folder.js), lalu dikabari.
 
 function receiveFile({ deviceId, name, tmp, size }) {
-  const dir = path.join(app.getPath('downloads'), 'oneLink');
+  const dir = appFolder(app.getPath('downloads'));
   mkdirSync(dir, { recursive: true });
   const ext = path.extname(name);
   const base = name.slice(0, name.length - ext.length);
@@ -91,7 +92,7 @@ function receiveFile({ deviceId, name, tmp, size }) {
   const note = new Notification({ title: `File dari ${from}`, body: `${path.basename(dest)} · klik untuk membuka folder` });
   note.on('click', () => shell.showItemInFolder(dest));
   note.show();
-  send('file', { name: path.basename(dest), path: dest, size, from });
+  send('file', { name: path.basename(dest), folder: path.basename(dir), path: dest, size, from });
 }
 
 /** Tombol Kirim file ke HP: pilih file di laptop, lalu kirim ke folder Download HP. */
@@ -445,7 +446,7 @@ const api = {
   // Hanya file hasil oneLink sendiri yang boleh dibuka
   openSaved: (file) => {
     const ok = ['pictures', 'videos', 'downloads'].some((base) => {
-      const rel = path.relative(path.join(app.getPath(base), 'oneLink'), String(file));
+      const rel = path.relative(appFolder(app.getPath(base)), String(file));
       return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
     });
     if (!ok) throw new Error('File tidak dikenal');
@@ -464,7 +465,7 @@ const api = {
   }),
   openFolder: (name) => {
     if (!['pictures', 'videos', 'downloads'].includes(name)) return;
-    return shell.openPath(path.join(app.getPath(name), 'oneLink'));
+    return shell.openPath(appFolder(app.getPath(name)));
   },
 };
 
@@ -533,7 +534,7 @@ const request = OneDesk.parseRequest(process.argv.slice(1), process.cwd());
 const ssh = createSsh({
   get file() { return path.join(app.getPath('userData'), 'ssh.json'); },
   downloads: () => {
-    const dir = path.join(app.getPath('downloads'), 'oneLink');
+    const dir = appFolder(app.getPath('downloads'));
     mkdirSync(dir, { recursive: true });
     return dir;
   },

@@ -24,7 +24,7 @@ test('expiredShots hanya memilih file biasa yang lebih tua dari 24 jam', () => {
 
 test('cleanShots menghapus yang kedaluwarsa, tidak menyentuh subfolder, tautan atau isi di luar folder', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'onelink-shots-'));
-  const dir = path.join(root, S.SHOTS_FOLDER);
+  const dir = path.join(root, 'Olyzano Link Screenshot');
   const outside = path.join(root, 'penting.png');
   mkdirSync(path.join(dir, 'sub'), { recursive: true });
   writeFileSync(outside, 'x');

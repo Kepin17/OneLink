@@ -13,7 +13,7 @@ object FileSend {
       if (last == DesktopLink.Result.SENT) sent++ else if (last != DesktopLink.Result.REJECTED) break
     }
     return when {
-      sent == uris.size -> if (sent == 1) "Terkirim ke laptop, ada di Unduhan/oneLink" else "$sent file terkirim ke laptop, ada di Unduhan/oneLink"
+      sent == uris.size -> if (sent == 1) "Terkirim ke laptop, ada di folder Unduhan" else "$sent file terkirim ke laptop, ada di folder Unduhan"
       last == DesktopLink.Result.NOT_PAIRED -> "HP belum dicocokkan dengan Olyzano Link di laptop"
       last == DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan Olyzano Link terbuka dan HP tersambung."
       sent > 0 -> "$sent dari ${uris.size} file terkirim. Sisanya ditolak laptop."

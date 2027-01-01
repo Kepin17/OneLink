@@ -1921,7 +1921,7 @@ export default function App() {
                   <Badge name="send" size={58} solid />
                   <View style={s.flex}>
                     <Text style={s.heroTitle}>{sending ? 'Mengirim…' : 'Pilih file'}</Text>
-                    <Text style={s.hintSmall}>{fileMsg ?? 'Foto, video atau dokumen. Tersimpan di Unduhan/oneLink di laptop.'}</Text>
+                    <Text style={s.hintSmall}>{fileMsg ?? 'Foto, video atau dokumen. Tersimpan di folder Unduhan laptop.'}</Text>
                   </View>
                 </Pressable>
               </Rise>

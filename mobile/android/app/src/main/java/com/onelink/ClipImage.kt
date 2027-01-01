@@ -84,7 +84,7 @@ class ClipProvider : ContentProvider() {
     // Tipe Any? ditulis jelas: Kotlin 2.3 menolak array dari campuran String dan Long tanpa tipe
     cursor.addRow(cols.map<String, Any?> {
       when (it) {
-        android.provider.OpenableColumns.DISPLAY_NAME -> "oneLink.png"
+        android.provider.OpenableColumns.DISPLAY_NAME -> "Olyzano Link.png"
         android.provider.OpenableColumns.SIZE -> file.length()
         else -> null
       }

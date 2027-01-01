@@ -70,7 +70,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
     })
   }
 
-  /** Kirim file: buka pemilih file HP, lalu kirim yang dipilih ke Unduhan/oneLink di laptop. Hasil: kalimat ringkas, atau null jika batal. */
+  /** Kirim file: buka pemilih file HP, lalu kirim yang dipilih ke folder Unduhan di laptop. Hasil: kalimat ringkas, atau null jika batal. */
   @ReactMethod
   fun pickFiles(promise: Promise) = pick(PICK, promise)
 
@@ -139,7 +139,7 @@ class OneLinkModule(private val context: ReactApplicationContext) : ReactContext
       val name = Scan.fileName()
       val r = DesktopLink.upload(context, uri, "file", name)
       promise.resolve(when (r) {
-        DesktopLink.Result.SENT -> "$name ($pages halaman) terkirim ke Unduhan/oneLink di laptop."
+        DesktopLink.Result.SENT -> "$name ($pages halaman) terkirim ke folder Unduhan laptop."
         DesktopLink.Result.NOT_PAIRED -> "Cocokkan dulu dengan laptop."
         DesktopLink.Result.UNREACHABLE -> "Laptop tidak terjangkau. Pastikan Olyzano Link terbuka."
         DesktopLink.Result.REJECTED -> "Laptop menolak file. Coba cocokkan ulang."

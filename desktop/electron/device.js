@@ -10,6 +10,7 @@ import { app, clipboard, nativeImage, safeStorage } from 'electron';
 import * as A from './adb.js';
 import { readExif, shellQuote } from './exif.js';
 import * as C from './clipsync.js';
+import { appFolder } from './folder.js';
 import * as H from './health.js';
 import * as R from './remote.js';
 import net from 'node:net';
@@ -839,7 +840,7 @@ export async function mirror(serial, audio = 'desktop', screenOff = false, quali
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '').slice(0, 17);
 const outDir = (base) => {
-  const dir = path.join(app.getPath(base), 'oneLink');
+  const dir = appFolder(app.getPath(base));
   mkdirSync(dir, { recursive: true });
   return dir;
 };
@@ -1124,7 +1125,7 @@ export async function galleryPreview(serial, album, name) {
   }
 }
 
-/** Simpan file asli ke folder Gambar/oneLink. */
+/** Simpan file asli ke folder Gambar, lihat folder.js. */
 export async function saveMedia(serial, album, name) {
   trusted(serial);
   if (!A.isFileName(name)) throw new Error('Nama file tidak valid');

@@ -146,7 +146,7 @@ export default function App() {
       link.on('clip-sync', (e) => (e.error ? setToast(`Clipboard otomatis: ${e.error}`) : e.image && setToast('Gambar dari komputer sudah ada di clipboard HP'))),
       link.on('call', setCall),
       link.on('otp', (o) => setToast(`OTP dari ${o.from} disalin (${o.masked}), terhapus dalam 30 detik`)),
-      link.on('file', (f) => setToast(`File dari ${f.from}: ${f.name}, tersimpan di Unduhan/oneLink`)),
+      link.on('file', (f) => setToast(`File dari ${f.from}: ${f.name}, tersimpan di Unduhan, folder ${f.folder ?? 'Olyzano Link'}`)),
       link.on('shot', (f) => setToast(`Screenshot dari ${f.from} sudah di clipboard, siap di-paste`)),
       link.on('battery-alert', (b) => setToast(b.kind === 'low' ? `Baterai ${b.model} tinggal ${b.level}%` : `Baterai ${b.model} sudah ${b.level}%, kabel pengisi bisa dicabut`)),
       link.on('call-end', (key) => setCall((c) => (c?.key === key ? null : c))),

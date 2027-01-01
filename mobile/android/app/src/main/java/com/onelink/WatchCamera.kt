@@ -54,7 +54,7 @@ import java.util.Locale
 
 /**
  * Kamera HP yang dikendalikan jam: foto, video, balik kamera, dan hitung mundur 0 sampai 30 detik.
- * Harus berupa layar yang terbuka, karena Android melarang kamera dipakai dari latar. Hasilnya masuk galeri (DCIM/oneLink).
+ * Harus berupa layar yang terbuka, karena Android melarang kamera dipakai dari latar. Hasilnya masuk galeri (DCIM/Olyzano Link).
  * Semua perubahan terjadi di thread utama; kamera memakai threadnya sendiri hanya untuk menerima gambar.
  */
 private const val YELLOW = 0xFFFFD60A.toInt()
@@ -512,7 +512,7 @@ class WatchCamera : Activity(), TextureView.SurfaceTextureListener {
     val name = "oneLink_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
     return contentResolver.insert(where, ContentValues().apply {
       put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.$kind"); put(MediaStore.MediaColumns.MIME_TYPE, type)
-      put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/oneLink"); put(MediaStore.MediaColumns.IS_PENDING, 1)
+      put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/Olyzano Link"); put(MediaStore.MediaColumns.IS_PENDING, 1)
     }) ?: error("galeri menolak")
   }
   private fun done(uri: Uri) = contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)

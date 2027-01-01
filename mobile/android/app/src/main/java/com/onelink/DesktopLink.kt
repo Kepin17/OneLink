@@ -121,7 +121,7 @@ object DesktopLink {
   /**
    * Kirim satu file ke laptop (POST /file), mengalir tanpa memuat seluruh file ke memori.
    * MAC dihitung dulu dengan membaca file sekali, lalu file dikirim pada bacaan kedua.
-   * Laptop menyimpannya di Unduhan/oneLink. target "shot": screenshot otomatis (folder sementara 24 jam di laptop).
+   * Laptop menyimpannya di folder Unduhan. target "shot": screenshot otomatis (folder sementara 24 jam di laptop).
    * target "cloud-file": OneDesk Cloud, dengan nameOverride berisi JSON (lihat Cloud.kt).
    */
   fun upload(context: Context, uri: Uri, target: String = "file", nameOverride: String? = null): Result {
