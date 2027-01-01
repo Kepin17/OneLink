@@ -88,7 +88,7 @@ object Update {
     val note = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context).setPriority(Notification.PRIORITY_LOW))
       .setSmallIcon(android.R.drawable.stat_sys_download_done)
       .setContentTitle("Versi baru oneLink")
-      .setContentText("Dari laptop, ${(info.optLong("size") + 500_000) / 1_000_000} MB")
+      .setContentText("Dari laptop, ${(info.optLong("size") + 524_288) / 1_048_576} MB")
       .setContentIntent(open)
       .setAutoCancel(true)
       .addAction(Notification.Action.Builder(null as Icon?, "Perbarui", open).build())

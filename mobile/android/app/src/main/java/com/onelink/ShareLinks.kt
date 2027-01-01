@@ -113,7 +113,7 @@ object ShareLinks {
           server.putLink(link, n.toString()) { to ->
             lock(key, n.toLong(), it, to) { got ->
               total += got
-              if (total > LIMIT) throw CloudServer.Problem("Isi satu tautan paling besar 1 GB")
+              if (total > LIMIT) throw CloudServer.Problem("Isi satu tautan paling besar 1 GB (sekitar 953 MB)")
               step(got)
             }
           }

@@ -2,6 +2,7 @@
 // Semuanya berupa skrip bash yang disusun di sini, jadi laptop dan HP memakai logika yang sama dan cukup menjalankan 'exec'.
 // Isian pengguna selalu diperiksa dan dikutip (q) sebelum masuk skrip. Skrip dikirim lewat stdin, jadi rahasia tidak tampil di daftar proses.
 
+import { formatSize } from './size.js';
 import { NODE_PATH, addKey, fromBase64, gitHead, must, oneLine, path, port, q, rows, withToken } from './shell.js';
 import { nginx, services, deploy, AUTO_LOAD, autoInfo } from './web.js';
 import { database } from './db.js';
@@ -446,7 +447,6 @@ const restoreTarget = (type, source) => {
   if (type === 'sqlite') return source.replace(/(\.[^./]*)?$/, `-pulih-${stamp()}$1`);
   return `${source.split('/').pop()}_pulih_${stamp()}`.slice(0, 63);
 };
-const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
 
 const backupName = (from) => from.split('/').filter(Boolean).pop().replace(/[^\w.-]/g, '_').slice(0, 60);
 const backupKey = (text) => [...text].reduce((h, c) => (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0, 5381).toString(16);
@@ -559,7 +559,7 @@ done`,
           title: 'Hasil backup', empty: 'Belum ada backup.',
           rows: list.map((b) => ({
             key: b.file, icon: b.file.endsWith('.enc') ? 'lock' : 'archive', title: `${b.source.split('/').pop()} (${TYPES[b.type].label})`,
-            hint: `${new Date(b.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, ${size(b.bytes)}${b.file.endsWith('.enc') ? ', terkunci' : ''}`,
+            hint: `${new Date(b.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, ${formatSize(b.bytes)}${b.file.endsWith('.enc') ? ', terkunci' : ''}`,
             actions: [
               { label: 'Unduh ke perangkat ini', run: () => ({ op: { op: 'download', path: b.file }, done: (r) => `Disimpan: ${r.saved}`, keep: true }) },
               others.length > 0 && { label: 'Kirim ke server lain', fields: [{ key: 'to', label: 'Server tujuan', type: 'select', value: others[0].id, options: others.map((p) => [p.id, p.name]) }], run: (v) => ({ copy: { path: b.file, to: v.to }, done: 'Terkirim ke server tujuan', keep: true }) },

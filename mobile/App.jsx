@@ -9,6 +9,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { KINDS, SORTS, filesIn, inFolder, kindOf, sortFiles, sortWord } from '../shared/cloud';
 import theme from '../shared/theme';
+import { formatSize } from '../shared/size';
 import { buckets, fmtDuration, summarize } from '../shared/usage';
 import * as ICONS from './icons';
 import { AgentPage } from './Agent';
@@ -637,12 +638,8 @@ function MicCam({ state, online }) {
 const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|gif|bmp|mp4|mov|mkv|webm|m4v|3gp)$/i; // yang punya gambar kecil dari laptop
 const EXAMPLES = ['kucing di sofa', 'struk belanja', 'foto November', 'tugas basis data'];
 
-/** Ukuran singkat: "820 KB", "46 MB", "7,4 GB". */
-export function fmtSize(n) {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace('.', ',')} GB`;
-  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
-  return `${Math.max(1, Math.round(n / 1e3))} KB`;
-}
+/** Ukuran singkat, sama persis dengan yang tampil di laptop. */
+export const fmtSize = formatSize;
 
 const askCloud = async (request) => {
   try { return JSON.parse(await OneLink.cloud(JSON.stringify(request))); } catch { return { problem: 'Laptop tidak menjawab. Coba lagi.' }; }
@@ -1844,7 +1841,7 @@ export default function App() {
                 <Rise delay={20}>
                   <Card>
                     <Head title="Versi baru tersedia" />
-                    <Text style={s.hintSmall}>Dibuat di laptop {madeAt(update.at)}, {Math.round(update.size / 1e6)} MB</Text>
+                    <Text style={s.hintSmall}>Dibuat di laptop {madeAt(update.at)}, {fmtSize(update.size)}</Text>
                     {update.bluetooth ? <Text style={[s.hintSmall, { color: c.bad }]}>Sedang lewat Bluetooth, jadi sangat lama. Sambungkan HP ke WiFi yang sama dengan laptop.</Text> : null}
                     {update.percent >= 0 ? (
                       <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: update.percent }} style={{ marginTop: 12 }}>

@@ -4,6 +4,8 @@
 // - Tahan salah ketik ("lapran" -> laporan)
 // - Paham tanggal di nama file kamera dan waktu file ("desember", "2026", "des 2026")
 // - Paham jenis file ("foto", "video", "pdf", "dokumen")
+import { formatSize } from '../../shared/size.js';
+
 
 const MONTHS = [
   ['januari', 'jan', 'january'], ['februari', 'feb', 'february', 'pebruari'], ['maret', 'mar', 'march'],
@@ -149,15 +151,4 @@ export function applyFilters(items, { kind = 'all', date = 'all' } = {}, now = D
   });
 }
 
-/** Ukuran yang mudah dibaca: 2,4 MB */
-export function formatSize(bytes) {
-  if (!(bytes >= 0)) return '';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let v = bytes;
-  let u = 0;
-  while (v >= 1024 && u < units.length - 1) {
-    v /= 1024;
-    u++;
-  }
-  return `${u === 0 ? v : v.toFixed(1).replace('.', ',')} ${units[u]}`;
-}
+export { formatSize };
