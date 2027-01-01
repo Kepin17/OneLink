@@ -91,7 +91,7 @@ function useLinkSheet({ files, onClose }) {
   const [msg, setMsg] = useState(null);
   const [started, setStarted] = useState(!files);
   const total = files?.reduce((a, f) => a + Math.max(0, f.size), 0) ?? 0;
-  const problem = !files ? null : !files.length ? 'Tidak ada file yang bisa dibagikan.' : files.length > 200 ? 'Paling banyak 200 file dalam satu tautan.' : total > 1e9 ? 'Isi satu tautan paling besar 1 GB.' : null;
+  const problem = !files ? null : !files.length ? 'Tidak ada file yang bisa dibagikan.' : files.length > 200 ? 'Paling banyak 200 file dalam satu tautan.' : total > 1e9 ? 'Isi satu tautan paling besar 1 GB (sekitar 953 MB).' : null;
 
   useEffect(() => {
     if (!started) return undefined;

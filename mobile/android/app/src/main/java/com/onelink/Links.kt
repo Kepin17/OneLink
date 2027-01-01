@@ -92,7 +92,7 @@ object Links {
     val start = now
     now = try {
       val total = job.files.sumOf { maxOf(it.size, 0) }
-      if (total > ShareLinks.LIMIT) throw CloudServer.Problem("Isi satu tautan paling besar 1 GB")
+      if (total > ShareLinks.LIMIT) throw CloudServer.Problem("Isi satu tautan paling besar 1 GB (sekitar 953 MB)")
       var sent = 0L
       val sources = job.files.map { f -> ShareLinks.Source(f.name) { open(context, f) } }
       Direct.with(context, "tautan") { server ->

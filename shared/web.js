@@ -1,5 +1,6 @@
 // Menjalankan aplikasi di VPS: deploy (PM2 atau Docker), domain dan SSL lewat Nginx, dan layanan yang jalan.
 // Sama seperti shared/tools.js: tiap halaman berupa skrip bash yang dibaca jadi daftar, dan tiap aksi jadi skrip lain.
+import { formatSize } from './size.js';
 import { GIT_FN, NODE_PATH, checkToken, fromBase64, gitHead, must, oneLine, path, port, q, rows, withToken } from './shell.js';
 
 const FAIL = '@@GAGAL';
@@ -756,7 +757,7 @@ fi`,
           const on = a.status === 'online';
           return {
             key: `pm2:${a.name}`, icon: 'bolt', title: a.name, badge: on ? 'jalan' : 'mati',
-            hint: `${on ? `Memakai ${Math.round(a.memory / 1048576)} MB` : ({ errored: 'Berhenti karena error', stopped: 'Dihentikan' })[a.status] ?? a.status}${a.restarts ? `, sudah ${a.restarts} kali restart` : ''}${a.cwd ? `\n${a.cwd}` : ''}`,
+            hint: `${on ? `Memakai ${formatSize(a.memory)}` : ({ errored: 'Berhenti karena error', stopped: 'Dihentikan' })[a.status] ?? a.status}${a.restarts ? `, sudah ${a.restarts} kali restart` : ''}${a.cwd ? `\n${a.cwd}` : ''}`,
             actions: [
               on ? pm2('Restart', 'restart', `${a.name} dinyalakan ulang`) : pm2('Mulai', 'restart', `${a.name} dijalankan`),
               on && pm2('Hentikan', 'stop', `${a.name} dihentikan`, { kind: 'danger', confirm: `${a.name} berhenti sampai dimulai lagi.` }),

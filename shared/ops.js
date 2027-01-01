@@ -1,12 +1,13 @@
 // Menjaga server: keamanan dan log, notifikasi lewat agen kecil di server, jadwal cron, bersih-bersih disk,
 // siapkan server baru, dan jadwal backup. Sama seperti halaman lain: skrip bash dibaca jadi daftar.
+import { formatSize } from './size.js';
 import { NODE_PATH, fromBase64, must, oneLine, port, q, rows } from './shell.js';
 import { STATS_COMMAND, parseStats, upFor } from './ssh.js';
 
 const AGENT_DIR = '/var/lib/onelink-auto'; // milik root
 const json = (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } };
 const IP = /^[0-9a-fA-F:.]{3,45}$/;
-const gb = (kb) => (kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GB` : kb >= 1024 ? `${Math.round(kb / 1024)} MB` : `${Math.round(kb)} KB`);
+const gb = (kb) => formatSize(kb * 1024);
 
 /** Pasang atau cabut satu baris crontab milik oneLink (crontab milik pengguna yang menjalankan skripnya). */
 export const cronSet = (tag, when, command) => `command -v crontab >/dev/null 2>&1 || { echo 'Server ini tidak punya crontab.'; exit 1; }
@@ -395,7 +396,7 @@ timeout 40 du -xk --max-depth=1 /var /home /opt /srv /usr 2>/dev/null | awk -F '
     const kb = (tag) => Number(rows(text, tag)[0]?.[0]) || 0;
     const docker = Object.fromEntries(rows(text, 'docker').map(([type, amount = '']) => {
       const m = amount.match(/^([\d.]+)\s*([kMGT]?B)/);
-      return [type, m ? Number(m[1]) * ({ B: 1 / 1024, kB: 1, MB: 1024, GB: 1048576, TB: 1073741824 }[m[2]] ?? 0) : 0];
+      return [type, m ? Number(m[1]) * ({ B: 1, kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[m[2]] ?? 0) / 1024 : 0];
     }));
     const amounts = { apt: kb('apt'), logs: kb('logs'), journal: kb('journal') - 204800, tmp: kb('tmp'), pm2: kb('pm2'), npm: kb('npm'), pip: kb('pip'), cache: docker['Build Cache'] ?? 0, images: docker.Images ?? 0 };
     const found = TRASH.filter((t) => amounts[t.id] >= (t.min ?? 1024)).sort((a, b) => amounts[b.id] - amounts[a.id]);

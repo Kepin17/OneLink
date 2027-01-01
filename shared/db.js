@@ -1,6 +1,7 @@
 // Manajemen database: masuk dengan user dan kata sandi database, lalu lihat isinya dan jalankan query.
 // MySQL/MariaDB, PostgreSQL, MongoDB, Redis, dan SQLite, di server langsung atau di container Docker.
 // Kata sandi dikirim lewat stdin dan variabel lingkungan, tidak pernah jadi argumen perintah.
+import { formatSize } from './size.js';
 import { must, oneLine, port, q, rows } from './shell.js';
 
 export const ENGINES = {
@@ -86,7 +87,7 @@ function redisList(where) {
 done`;
 }
 
-const size = (kb) => (Number(kb) >= 1024 ? `${(Number(kb) / 1024).toFixed(1)} MB` : `${Number(kb)} KB`);
+const size = (kb) => formatSize(Number(kb) * 1024);
 
 export const database = {
   title: 'Database',
