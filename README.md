@@ -283,3 +283,5 @@ cd mobile/android && ./gradlew :wear:cekJam
 ## Unduhan
 
 Folder `download/` (tidak ikut git, ukurannya besar) berisi `oneLink.apk` untuk HP, `oneLink-Setup-Windows.exe` untuk Windows 10 atau 11 (x64), dan `oneLink-Linux.AppImage`, plus `SHA256SUMS.txt` untuk memeriksa berkas. Installer Windows dibangun dengan `npm run dist:win` di folder `desktop` (wine terpasang) dan belum ditandatangani, jadi Windows SmartScreen akan menampilkan peringatan: pilih Informasi lebih lanjut, lalu Tetap jalankan. Fitur khusus Windows (tray, Bluetooth, mikrofon dan kamera virtual) belum diuji di Windows asli.
+
+Keluaran log dan JSON di halaman SSH dirapikan otomatis (`shared/pretty.js`). Tombol **Tampilan asli** mengembalikan teks aslinya, dan di Terminal ada **Baca dengan rapi**.

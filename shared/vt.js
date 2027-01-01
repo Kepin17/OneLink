@@ -217,6 +217,12 @@ export function createVt(cols = 80, rows = 24, { scrollback = 1000, reply = () =
       moveTo(x, y);
     },
 
+    /** Teks polos untuk dirapikan. Baris yang penuh selebar layar dianggap terlipat, lalu disambung. */
+    text(max = 400) {
+      const rowsText = [...history, ...screen].slice(-max).map((cells) => cells.map((q) => q.ch).join(''));
+      return rowsText.map((r) => (r.endsWith(' ') ? `${r.trimEnd()}\n` : r)).join('').trimEnd();
+    },
+
     /** Riwayat lalu layar, tiap baris berupa potongan bergaya sama: [{text, fg, bg, bold}]. Kursor ditandai `cursor`. */
     lines() {
       const all = [...history, ...screen];

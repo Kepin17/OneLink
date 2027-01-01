@@ -8,7 +8,7 @@ import { PANELS } from '../shared/tools';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../shared/vt';
 import { Act, Badge, Button, Card, FullHead, Icon, Notice, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
-import { Choices, ConfirmSheet, Field, Fleet, FormSheet, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
+import { Boxed, Choices, ConfirmSheet, Field, Fleet, FormSheet, Output, Panel, ServerHome, Sheet, Stats, Toggle } from './SshServer';
 
 const { OneLink } = NativeModules;
 const ssh = async (request) => {
@@ -210,16 +210,28 @@ function Form({ initial, canLock, onSave, onBack, act, problem }) {
       <FullHead title={initial.id ? 'Ubah server' : 'Server baru'} onClose={onBack} />
       <ScrollView style={s.flex} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Card style={{ gap: 12 }}>
-          <Field label="Nama (boleh kosong)" value={p.name} onChangeText={set('name')} placeholder="VPS utama" />
-          <Field label="Alamat server" value={p.host} onChangeText={set('host')} placeholder="IP atau nama domain" keyboardType="url" />
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}><Field label="Nama pengguna" value={p.user} onChangeText={set('user')} placeholder="root" /></View>
-            <View style={{ width: 96 }}><Field label="Port" value={p.port} onChangeText={set('port')} placeholder="22" keyboardType="number-pad" /></View>
-          </View>
+          <Text style={s.headTitle}>Server</Text>
+          <Boxed>
+            <Field bare icon="text" label="Nama (boleh kosong)" value={p.name} onChangeText={set('name')} placeholder="VPS utama" />
+            <View style={{ flexDirection: 'row' }}>
+              <Field bare icon="link" label="Alamat server" box={s.flex} value={p.host} onChangeText={set('host')} placeholder="IP atau nama domain" keyboardType="url" />
+              <View style={{ width: 84, borderLeftWidth: 1, borderLeftColor: c.line }}><Field bare label="Port" value={p.port} onChangeText={set('port')} placeholder="22" keyboardType="number-pad" /></View>
+            </View>
+            <Field bare icon="user" label="Nama pengguna" value={p.user} onChangeText={set('user')} placeholder="root" />
+          </Boxed>
         </Card>
         <Card style={{ gap: 12 }}>
           <Text style={s.headTitle}>Cara masuk</Text>
-          <Choices options={[['key', 'Kunci SSH'], ['password', 'Kata sandi']]} value={p.auth} onChange={set('auth')} />
+          <View style={{ flexDirection: 'row', gap: 10 }} accessibilityRole="radiogroup">
+            {[['key', 'unlock', 'Kunci SSH', 'Lebih aman'], ['password', 'lock', 'Kata sandi', 'Ditanya saat masuk']].map(([id, icon, title, hint]) => (
+              <Pressable key={id} onPress={() => set('auth')(id)} accessibilityRole="radio" accessibilityState={{ checked: p.auth === id }}
+                style={{ flex: 1, gap: 3, padding: 12, borderRadius: 16, borderWidth: 2, borderColor: p.auth === id ? c.accent : c.line, backgroundColor: p.auth === id ? c.wash : 'transparent' }}>
+                <Icon name={icon} size={22} tint={c.text} />
+                <Text style={s.rowTitle}>{title}</Text>
+                <Text style={s.hintSmall}>{hint}</Text>
+              </Pressable>
+            ))}
+          </View>
           {p.auth === 'key' ? (
             <>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -265,6 +277,7 @@ function Terminal({ live, profile, act, onCommands, onAgain }) {
   const input = useRef(null);
   const scroll = useRef(null);
   const [editing, setEditing] = useState(false);
+  const [reading, setReading] = useState(null); // salinan keluaran terminal untuk dibaca dengan rapi
   const saveCommands = async (commands) => {
     const r = await act({ op: 'commands', session, commands: cleanCommands(commands) });
     if (r) onCommands(r);
@@ -308,6 +321,7 @@ function Terminal({ live, profile, act, onCommands, onAgain }) {
     <>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
         {profile.commands?.map((q) => <Pressable key={q.label} onPress={() => send(`${q.command}\r`)} accessibilityRole="button" style={s.chip}><Text style={s.chipText}>{q.label}</Text></Pressable>)}
+        <Pressable onPress={() => setReading(vt.text())} accessibilityRole="button" style={[s.chip, { backgroundColor: c.wash }]}><Text style={s.chipText}>Rapikan</Text></Pressable>
         <Pressable onPress={() => setEditing(true)} accessibilityRole="button" style={[s.chip, { backgroundColor: c.wash }]}>
           <Text style={[s.chipText, { color: c.link, fontWeight: '600' }]}>{profile.commands?.length ? 'Atur' : 'Tambah perintah favorit'}</Text>
         </Pressable>
@@ -336,6 +350,7 @@ function Terminal({ live, profile, act, onCommands, onAgain }) {
           ))}
         </View>
       )}
+      {reading !== null ? <Output title="Keluaran terminal" text={reading} onClose={() => setReading(null)} /> : null}
       {editing ? <FormSheet title="Perintah favorit" submit="Simpan" note="Satu baris untuk tiap perintah, ditulis nama = perintah."
         fields={[{ key: 'list', label: 'Daftar', type: 'area', rows: 6, placeholder: 'Restart web = sudo systemctl restart nginx', value: (profile.commands ?? []).map((q) => `${q.label} = ${q.command}`).join('\n') }]}
         onCancel={() => setEditing(false)}

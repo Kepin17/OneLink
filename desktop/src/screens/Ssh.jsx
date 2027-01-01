@@ -2,13 +2,13 @@
 // Sambungannya dibuat proses utama (electron/ssh.js) dan tetap hidup saat pindah menu, sampai diputuskan.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Badge, Button, Card, ConfirmDialog, Empty, Head, Input, Segmented, T, TextButton, color, radius, space } from '../ui.jsx';
+import { Badge, Boxed, Button, Card, Cell, Icon, ConfirmDialog, Empty, Head, Input, Segmented, T, TextButton, color, radius, space } from '../ui.jsx';
 import { address, canEdit, checkProfile, cleanCommands, emptyProfile, joinPath, parentPath, sortEntries, validName } from '../../../shared/ssh.js';
 import { PANELS } from '../../../shared/tools.js';
 import { TERM_BG, TERM_FG, createVt, ctrl, keyBytes } from '../../../shared/vt.js';
 import { formatSize } from '../search.js';
 import { formatDate } from '../format.js';
-import { Dialog, Fleet, FormDialog, MONO, Panel, ServerHome, Stats } from './SshServer.jsx';
+import { Dialog, Fleet, FormDialog, MONO, Output, Panel, ServerHome, Stats } from './SshServer.jsx';
 
 const link = window.oneLink;
 const ssh = (request) => link.ssh(request);
@@ -201,13 +201,6 @@ function Choice({ children, onPress, label, on, tile, disabled }) {
   );
 }
 
-const Field = ({ label, children, width, grow }) => (
-  <View style={{ gap: 5, flexGrow: grow ? 1 : 0, flexBasis: grow ? 200 : 'auto', width }}>
-    <T style={{ fontSize: 12.5, color: color.muted, fontWeight: '600' }}>{label}</T>
-    <View style={{ flexDirection: 'row' }}>{children}</View>
-  </View>
-);
-
 function Form({ initial, onSave, onCancel, act }) {
   const [p, setP] = useState(initial);
   const [problem, setProblem] = useState(null);
@@ -220,27 +213,42 @@ function Form({ initial, onSave, onCancel, act }) {
   return (
     <Card style={{ marginBottom: 0 }}>
       <Head title={initial.id ? 'Ubah server' : 'Server baru'} />
-      <Field label="Nama (boleh kosong)"><Input value={p.name} onChangeText={set('name')} placeholder="VPS utama" aria-label="Nama" /></Field>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.m }}>
-        <Field label="Alamat server" grow><Input value={p.host} onChangeText={set('host')} placeholder="203.0.113.10 atau contoh.my.id" aria-label="Alamat server" autoFocus /></Field>
-        <Field label="Port" width={110}><Input value={p.port} onChangeText={set('port')} placeholder="22" inputMode="numeric" aria-label="Port" /></Field>
+      <View style={{ gap: 6 }}>
+        <T style={{ fontWeight: '600' }}>Server</T>
+        <Boxed>
+          <Cell icon="text" label="Nama (boleh kosong)" value={p.name} onChangeText={set('name')} placeholder="VPS utama" />
+          <View style={{ flexDirection: 'row' }}>
+            <Cell icon="link" label="Alamat server" value={p.host} onChangeText={set('host')} placeholder="203.0.113.10 atau contoh.my.id" autoFocus style={{ flex: 1 }} />
+            <Cell label="Port" value={p.port} onChangeText={set('port')} placeholder="22" inputMode="numeric" style={{ width: 96, borderLeftWidth: 1, borderLeftColor: color.line }} />
+          </View>
+          <Cell icon="user" label="Nama pengguna" value={p.user} onChangeText={set('user')} placeholder="root" />
+        </Boxed>
       </View>
-      <Field label="Nama pengguna"><Input value={p.user} onChangeText={set('user')} placeholder="root" aria-label="Nama pengguna" /></Field>
       <View style={{ gap: 8 }}>
-        <T style={{ fontSize: 12.5, color: color.muted, fontWeight: '600' }}>Cara masuk</T>
-        <Segmented label="Cara masuk" options={[['key', 'Kunci SSH'], ['password', 'Kata sandi']]} value={p.auth} onChange={set('auth')} />
+        <T style={{ fontWeight: '600' }}>Cara masuk</T>
+        <View role="radiogroup" aria-label="Cara masuk" style={{ flexDirection: 'row', gap: 10 }}>
+          {[['key', 'unlock', 'Kunci SSH', 'Lebih aman'], ['password', 'lock', 'Kata sandi', 'Ditanya saat masuk']].map(([id, icon, title, hint]) => (
+            <Pressable key={id} role="radio" aria-checked={p.auth === id} onPress={() => set('auth')(id)}
+              style={{ flex: 1, gap: 2, padding: 12, borderRadius: 14, borderWidth: 2, borderColor: p.auth === id ? color.accent : color.line, backgroundColor: p.auth === id ? color.wash : 'transparent' }}>
+              <Icon name={icon} size={20} />
+              <T style={{ fontWeight: '600' }}>{title}</T>
+              <T style={{ color: color.muted, fontSize: 12 }}>{hint}</T>
+            </Pressable>
+          ))}
+        </View>
         {p.auth === 'key' ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.m, backgroundColor: color.tile }}>
-            <Badge name="lock" size={36} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T numberOfLines={1} style={{ fontWeight: '600' }}>{p.keyName || 'Belum ada kunci dipilih'}</T>
-              <T numberOfLines={1} style={{ color: color.muted, fontSize: 12.5 }}>{p.keyPath || 'Berkas kunci privat, mis. ~/.ssh/id_ed25519'}</T>
-            </View>
-            <Button kind="ghost" title="Pilih berkas" onPress={async () => {
+          <Pressable role="button" aria-label="Pilih berkas kunci" onPress={async () => {
               const r = await act(() => ssh({ op: 'pickKey' }));
               if (r?.keyPath) setP((old) => ({ ...old, keyPath: r.keyPath, keyName: r.keyName }));
-            }} />
-          </View>
+            }}
+            style={({ hovered }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, borderWidth: 1.5, borderStyle: p.keyPath ? 'solid' : 'dashed', borderColor: color.line, backgroundColor: hovered ? color.tile : 'transparent' })}>
+            <Badge name="folder" size={36} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T numberOfLines={1} style={{ fontWeight: '600' }}>{p.keyName || 'Pilih berkas kunci'}</T>
+              <T numberOfLines={1} style={{ color: color.muted, fontSize: 12.5 }}>{p.keyPath || 'Berkas kunci privat, mis. ~/.ssh/id_ed25519'}</T>
+            </View>
+            {p.keyPath ? <T style={{ color: color.link, fontWeight: '600', fontSize: 13 }}>Ganti</T> : null}
+          </Pressable>
         ) : null}
         <T style={{ color: color.muted, fontSize: 12.5 }}>
           {p.auth === 'key' ? 'Berkas kunci tetap di tempatnya. Frasa sandinya ditanyakan sekali, lalu bisa diingat terkunci di komputer ini.' : 'Kata sandi ditanyakan sekali, lalu bisa diingat terkunci di komputer ini.'}
@@ -265,6 +273,7 @@ function Terminal({ live, profile, act, onCommands, onAgain }) {
   const [closed, setClosed] = useState(null);
   const box = useRef(null);
   const [editing, setEditing] = useState(false);
+  const [reading, setReading] = useState(null); // salinan keluaran terminal untuk dibaca dengan rapi
   const saveCommands = async (commands) => {
     const r = await act(() => ssh({ op: 'commands', session, commands: cleanCommands(commands) }));
     if (r) onCommands(r.profiles);
@@ -316,7 +325,10 @@ function Terminal({ live, profile, act, onCommands, onAgain }) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         {profile.commands?.map((c) => <Button key={c.label} kind="ghost" title={c.label} onPress={() => { send(`${c.command}\r`); box.current?.focus(); }} />)}
         <TextButton title={profile.commands?.length ? 'Atur perintah' : 'Tambah perintah favorit'} onPress={() => setEditing(true)} />
+        <View style={{ flex: 1 }} />
+        <TextButton title="Baca dengan rapi" onPress={() => setReading(vt.text())} />
       </View>
+      {reading !== null && <Output title="Keluaran terminal" text={reading} onClose={() => setReading(null)} />}
       {editing && (
         <FormDialog title="Perintah favorit" submit="Simpan" note="Satu baris untuk tiap perintah, ditulis nama = perintah. Ketuk sekali untuk menjalankannya."
           fields={[{ key: 'list', label: 'Daftar', type: 'area', rows: 8, placeholder: 'Restart web = sudo systemctl restart nginx\nLog = tail -n 50 /var/log/syslog',
@@ -328,7 +340,7 @@ function Terminal({ live, profile, act, onCommands, onAgain }) {
         <div ref={box} role="log" aria-label="Terminal" tabIndex={0} autoFocus onKeyDown={key} onPaste={(e) => send(e.clipboardData.getData('text'))}
           style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: '12px 14px', userSelect: 'text', cursor: 'text', outline: 'none' }}>
           {lines.map((spans, i) => (
-            <T key={i} numberOfLines={1} style={{ fontFamily: MONO, fontSize: 13, lineHeight: CELL.h, color: TERM_FG, whiteSpace: 'pre' }}>
+            <T key={i} numberOfLines={1} style={{ display: 'block', height: CELL.h, fontFamily: MONO, fontSize: 13, lineHeight: CELL.h, color: TERM_FG, whiteSpace: 'pre' }}>
               {spans.length ? spans.map((s, j) => (
                 <T key={j} style={{ fontFamily: MONO, fontSize: 13, lineHeight: CELL.h, color: s.fg ?? TERM_FG, backgroundColor: s.bg ?? 'transparent', fontWeight: s.bold ? '700' : '400' }}>{s.text}</T>
               )) : ' '}

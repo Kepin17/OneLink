@@ -199,6 +199,23 @@ export function ConfirmDialog({ title, message, confirm = 'Hapus', onConfirm, on
 
 export const Input = (p) => <TextInput placeholderTextColor={color.muted} style={s.input} {...p} />;
 
+/** Satu kotak berisi beberapa isian; garis pemisahnya dari styles.css. */
+export const Boxed = ({ children, style }) => (
+  <View dataSet={{ box: 1 }} style={[{ borderRadius: 14, borderWidth: 1, borderColor: color.line, overflow: 'hidden' }, style]}>{children}</View>
+);
+
+/** Isian di dalam Boxed: label kecil di atas teksnya, ikon di kiri. Bingkai fokusnya di dalam, jadi tidak terpotong. */
+export const Cell = ({ label, icon, style, ...input }) => (
+  <View dataSet={{ cell: 1 }} style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8 }, style]}>
+    {icon ? <Icon name={icon} tint={color.muted} /> : null}
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <T style={{ fontSize: 11.5, lineHeight: 15, color: color.muted }}>{label}</T>
+      <TextInput placeholderTextColor={color.muted} aria-label={label} {...input}
+        style={{ fontFamily: sans, fontSize: 14, color: color.text, height: 24, padding: 0, borderWidth: 0, backgroundColor: 'transparent', width: '100%' }} />
+    </View>
+  </View>
+);
+
 /** Logo oneLink: lingkaran yang belum tertutup, titik biru menutup celahnya. */
 export const Logo = ({ size = 26 }) => (
   <svg width={size} height={size} viewBox="20 20 60 60" aria-hidden="true">

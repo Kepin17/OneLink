@@ -87,3 +87,8 @@ body { font-family: Inter, sans-serif; -webkit-font-smoothing: antialiased; user
 /* Cloud: tombol tiap file muncul saat barisnya ditunjuk atau dicapai dengan Tab */
 [data-cloudrow] [data-tools] { opacity: 0; transition: opacity 160ms var(--ease); }
 [data-cloudrow]:hover [data-tools], [data-cloudrow]:focus-within [data-tools] { opacity: 1; }
+
+/* Isian berkelompok (Boxed dan Cell di ui.jsx): garis pemisah, dan bingkai fokus di dalam kotaknya. */
+[data-box] > * + * { border-top: 1px solid var(--c-line) !important; }
+[data-cell]:focus-within { box-shadow: inset 0 0 0 2px var(--c-link); }
+[data-cell] input:focus-visible { outline: none; }

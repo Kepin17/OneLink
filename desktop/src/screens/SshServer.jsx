@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable, View } from 'react-native';
-import { Badge, Button, ConfirmDialog, Input, Segmented, Switch, T, TextButton, color, radius, space } from '../ui.jsx';
+import { Badge, Boxed, Button, Cell, ConfirmDialog, Segmented, Switch, T, TextButton, color, radius, space } from '../ui.jsx';
 import { STATS_COMMAND, parseStats, upFor } from '../../../shared/ssh.js';
 import { PANELS, PROBE, parseProbe, perform, runScript, tiles } from '../../../shared/tools.js';
 import { STATE_LABEL, checkServer } from '../../../shared/ops.js';
 import { formatSize } from '../search.js';
+import { pretty } from '../../../shared/pretty.js';
 
 export const MONO = '"DejaVu Sans Mono", Consolas, "Liberation Mono", monospace';
 
@@ -27,32 +28,49 @@ export function Dialog({ title, children, width = 440 }) {
 
 const box = { padding: 12, borderRadius: radius.m, backgroundColor: color.tile, borderWidth: 0, color: color.text, fontSize: 12.5, fontFamily: MONO, outline: 'none', resize: 'vertical' };
 
+const typed = (f) => !['switch', 'select', 'area'].includes(f.type);
+const runs = (fields) => fields.reduce((all, f) => {
+  const last = all[all.length - 1];
+  if (last && typed(f) && typed(last[0])) last.push(f);
+  else all.push([f]);
+  return all;
+}, []);
+
 /** Formulir dari daftar `fields`. */
 export function FormDialog({ title, fields, submit = 'Jalankan', note, error, busy, onSubmit, onCancel }) {
   const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.value ?? (f.type === 'switch' ? false : '')])));
   const set = (key) => (value) => setValues((old) => ({ ...old, [key]: value }));
   const send = () => !busy && onSubmit(values);
   return (
-    <Dialog title={title} width={fields.some((f) => f.type === 'area') ? 620 : 440}>
+    <Dialog title={title} width={fields.some((f) => f.type === 'area') ? 1200 : 520}>
       {note ? <T style={{ color: color.muted }}>{note}</T> : null}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto', minHeight: 0 }}>
-        {fields.map((f, i) => (
-          <View key={f.key} style={{ gap: 5 }}>
-            {f.type === 'switch' ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <T style={{ flex: 1 }}>{f.label}</T>
-                <Switch label={f.label} value={values[f.key]} onChange={set(f.key)} />
-              </View>
-            ) : (
-              <>
-                <T style={{ fontSize: 12.5, color: color.muted, fontWeight: '600' }}>{f.label}</T>
-                {f.type === 'select' ? <Segmented wrap label={f.label} options={f.options} value={values[f.key]} onChange={set(f.key)} />
-                  : f.type === 'area' ? <textarea aria-label={f.label} value={values[f.key]} onChange={(e) => set(f.key)(e.target.value)} placeholder={f.placeholder} rows={f.rows ?? 4} spellCheck={false} autoFocus={i === 0} style={box} />
-                    : <View style={{ flexDirection: 'row' }}><Input value={values[f.key]} onChangeText={set(f.key)} secureTextEntry={f.type === 'password'} placeholder={f.placeholder} aria-label={f.label} autoFocus={i === 0} onSubmitEditing={send} /></View>}
-              </>
-            )}
-          </View>
-        ))}
+        {runs(fields).map((run) => {
+          const f = run[0];
+          if (typed(f)) return (
+            // Isian teks yang berurutan berbagi satu kotak
+            <Boxed key={f.key} style={{ flexShrink: 0 }}>
+              {run.map((g) => <Cell key={g.key} label={g.label} value={values[g.key]} onChangeText={set(g.key)} placeholder={g.placeholder}
+                secureTextEntry={g.type === 'password'} autoFocus={g === fields[0]} onSubmitEditing={send} />)}
+            </Boxed>
+          );
+          return (
+            <View key={f.key} style={{ gap: 5 }}>
+              {f.type === 'switch' ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <T style={{ flex: 1 }}>{f.label}</T>
+                  <Switch label={f.label} value={values[f.key]} onChange={set(f.key)} />
+                </View>
+              ) : (
+                <>
+                  <T style={{ fontSize: 12.5, color: color.muted, fontWeight: '600' }}>{f.label}</T>
+                  {f.type === 'select' ? <Segmented wrap label={f.label} options={f.options} value={values[f.key]} onChange={set(f.key)} />
+                    : <textarea aria-label={f.label} value={values[f.key]} onChange={(e) => set(f.key)(e.target.value)} placeholder={f.placeholder} rows={f.rows ?? 4} spellCheck={false} autoFocus={f === fields[0]} style={fields.filter((g) => g.type === 'area').length === 1 ? { ...box, height: '62vh' } : box} />}
+                </>
+              )}
+            </View>
+          );
+        })}
       </div>
       {error ? <T style={{ color: color.bad }}>{error}</T> : null}
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
@@ -134,13 +152,19 @@ export function ServerHome({ ssh, session, onOpen }) {
 }
 
 /** Keluaran perintah. `follow`: dibaca ulang tiap 3 detik. */
-function Output({ title, text, onClose }) {
+export function Output({ title, text, onClose }) {
   const el = useRef(null);
-  useEffect(() => { if (el.current) el.current.scrollTop = el.current.scrollHeight; }, [text]);
+  const [raw, setRaw] = useState(false);
+  const neat = pretty(text);
+  const shown = raw ? text : neat;
+  useEffect(() => { if (el.current) el.current.scrollTop = el.current.scrollHeight; }, [shown]);
   return (
-    <Dialog title={title} width={860}>
-      <div ref={el} style={{ ...box, overflow: 'auto', whiteSpace: 'pre', minHeight: 120, maxHeight: '60vh', userSelect: 'text' }}>{text || '(tidak ada keluaran)'}</div>
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}><Button kind="ghost" title="Tutup" onPress={onClose} /></View>
+    <Dialog title={title} width={1100}>
+      <div ref={el} style={{ ...box, overflow: 'auto', whiteSpace: 'pre', minHeight: 120, maxHeight: '60vh', userSelect: 'text' }}>{shown || '(tidak ada keluaran)'}</div>
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
+        {neat !== text ? <Button kind="ghost" title={raw ? 'Tampilan rapi' : 'Tampilan asli'} onPress={() => setRaw(!raw)} /> : null}
+        <Button kind="ghost" title="Tutup" onPress={onClose} />
+      </View>
     </Dialog>
   );
 }

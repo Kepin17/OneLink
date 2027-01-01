@@ -1,12 +1,13 @@
 // Isi satu server setelah masuk (HP): beranda sesuai isi VPS, pantauan, dan halaman fitur dari shared/tools.js.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Children, useCallback, useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { STATS_COMMAND, parseStats, upFor } from '../shared/ssh';
 import { TERM_BG, TERM_FG } from '../shared/vt';
 import { PANELS, PROBE, parseProbe, perform, runScript, tiles } from '../shared/tools';
 import { STATE_LABEL, checkServer } from '../shared/ops';
-import { Act, Badge, Button, Card, Notice, Rise, Row, fmtSize, useUi } from './App';
+import { pretty } from '../shared/pretty';
+import { Act, Badge, Button, Card, Icon, Notice, Rise, Row, fmtSize, useUi } from './App';
 import { MONO } from './Agent';
 
 /** Lembar dari bawah. Menekan bagian gelap atau tombol kembali menutupnya. */
@@ -18,20 +19,36 @@ export function Sheet({ children, onClose }) {
       <Pressable style={s.veil} onPress={onClose} accessibilityRole="button" accessibilityLabel="Tutup" />
       <SafeAreaView edges={['top', 'bottom']} style={s.sheetWrap} pointerEvents="box-none">
         <KeyboardAvoidingView behavior="padding" style={s.sheetWrap} pointerEvents="box-none">
-          <Rise distance={240} style={[s.codeSheet, { alignItems: 'stretch', maxHeight: '85%' }]}>{children}</Rise>
+          <Rise distance={240} style={[s.codeSheet, { alignItems: 'stretch', maxHeight: '92%' }]}>{children}</Rise>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
 }
 
-export function Field({ label, value, onChangeText, ...props }) {
-  const { s, c } = useUi();
+/** Satu kotak berisi beberapa isian, dengan garis di antaranya. */
+export function Boxed({ children, style }) {
+  const { c } = useUi();
   return (
-    <View style={{ gap: 5 }}>
-      <Text style={[s.hintSmall, { fontWeight: '600' }]}>{label}</Text>
-      <TextInput value={value} onChangeText={onChangeText} placeholderTextColor={c.muted} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false}
-        {...props} style={[{ minHeight: 46, borderRadius: 14, paddingHorizontal: 14, color: c.text, fontSize: 15, backgroundColor: c.tile }, props.style]} />
+    <View style={[{ borderRadius: 16, borderWidth: 1, borderColor: c.line, overflow: 'hidden' }, style]}>
+      {Children.toArray(children).map((child, i) => <View key={child.key ?? i} style={i ? { borderTopWidth: 1, borderTopColor: c.line } : null}>{child}</View>)}
+    </View>
+  );
+}
+
+/** Label kecil di atas teks, ikon di kiri. `bare`: tanpa bingkai sendiri karena berada di dalam Boxed. */
+export function Field({ label, value, onChangeText, icon, bare, box, style, ...props }) {
+  const { s, c } = useUi();
+  const [focus, setFocus] = useState(false);
+  return (
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 2, borderRadius: 14,
+      borderColor: focus ? c.accent : bare ? 'transparent' : c.line }, box]}>
+      {icon ? <Icon name={icon} size={18} tint={c.muted} /> : null}
+      <View style={s.flex}>
+        <Text style={{ color: c.muted, fontSize: 11.5 }}>{label}</Text>
+        <TextInput value={value} onChangeText={onChangeText} placeholderTextColor={c.muted} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false}
+          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} {...props} style={[{ minHeight: 30, padding: 0, color: c.text, fontSize: 15 }, style]} />
+      </View>
     </View>
   );
 }
@@ -92,7 +109,7 @@ export function FormSheet({ title, fields, submit = 'Jalankan', note, error, bus
           if (f.type === 'switch') return <Toggle key={f.key} label={f.label} value={values[f.key]} onChange={set(f.key)} />;
           if (f.type === 'select') return <View key={f.key} style={{ gap: 6 }}><Text style={[s.hintSmall, { fontWeight: '600' }]}>{f.label}</Text><Choices options={f.options} value={values[f.key]} onChange={set(f.key)} /></View>;
           return <Field key={f.key} label={f.label} value={values[f.key]} onChangeText={set(f.key)} placeholder={f.placeholder} secureTextEntry={f.type === 'password'} autoFocus={i === 0}
-            multiline={f.type === 'area'} style={f.type === 'area' ? [MONO, { minHeight: (f.rows ?? 4) * 20, maxHeight: 260, paddingTop: 12, textAlignVertical: 'top', color: c.text }] : undefined}
+            multiline={f.type === 'area'} style={f.type === 'area' ? [MONO, { minHeight: (f.rows ?? 4) * 20, maxHeight: 460, paddingTop: 12, textAlignVertical: 'top', color: c.text }] : undefined}
             onSubmitEditing={f.type === 'area' ? undefined : () => onSubmit(values)} />;
         })}
       </ScrollView>
@@ -192,15 +209,19 @@ export function ServerHome({ ssh, session, onOpen }) {
 }
 
 /** Keluaran perintah. */
-function Output({ title, text, onClose }) {
+export function Output({ title, text, onClose }) {
   const { s } = useUi();
+  const { height } = useWindowDimensions();
+  const [raw, setRaw] = useState(false);
+  const neat = pretty(text);
   const scroll = useRef(null);
   return (
     <Sheet onClose={onClose}>
       <Text style={s.heroTitle}>{title}</Text>
-      <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} style={{ flexGrow: 0, maxHeight: 420, backgroundColor: TERM_BG, borderRadius: 14 }} contentContainerStyle={{ padding: 10 }}>
-        <ScrollView horizontal><Text selectable style={[MONO, { color: TERM_FG, fontSize: 11.5 }]}>{text || '(tidak ada keluaran)'}</Text></ScrollView>
+      <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} style={{ flexGrow: 0, maxHeight: height * 0.62, backgroundColor: TERM_BG, borderRadius: 14 }} contentContainerStyle={{ padding: 10 }}>
+        <ScrollView horizontal><Text selectable style={[MONO, { color: TERM_FG, fontSize: 11.5 }]}>{(raw ? text : neat) || '(tidak ada keluaran)'}</Text></ScrollView>
       </ScrollView>
+      {neat !== text ? <Button kind="ghost" title={raw ? 'Tampilan rapi' : 'Tampilan asli'} onPress={() => setRaw(!raw)} /> : null}
       <Button kind="ghost" title="Tutup" onPress={onClose} />
     </Sheet>
   );
